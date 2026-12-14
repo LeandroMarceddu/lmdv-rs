@@ -2,7 +2,7 @@
 //!
 //! The six catalogs are the original app's dictionaries plus the document
 //! labels the native reader and exporters draw, in `locales/app/<id>.json`
-//! (730 keys each, `en` is the source locale). The build
+//! (804 keys each, `en` is the source locale). The build
 //! script turns them into a [`rune_i18n::Catalog`] embedded in the binary;
 //! nothing is parsed or allocated at launch.
 //!
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(ids, EXPECTED_LOCALES);
         assert!(locales().iter().all(|locale| !locale.rtl()));
         assert_eq!(locale_info().id(), "en", "English is the source and starts current");
-        assert_eq!(KEYS.len(), 730);
+        assert_eq!(KEYS.len(), 804);
         assert_eq!(
             PLURALS,
             ["editor.blocks", "editor.lines", "rel.days", "rel.hours", "rel.minutes"],
@@ -506,6 +506,56 @@ mod tests {
         assert_eq!(text_in(chinese, key("render.math")), "公式：{tex}");
         assert_eq!(text_in(chinese, key("render.openExternally")), "在外部打开");
         assert_eq!(text_in(0, key("render.image")), "Image");
+    }
+
+    /// OI-221/OI-222: the new selection and modified-on labels are part of the
+    /// same six-catalog contract as every other message.
+    #[test]
+    fn selection_and_modified_labels_are_translated_in_every_catalog() {
+        const LABELS: [&str; 5] = ["sel.words", "sel.chars", "sel.lines", "sel.read", "tab.modified"];
+        for (index, locale) in locales().iter().enumerate() {
+            for name in LABELS {
+                let message = text_in(index, key(name));
+                assert!(!message.is_empty(), "{}: {name} is empty", locale.id());
+                let placeholders = if name == "tab.modified" { "{date}" } else { "{n}" };
+                assert!(message.contains(placeholders), "{}: {name} lacks {placeholders}: {message}", locale.id());
+            }
+        }
+        assert_eq!(text_in(0, key("sel.words")), "Words: {n}");
+        assert_eq!(text_in(0, key("tab.modified")), "Modified {date}");
+    }
+
+    /// OI-225/OI-226: the shortcut-editor and theme-editor strings join the
+    /// same six-catalog contract, with placeholders intact in every locale.
+    #[test]
+    fn shortcut_and_theme_editor_labels_are_translated_in_every_catalog() {
+        const PLACEHOLDERS: [(&str, &str); 4] = [
+            ("set.shortcutConflict", "{cmd}"),
+            ("set.shortcutConflict", "{chord}"),
+            ("set.shortcutSet", "{chord}"),
+            ("set.themeImportFailed", "{err}"),
+        ];
+        const NAMES: [&str; 8] = [
+            "set.pageShortcuts",
+            "set.shortcutDetail",
+            "set.shortcutRecording",
+            "set.shortcutReset",
+            "set.shortcutConflict",
+            "set.pageTheme",
+            "set.themeDetail",
+            "set.themeExport",
+        ];
+        for (index, locale) in locales().iter().enumerate() {
+            for name in NAMES {
+                assert!(!text_in(index, key(name)).is_empty(), "{}: {name} is empty", locale.id());
+            }
+            for (name, placeholder) in PLACEHOLDERS {
+                assert!(text_in(index, key(name)).contains(placeholder), "{}: {name} lacks {placeholder}", locale.id());
+            }
+        }
+        assert_eq!(text_in(0, key("set.pageShortcuts")), "Keyboard shortcuts");
+        assert_eq!(text_in(0, key("set.pageTheme")), "Theme editor");
+        assert_eq!(text_in(0, key("filter.json")), "JSON files");
     }
 
     #[test]

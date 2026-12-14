@@ -26,6 +26,10 @@ percent-encoding = "2"
 # uses the bundled faces below, never the system font database.
 resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
 thiserror = "2"
+# OI-228: the EPUB 3 container. Pure Rust with `flate2`, already in the tree;
+# `mimetype` is written stored and first as the spec requires. The test suite
+# uses the same crate to read the generated archive back.
+zip = { version = "2.4", default-features = false, features = ["deflate-flate2", "flate2"] }
 # PDF export: a real typesetter with a page model (ADR-015, SP-02). No network
 # at runtime; fonts and files come from the caller through a World.
 typst = "0.15.1"
@@ -38,6 +42,3 @@ typst-assets = { version = "0.15.1", features = ["fonts"] }
 [dev-dependencies]
 # Reading the generated DOCX package and parsing its XML in the tests.
 roxmltree = "0.21"
-# The independent reader needs deflate support; the implicit `flate2` feature
-# enables zip's optional decoder without pulling a second backend (OI-079).
-zip = { version = "2.4", default-features = false, features = ["deflate-flate2", "flate2"] }

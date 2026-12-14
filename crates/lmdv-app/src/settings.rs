@@ -12,13 +12,15 @@
 //! (ADR-017).
 
 use lmdv_core::{
-    ColumnWidth, DEFAULT_READER_SIZE, LargeFileMode, LineHeight, Prefs, ReaderFont, SIZE_STEPS, SideSize, ThemePref,
-    ToolbarButtonSize,
+    ColumnWidth, DEFAULT_READER_SIZE, LargeFileMode, LineHeight, Prefs, ReaderFont, SIZE_STEPS, SideSize, ThemeEdit,
+    ThemePref, ToolbarButtonSize,
 };
 use lmdv_io::assoc::{AssociationError, Confirmation};
-use rune::{Key, KeyEvent, TextStyle, Tx};
+use rune::{FileDialogOptions, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::Kit;
 
+use crate::commands::{COMMANDS, CommandSpec, effective_keys};
+use crate::theme_io::ThemeIoResult;
 use crate::window::{NoticeKind, WindowState};
 
 /// The settings modal's root.
@@ -83,9 +85,62 @@ pub const SETTINGS_BREAK_H1: &str = "settings-break-h1";
 pub const SETTINGS_DEFAULT_MD_ROW: &str = "settings-row-default-md";
 /// Its button.
 pub const SETTINGS_DEFAULT_MD: &str = "settings-default-md";
+
+/// The page selector above the settings body (General / Shortcuts / Theme).
+pub const SETTINGS_PAGE: &str = "settings-page";
+/// The shortcut list section.
+pub const SETTINGS_SHORTCUTS: &str = "settings-shortcuts";
+/// One command's shortcut button, suffixed with its index in the list.
+pub const SETTINGS_SHORTCUT_ROW: &str = "settings-shortcut-row-";
+/// The shortcut list's “Reset defaults” button.
+pub const SETTINGS_SHORTCUT_RESET: &str = "settings-shortcut-reset";
+/// The live theme editor section.
+pub const SETTINGS_THEME_EDITOR: &str = "settings-theme-editor";
+/// One editable theme token's row button, suffixed with its name.
+pub const SETTINGS_THEME_TOKEN: &str = "settings-theme-token-";
+/// The value field for the selected theme token.
+pub const SETTINGS_THEME_INPUT: &str = "settings-theme-input";
+/// The theme JSON actions.
+pub const SETTINGS_THEME_EXPORT: &str = "settings-theme-export";
+pub const SETTINGS_THEME_IMPORT: &str = "settings-theme-import";
+pub const SETTINGS_THEME_RESET: &str = "settings-theme-reset";
 /// How long the report stays up; on Windows the user is in Settings when it
 /// appears, so it outlives an ordinary confirmation.
 const DEFAULT_MD_NOTICE_SECONDS: f64 = 8.0;
+
+/// Which page of the settings dialog is showing.
+///
+/// `General` is the default so opening Settings still shows the original three
+/// sections first; the two editor pages are additive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsPage {
+    #[default]
+    General,
+    Shortcuts,
+    Theme,
+}
+
+impl SettingsPage {
+    /// Page order, in the selector's left-to-right order.
+    pub const ALL: [Self; 3] = [Self::General, Self::Shortcuts, Self::Theme];
+
+    /// The selector's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::General => lmdv_i18n::t!("set.general"),
+            Self::Shortcuts => lmdv_i18n::t!("set.pageShortcuts"),
+            Self::Theme => lmdv_i18n::t!("set.pageTheme"),
+        }
+    }
+}
+
+/// A chord another command already carries, shown as a visible notice when a
+/// recording would collide (OI-225).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortcutConflict {
+    pub chord: String,
+    pub command: String,
+}
 
 /// One choice in the theme control, in the original app's order.
 pub const THEMES: [ThemePref; 5] =
@@ -327,6 +382,18 @@ pub struct SettingsState {
     pub confirm_reset: bool,
     /// The language listbox is open.
     pub language_open: bool,
+    /// The selected settings page.
+    pub page: SettingsPage,
+    /// A command waiting for its replacement chord (OI-225).
+    pub recording: Option<String>,
+    /// The last refused recording, shown until the next successful one.
+    pub last_conflict: Option<ShortcutConflict>,
+    /// The theme token being edited (OI-226).
+    pub theme_selected: Option<String>,
+    /// The value field for the selected theme token.
+    pub theme_token_edit: TextEdit,
+    /// The last token edit could not be parsed or was out of range.
+    pub theme_invalid: bool,
 }
 
 impl WindowState {
@@ -369,6 +436,11 @@ impl WindowState {
         self.settings.open = true;
         self.settings.confirm_reset = false;
         self.settings.language_open = false;
+        self.settings.page = SettingsPage::General;
+        self.settings.recording = None;
+        self.settings.last_conflict = None;
+        self.settings.theme_selected = None;
+        self.settings.theme_token_edit = TextEdit::default();
         let key = focus.unwrap_or_else(|| {
             let index = theme_index(self.shared().prefs().theme);
             theme_key(index)
@@ -384,6 +456,8 @@ impl WindowState {
         self.settings.open = false;
         self.settings.confirm_reset = false;
         self.settings.language_open = false;
+        self.settings.recording = None;
+        self.settings.theme_selected = None;
     }
 
     /// The dialog's own keys: Escape backs out of the language list, then the
@@ -393,6 +467,16 @@ impl WindowState {
     pub fn settings_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if !self.settings.open {
             return false;
+        }
+        // While recording, every key belongs to the chord capture. Escape
+        // cancels; any spellable chord is assigned (or refused with a notice).
+        if let Some(id) = self.settings.recording.take() {
+            if event.key != Key::Escape
+                && let Some(chord) = crate::commands::key_event_to_chord(event)
+            {
+                let _ = self.assign_shortcut(&id, chord);
+            }
+            return true;
         }
         if event.key == Key::Escape {
             if self.settings.language_open {
@@ -409,15 +493,23 @@ impl WindowState {
         if event.key == Key::Enter && event.mods == rune::Mods::default() {
             let focused = tx.focused().map(str::to_owned);
             if let Some(key) = focused {
-                return self.settings_activate(&key);
+                return self.settings_activate_with(&key, tx);
             }
         }
         false
     }
 
     /// Runs the action of the control keyed `key`, for Return on a focused
-    /// control. Unknown keys do nothing.
+    /// control. Unknown keys do nothing. A fresh `Tx` is used for compatibility;
+    /// the live key path uses [`Self::settings_activate_with`].
     pub fn settings_activate(&mut self, key: &str) -> bool {
+        let mut tx = Tx::default();
+        self.settings_activate_with(key, &mut tx)
+    }
+
+    /// The live variant of [`Self::settings_activate`], with the frame's `Tx`
+    /// so dialog-opening actions (theme export/import) reach the host.
+    pub fn settings_activate_with(&mut self, key: &str, tx: &mut Tx) -> bool {
         if let Some(rest) = key.strip_prefix("settings-theme-") {
             let Some(theme) = rest.parse::<usize>().ok().and_then(|index| THEMES.get(index)).copied() else {
                 return false;
@@ -523,7 +615,296 @@ impl WindowState {
                 self.cancel_reset_settings();
                 true
             }
+            key if key.starts_with(SETTINGS_PAGE) => {
+                let page = key
+                    .strip_prefix(&format!("{SETTINGS_PAGE}-"))
+                    .and_then(|rest| rest.parse::<usize>().ok())
+                    .and_then(|index| SettingsPage::ALL.get(index).copied());
+                if let Some(page) = page {
+                    self.set_settings_page(page);
+                    true
+                } else {
+                    false
+                }
+            }
+            key if key.starts_with(SETTINGS_SHORTCUT_ROW) => {
+                if let Some(id) = key.strip_prefix(SETTINGS_SHORTCUT_ROW) {
+                    self.start_shortcut_recording(id.to_owned());
+                    true
+                } else {
+                    false
+                }
+            }
+            SETTINGS_SHORTCUT_RESET => {
+                self.reset_shortcuts();
+                true
+            }
+            key if key.starts_with(SETTINGS_THEME_TOKEN) => {
+                if let Some(name) = key.strip_prefix(SETTINGS_THEME_TOKEN) {
+                    self.select_theme_token(name.to_owned());
+                    true
+                } else {
+                    false
+                }
+            }
+            SETTINGS_THEME_EXPORT => {
+                self.export_theme_json(tx);
+                true
+            }
+            SETTINGS_THEME_IMPORT => {
+                self.import_theme_json(tx);
+                true
+            }
+            SETTINGS_THEME_RESET => {
+                self.reset_theme_edit();
+                true
+            }
             _ => false,
+        }
+    }
+
+    // ---- OI-225: custom shortcut editor -----------------------------------
+
+    /// The selected settings page.
+    pub fn settings_page(&self) -> SettingsPage {
+        self.settings.page
+    }
+
+    /// Switches settings page, dropping any half-finished shortcut recording.
+    pub fn set_settings_page(&mut self, page: SettingsPage) {
+        self.settings.page = page;
+        self.settings.recording = None;
+    }
+
+    /// The commands listed on the shortcut page, in palette order.
+    pub fn shortcut_commands(&self) -> Vec<&'static CommandSpec> {
+        COMMANDS.iter().collect()
+    }
+
+    /// The chord(s) a command answers to now, for the shortcut list.
+    pub fn shortcut_display(&self, id: &str) -> String {
+        let prefs = self.shared().prefs();
+        prefs.shortcut(id).map_or_else(
+            || {
+                let command = crate::commands::lookup_command(id);
+                command.map_or_else(
+                    || lmdv_i18n::t!("set.shortcutUnbound").to_owned(),
+                    |command| {
+                        if command.default_keys.is_empty() {
+                            lmdv_i18n::t!("set.shortcutUnbound").to_owned()
+                        } else {
+                            command
+                                .default_keys
+                                .iter()
+                                .map(|chord| crate::commands::chord_text(chord))
+                                .collect::<Vec<_>>()
+                                .join(" / ")
+                        }
+                    },
+                )
+            },
+            |chord| {
+                if chord.is_empty() {
+                    lmdv_i18n::t!("set.shortcutUnbound").to_owned()
+                } else {
+                    crate::commands::chord_text(chord)
+                }
+            },
+        )
+    }
+
+    /// Arms the shortcut button for `id`: the next key press becomes its chord.
+    pub fn start_shortcut_recording(&mut self, id: String) {
+        if crate::commands::lookup_command(&id).is_none() {
+            return;
+        }
+        self.settings.recording = Some(id);
+        self.settings.last_conflict = None;
+    }
+
+    /// Cancels a shortcut recording without changing anything.
+    pub fn cancel_shortcut_recording(&mut self) {
+        self.settings.recording = None;
+    }
+
+    /// Assigns `chord` to `id`, refusing a chord another command already owns.
+    ///
+    /// A refusal is visible in the page's conflict text and in the notice bar;
+    /// nothing is persisted. A success replaces the command's default set and
+    /// leaves every other command untouched.
+    pub fn assign_shortcut(&mut self, id: &str, chord: String) -> Result<(), ShortcutConflict> {
+        let conflict = {
+            let prefs = self.shared().prefs();
+            COMMANDS
+                .iter()
+                .find(|command| {
+                    command.id != id
+                        && effective_keys(command, &prefs.key_overrides).iter().any(|candidate| candidate == &chord)
+                })
+                .map(|command| command.id)
+        };
+        if let Some(other) = conflict {
+            let title = crate::commands::lookup_command(other)
+                .map(|command| crate::commands::command_title(self, command))
+                .unwrap_or_else(|| other.to_owned());
+            let notice = lmdv_i18n::t!(
+                "set.shortcutConflict",
+                "chord" => crate::commands::chord_text(&chord),
+                "cmd" => title
+            );
+            let found = ShortcutConflict { chord, command: other.to_owned() };
+            self.settings.last_conflict = Some(found.clone());
+            self.notice_kind(notice, NoticeKind::Warning);
+            return Err(found);
+        }
+        let shown = crate::commands::chord_text(&chord);
+        self.patch_prefs(|prefs| prefs.set_shortcut(id, chord));
+        self.settings.last_conflict = None;
+        self.notice(lmdv_i18n::t!("set.shortcutSet", "chord" => shown));
+        Ok(())
+    }
+
+    /// Returns every command to its shipped chord, leaving all other settings.
+    pub fn reset_shortcuts(&mut self) {
+        self.patch_prefs(|prefs| {
+            prefs.clear_shortcuts();
+        });
+        self.settings.recording = None;
+        self.settings.last_conflict = None;
+        self.notice(lmdv_i18n::t!("set.shortcutResetNotice"));
+    }
+
+    // ---- OI-226: live theme editor ----------------------------------------
+
+    /// The stored derived theme, or a snapshot of the current built-in when the
+    /// user has not edited it yet. The snapshot keeps the UI honest about the
+    /// values it is about to change.
+    pub fn theme_edit_or_snapshot(&self, system_dark: bool) -> ThemeEdit {
+        let prefs = self.shared().prefs();
+        prefs.theme_edit.clone().unwrap_or_else(|| {
+            let key = crate::appearance::AppearanceKey::for_prefs(&prefs, system_dark);
+            crate::theme_editor::snapshot(&crate::appearance::appearance(key).theme)
+        })
+    }
+
+    /// The value shown for one token.
+    pub fn theme_token_value(&self, name: &str, system_dark: bool) -> Option<String> {
+        let edit = self.theme_edit_or_snapshot(system_dark);
+        if let Some(hex) = edit.colors.get(name) {
+            Some(hex.clone())
+        } else {
+            edit.spacing.get(name).copied().map(crate::theme_editor::format_token_value)
+        }
+    }
+
+    /// Selects a token and seeds the value field with its current value.
+    pub fn select_theme_token(&mut self, name: String) {
+        let value = self.theme_token_value(&name, false);
+        if value.is_some() {
+            self.settings.theme_selected = Some(name);
+            self.settings.theme_token_edit = TextEdit::new(value.unwrap_or_default());
+            self.settings.theme_invalid = false;
+        }
+    }
+
+    /// Commits the value field for the selected token, with a live preview.
+    ///
+    /// An invalid intermediate value (a half-typed hex colour) leaves the last
+    /// good token in place and flags the field, so typing never breaks a frame.
+    pub fn theme_token_changed(&mut self) {
+        let Some(name) = self.settings.theme_selected.clone() else { return };
+        let value = self.settings.theme_token_edit.text.clone();
+        let mut edit = self.theme_edit_or_snapshot(false);
+        match crate::theme_editor::set_token(&mut edit, &name, &value) {
+            Ok(()) => {
+                self.settings.theme_invalid = false;
+                self.patch_prefs(|prefs| prefs.theme_edit = Some(edit));
+            }
+            Err(_) => self.settings.theme_invalid = true,
+        }
+    }
+
+    /// Discards all token edits; the four built-in themes are unchanged.
+    pub fn reset_theme_edit(&mut self) {
+        self.patch_prefs(|prefs| prefs.theme_edit = None);
+        self.settings.theme_selected = None;
+        self.settings.theme_token_edit = TextEdit::default();
+        self.settings.theme_invalid = false;
+        self.notice(lmdv_i18n::t!("set.themeResetNotice"));
+    }
+
+    /// Asks for a save path and writes the current theme as JSON on a worker.
+    pub fn export_theme_json(&mut self, tx: &mut Tx) {
+        let edit = self.theme_edit_or_snapshot(false);
+        let json = match crate::theme_editor::to_json(&edit) {
+            Ok(json) => json,
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("msg.themeExportFailed", "err" => error), NoticeKind::Error);
+                return;
+            }
+        };
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("dialog.exportTheme").to_owned(),
+            file_name: Some("lmdv-theme.json".to_owned()),
+            ..FileDialogOptions::default()
+        }
+        .filter(lmdv_i18n::t!("filter.json"), &["json"]);
+        tx.save_file(options, move |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => {
+                let waker = state.window_waker();
+                if let Err(error) = state.theme_io.export(path, json, waker) {
+                    state.notice_kind(lmdv_i18n::t!("msg.themeExportFailed", "err" => error), NoticeKind::Error);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                state.notice_kind(lmdv_i18n::t!("msg.themeExportFailed", "err" => error), NoticeKind::Error);
+            }
+        });
+    }
+
+    /// Asks for a JSON file and reads/validates it on a worker.
+    pub fn import_theme_json(&mut self, tx: &mut Tx) {
+        let options =
+            FileDialogOptions { title: lmdv_i18n::t!("dialog.importTheme").to_owned(), ..FileDialogOptions::default() }
+                .filter(lmdv_i18n::t!("filter.json"), &["json"]);
+        tx.pick_files(options, |state: &mut WindowState, result, _| match result {
+            Ok(Some(handles)) => {
+                let Some(path) =
+                    handles.into_iter().next().and_then(|handle| handle.path().map(std::path::Path::to_path_buf))
+                else {
+                    return;
+                };
+                let waker = state.window_waker();
+                if let Err(error) = state.theme_io.import(path, waker) {
+                    state.notice_kind(lmdv_i18n::t!("set.themeImportFailed", "err" => error), NoticeKind::Warning);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                state.notice_kind(lmdv_i18n::t!("set.themeImportFailed", "err" => error), NoticeKind::Warning);
+            }
+        });
+    }
+
+    /// Applies a finished export/import job. Import failures stay visible;
+    /// success replaces only `theme_edit`, never a built-in theme.
+    pub(crate) fn finish_theme_io(&mut self, result: ThemeIoResult) {
+        match result {
+            ThemeIoResult::Exported { path, result: Ok(()) } => {
+                self.notice(lmdv_i18n::t!("set.themeExported", "path" => path.display().to_string()));
+            }
+            ThemeIoResult::Exported { result: Err(error), .. } => {
+                self.notice_kind(lmdv_i18n::t!("msg.themeExportFailed", "err" => error), NoticeKind::Error);
+            }
+            ThemeIoResult::Imported { result: Ok(edit) } => {
+                self.patch_prefs(|prefs| prefs.theme_edit = Some(edit));
+                self.settings.theme_invalid = false;
+                self.notice(lmdv_i18n::t!("set.themeImported"));
+            }
+            ThemeIoResult::Imported { result: Err(error) } => {
+                self.notice_kind(lmdv_i18n::t!("set.themeImportFailed", "err" => error), NoticeKind::Warning);
+            }
         }
     }
 
@@ -837,5 +1218,92 @@ mod tests {
         // Reset restores the classic Small look.
         first.reset_settings();
         assert_eq!(first.shared().prefs().toolbar_buttons, ToolbarButtonSize::Small);
+    }
+
+    fn ctrl(letter: char) -> KeyEvent {
+        KeyEvent { key: Key::Command(letter), mods: rune::Mods { cmd: true, ctrl: true, ..rune::Mods::default() } }
+    }
+
+    #[test]
+    fn oi225_override_conflict_and_reset() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        assert_eq!(state.shortcut_display("file.new-tab"), "Ctrl+T");
+        assert_eq!(state.settings_page(), SettingsPage::General);
+
+        // A recorded chord replaces the default and reaches the live lookup.
+        // `file.new-tab` is always enabled, so no open document is needed.
+        state.start_shortcut_recording("file.new-tab".into());
+        assert!(state.assign_shortcut("file.new-tab", "Ctrl+F6".into()).is_ok());
+        assert_eq!(state.shortcut_display("file.new-tab"), "Ctrl+F6");
+        assert_eq!(state.shared().prefs().shortcut("file.new-tab"), Some("Ctrl+F6"));
+        let f6 =
+            KeyEvent { key: Key::Function(6), mods: rune::Mods { cmd: true, ctrl: true, ..rune::Mods::default() } };
+        assert_eq!(crate::commands::command_for_key_in(&state, &f6).map(|command| command.id), Some("file.new-tab"));
+        assert_eq!(crate::commands::command_for_key_in(&state, &ctrl('t')).map(|command| command.id), None);
+
+        // A chord another command owns is refused, with a visible notice and
+        // nothing persisted. Ctrl+T still belongs to the untouched new-tab.
+        let error = state.assign_shortcut("file.close-tab", "Ctrl+F6".into()).unwrap_err();
+        assert_eq!(error.command, "file.new-tab");
+        assert_eq!(state.settings.last_conflict, Some(error));
+        assert!(state.ui.notice.as_ref().is_some_and(|notice| notice.kind == NoticeKind::Warning));
+        assert_eq!(state.shared().prefs().shortcut("file.close-tab"), None);
+
+        // The dedicated reset returns every command to its shipped chord.
+        state.reset_shortcuts();
+        assert!(state.shared().prefs().key_overrides.is_empty());
+        assert_eq!(state.shortcut_display("file.new-tab"), "Ctrl+T");
+        assert_eq!(state.settings.last_conflict, None);
+        assert_eq!(
+            crate::commands::command_for_key_in(&state, &ctrl('t')).map(|command| command.id),
+            Some("file.new-tab")
+        );
+
+        // The dialog's Escape key cancels a pending capture without assigning.
+        let mut tx = Tx::default();
+        state.open_settings(&mut tx);
+        state.start_shortcut_recording("file.new-tab".into());
+        assert!(state.settings_key(&KeyEvent { key: Key::Escape, mods: rune::Mods::default() }, &mut tx));
+        assert_eq!(state.settings.recording, None);
+        assert_eq!(state.shared().prefs().shortcut("file.new-tab"), None);
+    }
+
+    #[test]
+    fn oi226_derived_theme_persists_and_import_failure_is_visible() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        assert_eq!(state.shared().prefs().theme_edit, None);
+        state.set_settings_page(SettingsPage::Theme);
+        assert_eq!(state.settings_page(), SettingsPage::Theme);
+
+        state.select_theme_token("text".into());
+        assert_eq!(state.settings.theme_selected.as_deref(), Some("text"));
+        state.settings.theme_token_edit = TextEdit::new("#ff0000");
+        state.theme_token_changed();
+        let edit = state.shared().prefs().theme_edit.clone().expect("editing derived a theme");
+        assert_eq!(edit.colors.get("text").map(String::as_str), Some("#ff0000"));
+        assert!(!state.settings.theme_invalid);
+
+        // A derived edit changes the next frame's article but not the built-in.
+        let key = crate::appearance::AppearanceKey::for_prefs(&state.shared().prefs(), false);
+        let derived = crate::appearance::appearance_with_edit(key, Some(&edit));
+        let builtin = crate::appearance::appearance(key);
+        assert_ne!(derived.theme.fingerprint(), builtin.theme.fingerprint());
+
+        // Reset clears the derived theme entirely.
+        state.reset_theme_edit();
+        assert_eq!(state.shared().prefs().theme_edit, None);
+
+        // A failed import shows a warning and stores nothing.
+        state.finish_theme_io(ThemeIoResult::Imported { result: Err("bad colour".into()) });
+        assert!(state.ui.notice.as_ref().is_some_and(|notice| notice.kind == NoticeKind::Warning));
+        assert_eq!(state.shared().prefs().theme_edit, None);
+
+        // A successful import replaces only the derived theme.
+        let mut imported = ThemeEdit::default();
+        imported.spacing.insert("block_gap".into(), 18.0);
+        state.finish_theme_io(ThemeIoResult::Imported { result: Ok(imported.clone()) });
+        assert_eq!(state.shared().prefs().theme_edit.as_ref(), Some(&imported));
     }
 }

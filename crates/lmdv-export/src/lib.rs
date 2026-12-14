@@ -43,6 +43,7 @@
 
 mod build;
 mod docx;
+pub mod epub;
 mod html;
 mod labels;
 mod link;
@@ -53,6 +54,7 @@ mod rich;
 mod tsv;
 
 pub use docx::{DocxOptions, DocxPage, export_docx};
+pub use epub::{EPUB_MIME, epub_from_html, export_epub, export_epub_doc};
 pub use model::*;
 pub use pdf::{PdfFont, PdfOptions, PdfPage, export_pdf};
 pub use rich::{RichOptions, export_rich_fragment, export_rich_html};

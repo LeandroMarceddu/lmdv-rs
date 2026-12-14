@@ -19,7 +19,7 @@
 //! that has never been in front has no count yet; showing its card computes
 //! one from the model it already adopted, once.
 
-use lmdv_core::DocumentKey;
+use lmdv_core::{DocumentKey, FileMeta};
 use rune::{El, Tx, col, text};
 use rune_kit::shell::TabDragPhase;
 use rune_kit::{Kit, Placement, popover};
@@ -48,6 +48,27 @@ pub struct TabCardContent {
     /// “Unsaved changes”, the reading time and words, or nothing (a start tab
     /// or a document still loading).
     pub meta: Option<String>,
+    /// “Modified <date/time>” from the document's saved `FileMeta`, or nothing
+    /// when the metadata is unknown (OI-222).
+    pub modified: Option<String>,
+}
+
+/// The hover card's “Modified <date/time>” line (OI-222).
+///
+/// Only the saved base's metadata is read; there is no file call here. The
+/// localized date comes from the app's own `medium_date_at` helper and the
+/// clock from `mtime_ns` in whole minutes. `None` when the timestamp is unknown
+/// (a pasted document, or a file whose load has not reported its metadata).
+pub fn modified_label(meta: FileMeta, locale: usize) -> Option<String> {
+    if meta.mtime_ns == 0 {
+        return None;
+    }
+    let seconds = meta.mtime_ns / 1_000_000_000;
+    let date = crate::share::medium_date_at(seconds, 0, locale);
+    let within_day = seconds % 86_400;
+    let hour = within_day / 3_600;
+    let minute = within_day % 3_600 / 60;
+    Some(lmdv_i18n::t!("tab.modified", "date" => format!("{date}, {hour:02}:{minute:02}")))
 }
 
 /// The pointer's tab and the card it shows (T-16).
@@ -92,7 +113,8 @@ pub fn card_content(tab: &Tab) -> TabCardContent {
             DocumentKey::Start => lmdv_i18n::t!("tab.startPage").to_owned(),
         },
     };
-    TabCardContent { name: tab.full_title(), location, meta }
+    let modified = tab.document().and_then(|doc| modified_label(doc.saved.borrow().meta, lmdv_i18n::locale()));
+    TabCardContent { name: tab.full_title(), location, meta, modified }
 }
 
 impl WindowState {
@@ -240,6 +262,9 @@ pub(crate) fn card(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
         .child(text(content.name).key("tab-card-name").font(kit.ty.ui_medium).color(c.text_base).truncate());
     body =
         body.child(text(content.location).key("tab-card-location").font(kit.ty.small).color(c.text_faint).truncate());
+    if let Some(modified) = content.modified {
+        body = body.child(text(modified).key("tab-card-modified").font(kit.ty.small).color(c.text_faint).truncate());
+    }
     if let Some(meta) = content.meta {
         body = body.child(
             text(meta)

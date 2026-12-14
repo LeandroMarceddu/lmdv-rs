@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use lmdv_core::{DocumentId, Draft, Eol, FileMeta, JobId, Prefs, TabId, WindowId};
 use lmdv_edit::spell::{Availability, DictionaryFiles, Spell};
+use lmdv_export::{AssetResolver, ExportDoc, ExportedAsset};
 use lmdv_io::AppDirs;
 use lmdv_io::annotations::AnnotationFile;
 use lmdv_io::store::{
@@ -111,6 +112,26 @@ pub enum JobMsg {
         placement: crate::links::LinkPlacement,
         result: Result<Option<lmdv_io::LinkResolution>, String>,
     },
+    /// A bounded document-folder inventory finished (OI-223). The pure findings
+    /// engine runs on the UI thread from this data; no handler reads a folder.
+    DiagnosticsScanned { job: JobId, doc: DocumentId, result: Result<Vec<(String, u64)>, String> },
+    /// One local version was recorded after a save (OI-224). Failures are silent:
+    /// a snapshot never speaks over the save that produced it.
+    SnapshotStored { job: JobId, result: Result<Option<lmdv_io::SnapshotMeta>, String> },
+    /// The bounded version list for one document finished (OI-224).
+    SnapshotsListed { job: JobId, doc: DocumentId, result: Result<Vec<lmdv_io::SnapshotMeta>, String> },
+    /// One version's text finished loading for the compare view (OI-224).
+    SnapshotLoaded { job: JobId, doc: DocumentId, id: String, result: Result<lmdv_io::Snapshot, String> },
+    /// OI-227: `git status` for the browser folder finished. `generation` guards
+    /// against a folder that was re-rooted while the process ran; a refusal is
+    /// returned as an error so the UI can show a notice and keep old badges.
+    GitStatus { job: JobId, generation: u64, root: PathBuf, result: Result<lmdv_io::GitStatus, lmdv_io::GitError> },
+    /// OI-227: the committed version of one file finished loading for the
+    /// compare view. Only an explicit "Diff against HEAD" starts this job.
+    GitHead { job: JobId, doc: DocumentId, result: Result<String, String> },
+    /// OI-228: one EPUB 3 package was written atomically. The outcome carries
+    /// the canonical path and byte count for the usual export notice.
+    EpubExported { job: JobId, doc: DocumentId, result: Result<crate::share::EpubOutcome, String> },
 }
 
 /// What the asset worker reads before storing a pasted/dropped picture
@@ -510,6 +531,74 @@ impl JobHub {
         });
         if let Err(error) = spawned {
             mailbox.post(JobMsg::Saved { job, doc, generation, result: Err(WriteError::Io { path, source: error }) });
+        }
+        job
+    }
+
+    /// Records one bounded local version of a just-saved document (OI-224).
+    ///
+    /// The worker writes through `lmdv_io::snapshots`; the app never touches the
+    /// file. A failure is reported only for diagnostics tests and is otherwise
+    /// ignored in the UI.
+    pub fn save_snapshot(&self, mailbox: Arc<WorkerMailbox>, dirs: AppDirs, path: PathBuf, text: String) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let spawned = rune::task::spawn("lmdv-snapshot-save", move || {
+            let result = lmdv_io::record_snapshot(&dirs, &path, &text, Eol::Lf).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::SnapshotStored { job, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::SnapshotStored { job, result: Err(error.to_string()) });
+        }
+        job
+    }
+
+    /// Lists the saved versions of one document (OI-224).
+    pub fn list_snapshots(&self, mailbox: Arc<WorkerMailbox>, dirs: AppDirs, doc: DocumentId, path: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let spawned = rune::task::spawn("lmdv-snapshot-list", move || {
+            let result = lmdv_io::list_snapshots(&dirs, &path).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::SnapshotsListed { job, doc, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::SnapshotsListed { job, doc, result: Err(error.to_string()) });
+        }
+        job
+    }
+
+    /// Reads one saved version's text for the compare view (OI-224).
+    pub fn load_snapshot(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        dirs: AppDirs,
+        doc: DocumentId,
+        path: PathBuf,
+        id: String,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_id = id.clone();
+        let spawned = rune::task::spawn("lmdv-snapshot-load", move || {
+            let result = lmdv_io::load_snapshot(&dirs, &path, &worker_id).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::SnapshotLoaded { job, doc, id: worker_id, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::SnapshotLoaded { job, doc, id, result: Err(error.to_string()) });
+        }
+        job
+    }
+
+    /// Gathers the bounded folder inventory used by the diagnostics panel (OI-223).
+    pub fn scan_diagnostics(&self, mailbox: Arc<WorkerMailbox>, doc: DocumentId, folder: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let spawned = rune::task::spawn("lmdv-diagnostics", move || {
+            let result = lmdv_io::diagnostics::inventory(&folder).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::DiagnosticsScanned { job, doc, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::DiagnosticsScanned { job, doc, result: Err(error.to_string()) });
         }
         job
     }
@@ -1018,6 +1107,145 @@ impl JobHub {
         }
         job
     }
+
+    /// OI-227: runs `git status --porcelain` for `root` on a worker.
+    ///
+    /// Nothing polls: the browser asks only on an explicit command. The worker
+    /// owns a copy of the folder and posts the result with the generation the
+    /// request was made under, so a re-rooted pane discards a late answer.
+    pub fn git_status(&self, mailbox: Arc<WorkerMailbox>, generation: u64, root: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_root = root.clone();
+        let spawned = rune::task::spawn("lmdv-git-status", move || {
+            let result = lmdv_io::git_status(&worker_root);
+            worker_mailbox.post(JobMsg::GitStatus { job, generation, root: worker_root, result });
+        });
+        if spawned.is_err() {
+            mailbox.post(JobMsg::GitStatus {
+                job,
+                generation,
+                root,
+                result: Err(lmdv_io::GitError::Failed("the git worker could not start".to_owned())),
+            });
+        }
+        job
+    }
+
+    /// OI-227: reads `HEAD:<relative>` for one document on a worker, for the
+    /// "Diff against HEAD" compare view. Another explicit, one-shot request.
+    pub fn git_head(&self, mailbox: Arc<WorkerMailbox>, doc: DocumentId, root: PathBuf, relative: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_root = root.clone();
+        let worker_relative = relative.clone();
+        let spawned = rune::task::spawn("lmdv-git-head", move || {
+            let result = lmdv_io::git_head_file(&worker_root, &worker_relative).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::GitHead { job, doc, result });
+        });
+        if spawned.is_err() {
+            mailbox.post(JobMsg::GitHead { job, doc, result: Err("the git worker could not start".to_owned()) });
+        }
+        job
+    }
+
+    /// OI-228: builds and writes one EPUB 3 package on the export worker.
+    ///
+    /// The snapshot, options and destination are owned by the worker. Assets go
+    /// through the same `PathPolicy` as the other formats and the target is
+    /// written through `atomic::write_atomic` (X-15).
+    pub fn export_epub(&self, mailbox: Arc<WorkerMailbox>, spec: crate::share::EpubSpec) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let doc = spec.doc;
+        let spawned = rune::task::spawn("lmdv-epub-export", move || {
+            let result = run_epub_export(&spec);
+            worker_mailbox.post(JobMsg::EpubExported { job, doc, result });
+        });
+        if spawned.is_err() {
+            mailbox.post(JobMsg::EpubExported { job, doc, result: Err("the EPUB worker could not start".to_owned()) });
+        }
+        job
+    }
+}
+
+/// Builds one EPUB from a snapshot and writes it atomically (OI-228).
+///
+/// Kept here rather than in `export_io`: the existing `ExportFormat` match in
+/// that module is intentionally closed at three writers, and EPUB reuses the
+/// same model and path rules without changing those call sites.
+fn run_epub_export(spec: &crate::share::EpubSpec) -> Result<crate::share::EpubOutcome, String> {
+    let assets = EpubAssets::for_source(spec.options.source_path.as_deref());
+    let model = crate::export_io::parse_snapshot(&spec.source, spec.revision)?;
+    let mut options = spec.options.clone();
+    options.title = Some(crate::share::export_title_text(&model, &spec.title_base));
+    let doc = ExportDoc::from_md(&model, &options, &assets).map_err(|error| error.to_string())?;
+    let bytes = lmdv_export::export_epub_doc(&doc)?;
+    let path = crate::export_io::write_export(&spec.path, &bytes)?;
+    Ok(crate::share::EpubOutcome { path, bytes: bytes.len() as u64 })
+}
+
+/// The EPUB job's picture resolver: the document folder bounds local images,
+/// and Mermaid diagrams come from the reader's own static SVG renderer.
+struct EpubAssets {
+    root: Option<PathBuf>,
+}
+
+impl EpubAssets {
+    fn for_source(source_path: Option<&Path>) -> Self {
+        Self {
+            root: source_path
+                .and_then(Path::parent)
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(Path::to_path_buf),
+        }
+    }
+
+    fn picture(&self, src: &str) -> Option<ExportedAsset> {
+        let src = src.trim();
+        if src.is_empty() || src.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:")) {
+            return None;
+        }
+        let root = self.root.as_deref()?;
+        let local = src.strip_prefix("file://").unwrap_or(src);
+        let local = local.strip_prefix("localhost/").map(|rest| format!("/{rest}")).unwrap_or_else(|| local.to_owned());
+        let policy = PathPolicy::new(root);
+        let (resolved, bytes) = policy.read_asset(Path::new(&local)).ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        let mime = match resolved
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("png") => "image/png",
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("gif") => "image/gif",
+            Some("webp") => "image/webp",
+            Some("avif") => "image/avif",
+            Some("bmp") => "image/bmp",
+            Some("svg") => "image/svg+xml",
+            _ if bytes.starts_with(b"\x89PNG") => "image/png",
+            _ if bytes.starts_with(b"\xff\xd8") => "image/jpeg",
+            _ if bytes.starts_with(b"GIF8") => "image/gif",
+            _ if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => "image/webp",
+            _ => "image/png",
+        };
+        Some(ExportedAsset::new(mime, bytes))
+    }
+}
+
+impl AssetResolver for EpubAssets {
+    fn image(&self, src: &str, _alt: &str) -> Option<ExportedAsset> {
+        self.picture(src)
+    }
+
+    fn diagram(&self, source: &str) -> Option<ExportedAsset> {
+        crate::export_io::diagram_svg(source).map(|svg| ExportedAsset::new("image/svg+xml", svg))
+    }
 }
 
 #[cfg(test)]
@@ -1487,5 +1715,31 @@ mod tests {
             result.as_ref().unwrap().as_ref().unwrap(),
             &("v1.2.3".to_owned(), "https://example.invalid/release".to_owned())
         );
+    }
+
+    #[test]
+    fn an_epub_job_writes_a_real_package_through_the_path_policy() {
+        use lmdv_export::ExportOptions;
+
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("book.epub");
+        let spec = crate::share::EpubSpec {
+            doc: DocumentId(41),
+            source: Arc::from("# Book\n\nOffline text.\n"),
+            revision: 1,
+            model: None,
+            title_base: "Book".to_owned(),
+            options: ExportOptions::default(),
+            path: path.clone(),
+        };
+
+        let outcome = run_epub_export(&spec).expect("the EPUB is written");
+        assert_eq!(outcome.path, path);
+        assert!(outcome.bytes > 0);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..2], b"PK", "a ZIP container");
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("application/epub+zip"));
+        assert!(text.contains("OEBPS/content.opf"), "the OPF is packaged");
     }
 }

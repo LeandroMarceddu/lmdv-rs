@@ -92,6 +92,35 @@ fn the_card_names_the_file_its_folder_and_the_time_or_unsaved_changes() {
 }
 
 #[test]
+fn the_card_shows_the_saved_modified_time_when_metadata_is_known() {
+    lmdv_i18n::with_locale("en", || {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let tab = state.open_synthetic("Notes", "# Notes\n");
+        assert_eq!(card_content(state.tab(tab).expect("tab")).modified, None, "an unknown mtime omits the line");
+        {
+            let doc = state.tab(tab).and_then(Tab::document).expect("the document");
+            doc.saved.borrow_mut().meta =
+                lmdv_core::FileMeta { len: 12, mtime_ns: 1_797_244_200_000_000_000, dev: 1, ino: 2 };
+        }
+        let content = card_content(state.tab(tab).expect("tab"));
+        assert_eq!(content.modified.as_deref(), Some("Modified Dec 14, 2026, 10:30"));
+
+        assert!(state.show_tab_card_now(tab));
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+        runtime.frame(0.0);
+        assert!(
+            runtime.elements().iter().any(|element| {
+                element.key.as_deref() == Some("tab-card-modified")
+                    && element.text.as_deref() == Some("Modified Dec 14, 2026, 10:30")
+            }),
+            "the card draws the modified line: {:#?}",
+            runtime.elements()
+        );
+    });
+}
+
+#[test]
 fn pasted_and_start_tabs_say_what_they_are() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);

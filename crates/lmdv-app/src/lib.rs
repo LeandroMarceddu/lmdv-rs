@@ -50,6 +50,7 @@ mod commands;
 mod content_search;
 #[cfg(test)]
 mod content_search_tests;
+mod diagnostics;
 mod diff_view;
 #[cfg(test)]
 mod diff_view_tests;
@@ -142,6 +143,8 @@ mod tables_tests;
 mod task_inbox;
 #[cfg(test)]
 mod task_inbox_tests;
+mod theme_editor;
+mod theme_io;
 
 pub use backlinks::{Backlink, BacklinkIndex};
 pub use task_inbox::{TaskInboxItem, collect};
@@ -175,8 +178,10 @@ pub use browser::{
     browser_menu_entries, collapse_key, markdown_link, relative_path, search_prefill,
 };
 pub use commands::{
-    COMMANDS, CommandCategory, CommandSpec, command_for_key, dispatch_command, key_matches, lookup_command,
+    COMMANDS, CommandCategory, CommandSpec, command_for_key, command_for_key_with, dispatch_command, effective_keys,
+    key_event_to_chord, key_matches, lookup_command,
 };
+pub use diagnostics::{Finding, FindingKind, Inventory, MAX_IMAGE_BYTES, collect as collect_diagnostics};
 pub use edit_ui::{FindBar, GotoLine, SlashItem, SlashMenu};
 pub use images::{ImageCacheState, WindowImages};
 pub use jobs::{AssetSource, GenerationTracker, JobHub, JobMsg, TextWriteKind, WorkerMailbox};
@@ -194,10 +199,10 @@ pub use settings::{
     COLUMN_WIDTHS, LARGE_FILE_MODES, LINE_HEIGHTS, READER_FONTS, SIDE_SIZES, SettingsState, THEMES, apply_locale,
     column_max_width, language_options, locale_index, pane_kit, pane_scale, theme_label,
 };
-pub use settings_ui::scene_settings;
+pub use settings_ui::{scene_settings, scene_settings_shortcuts, scene_settings_theme};
 pub use share::{
-    ExportFonts, ExportFormat, ExportOutcome, ShareItem, ShareState, export_base, file_safe_name, medium_date,
-    pdf_fonts,
+    EpubJob, EpubOutcome, EpubSpec, ExportFonts, ExportFormat, ExportOutcome, ShareItem, ShareState, export_base,
+    file_safe_name, medium_date, pdf_fonts,
 };
 pub use shared::{AppShared, ParsedDoc, UiMailbox, UiMsg, unix_millis};
 pub use tab_card::{TAB_CARD_DELAY, TAB_CARD_KEY, TabCardContent, TabCardState, card_content};
@@ -207,18 +212,21 @@ pub use tables::{
     TablePreview, TableState, TableTarget, TableTool, TableToolsState, export_table, fold, highlight_ranges,
     markdown_table, minimum_widths, plain_matrix, plan_widths, tool_matrix,
 };
+pub use theme_editor::{is_color, is_spacing, snapshot as snapshot_theme, validate as validate_theme};
+pub use theme_io::{ThemeIo, ThemeIoResult};
 pub use transfer::{IncomingHover, Outgoing, ReturnReason, TabMenu, TransferMsg, TransferToken, WindowTarget};
 pub use view::{
     PRESENTATION_KEY, PRESENTATION_SLIDE_KEY, PRESENTATION_SOURCE_KEY, scene_annotations, scene_browser,
-    scene_browser_menu, scene_compare, scene_editor, scene_editor_block, scene_editor_size, scene_focus_mode,
-    scene_help, scene_help_full, scene_presentation, scene_reader, scene_reader_black, scene_reader_find,
-    scene_reader_line, scene_reader_outline, scene_reader_progress, scene_reader_section, scene_reader_sepia,
-    scene_share, scene_start, scene_tab_card, scene_tab_menu, scene_tab_menu_file, scene_tab_overflow,
-    scene_tab_window_menu, scene_tabs,
+    scene_browser_git, scene_browser_menu, scene_compare, scene_diagnostics, scene_editor, scene_editor_block,
+    scene_editor_size, scene_focus_mode, scene_help, scene_help_full, scene_presentation, scene_reader,
+    scene_reader_black, scene_reader_find, scene_reader_line, scene_reader_outline, scene_reader_progress,
+    scene_reader_section, scene_reader_sepia, scene_share, scene_snapshot_history, scene_snapshot_restore, scene_start,
+    scene_tab_card, scene_tab_menu, scene_tab_menu_file, scene_tab_overflow, scene_tab_window_menu, scene_tabs,
 };
 pub use window::{
-    AnnotationTarget, CloseOutcome, CompareDoc, CompareState, FocusState, HelpView, Mode, Notice, PresentationState,
-    Tab, TabSource, TabView, UiState, WindowState, parse_tab_key, tab_key, title_for_path,
+    AnnotationTarget, CloseOutcome, CompareDoc, CompareState, DiagnosticsPanel, FocusState, HelpView, Mode, Notice,
+    PresentationState, SnapshotPanel, SnapshotRestore, Tab, TabSource, TabView, UiState, WindowState, parse_tab_key,
+    tab_key, title_for_path,
 };
 pub use windows::{
     OpenedWindow, RouteAction, RouteDecision, RouteQuery, RouteReason, WakeSet, WindowEntry, WindowHandles, WindowKind,

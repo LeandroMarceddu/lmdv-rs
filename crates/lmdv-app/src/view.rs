@@ -66,6 +66,9 @@ pub const PRESENTATION_MAX_BYTES: usize = 24_000;
 /// keep their own clicks.
 pub const MINIMAP_KEY: &str = "article-minimap";
 pub const MINIMAP_TICK_PREFIX: &str = "article-minimap-tick-";
+/// OI-221: the selection stats popup's layer key and its hidden anchor.
+pub const SELECTION_STATS_KEY: &str = "selection-stats";
+const SELECTION_STATS_ANCHOR: &str = "selection-stats-anchor";
 const MINIMAP_WIDTH: f32 = 8.0;
 const MINIMAP_TICK_W: f32 = 6.0;
 const MINIMAP_TICK_H: f32 = 2.0;
@@ -151,6 +154,8 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     crate::tab_card::card(state, &kit, &mut layer);
     // OI-209: the link-hover card, over the article but under every dialog.
     link_peek_popover(state, &kit, &mut layer);
+    // OI-221: a small read-only card for the live selection, under every dialog.
+    selection_stats_popover(state, cx, &kit, &mut layer);
     crate::browser::context_menu(state, &kit, &mut layer);
     crate::help::full_help_dialog(state, cx, &kit, &mut layer);
     help_dialog(state, cx, &kit, &mut layer);
@@ -161,6 +166,8 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     workspaces_dialog(state, &kit, &mut layer);
     crate::table_ui::tools_overlay(state, &kit, &mut layer);
     compare_dialog(state, cx, &kit, &mut layer);
+    diagnostics_dialog(state, &kit, &mut layer);
+    snapshot_history_dialog(state, &kit, &mut layer);
     annotation_dialog(state, &kit, &mut layer);
     editor_dialog(state, &kit, &mut layer);
     block_context_menu(state, &kit, &mut layer);
@@ -3579,6 +3586,16 @@ fn compare_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, laye
         .on_press(|state: &mut WindowState| state.compare_back())
         .build(kit)
         .key("compare-back");
+    let mut actions = row().key("compare-actions").w_full().gap(8.0).child(back);
+    if panel.restore.is_some() {
+        actions = actions.child(
+            Button::new(lmdv_i18n::t!("snap.restore"))
+                .variant(ButtonVariant::Contrast)
+                .on_press(|state: &mut WindowState| state.restore_snapshot_version())
+                .build(kit)
+                .key("compare-restore"),
+        );
+    }
     Dialog::new("compare-diff", title)
         .open(true)
         .width(920.0)
@@ -3592,7 +3609,158 @@ fn compare_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, laye
                 .scroll(ScrollSpec { stick_bottom: false })
                 .child(grid),
         )
-        .child(back)
+        .child(actions)
+        .build(kit, layer);
+}
+
+/// OI-223: the findings panel. Each row names the localized family and its
+/// detail; pressing one closes the panel and reveals that source line.
+fn diagnostics_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.diagnostics.as_ref() else { return };
+    let mut rows = col().key("diag-rows").w_full().gap(2.0);
+    if panel.findings.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("diag.empty"))
+                .key("diag-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, finding) in panel.findings.iter().enumerate() {
+        use crate::diagnostics::FindingKind;
+        let label = match finding.kind {
+            FindingKind::BrokenLink => lmdv_i18n::t!("diag.brokenLink"),
+            FindingKind::DuplicateSlug => lmdv_i18n::t!("diag.duplicateSlug"),
+            FindingKind::UndefinedFootnote => lmdv_i18n::t!("diag.undefinedFootnote"),
+            FindingKind::OrphanAsset => lmdv_i18n::t!("diag.orphanAsset"),
+            FindingKind::OversizedImage => lmdv_i18n::t!("diag.oversizedImage"),
+        };
+        rows = rows.child(
+            row()
+                .key(format!("diag-row-{index}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(format!("{label}: {} — {}", finding.detail, lmdv_i18n::t!("ann.line", "n" => finding.line + 1)))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.focus_diagnostic(index))
+                .child(text(label).font(kit.ty.ui_medium).color(c.warning.fg).shrink())
+                .child(text(finding.detail.clone()).font(kit.ty.small).color(c.text_base).truncate().grow(1.0))
+                .child(text(lmdv_i18n::t!("ann.line", "n" => finding.line + 1)).font(kit.ty.small).color(c.text_faint)),
+        );
+    }
+    Dialog::new("diagnostics", lmdv_i18n::t!("diag.title"))
+        .open(true)
+        .width(600.0)
+        .on_close(|state: &mut WindowState| state.close_diagnostics())
+        .child(
+            text(lmdv_i18n::t!("diag.count", "n" => panel.findings.len()))
+                .key("diag-count")
+                .font(kit.ty.small)
+                .color(c.text_muted)
+                .w_full(),
+        )
+        .child(
+            el().key("diag-scroll")
+                .w_full()
+                .max_h(420.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
+        .child(text(lmdv_i18n::t!("diag.hint")).key("diag-hint").font(kit.ty.small).color(c.text_muted).w_full())
+        .build(kit, layer);
+}
+
+fn human_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    if bytes < 1024 * 1024 {
+        return format!("{} KiB", bytes / 1024);
+    }
+    format!("{} MiB", bytes / (1024 * 1024))
+}
+
+fn snapshot_stamp(millis: u64) -> String {
+    let secs = millis / 1000;
+    let (year, month, day) = lmdv_io::local_civil_date(secs).unwrap_or((1970, 1, 1));
+    let time = secs % 86_400;
+    format!("{year:04}-{month:02}-{day:02} {:02}:{:02}", time / 3_600, (time / 60) % 60)
+}
+
+/// OI-224: the bounded version list. **Compare** loads a version into the
+/// existing compare view; nothing is written until that view's Restore is used.
+fn snapshot_history_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.snapshots.as_ref() else { return };
+    let mut rows = col().key("snap-rows").w_full().gap(2.0);
+    if panel.entries.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("snap.empty"))
+                .key("snap-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, version) in panel.entries.iter().enumerate() {
+        let label = lmdv_i18n::t!(
+            "snap.entry",
+            "date" => snapshot_stamp(version.saved_at_ms),
+            "size" => human_bytes(version.bytes),
+        );
+        rows = rows.child(
+            row()
+                .key(format!("snap-row-{index}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.compare_snapshot(index))
+                .child(text(label).font(kit.ty.ui).color(c.text_base).truncate().grow(1.0))
+                .child(
+                    Button::new(lmdv_i18n::t!("compare.go"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |state: &mut WindowState| state.compare_snapshot(index))
+                        .build(kit)
+                        .key(format!("snap-compare-{index}")),
+                ),
+        );
+    }
+    Dialog::new("snapshot-history", lmdv_i18n::t!("snap.title"))
+        .open(true)
+        .width(560.0)
+        .on_close(|state: &mut WindowState| state.close_snapshots())
+        .child(text(lmdv_i18n::t!("snap.hint")).key("snap-hint").font(kit.ty.small).color(c.text_muted).w_full())
+        .child(
+            el().key("snap-scroll")
+                .w_full()
+                .max_h(420.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
         .build(kit, layer);
 }
 
@@ -3746,6 +3914,30 @@ fn link_peek_popover(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let (x, y) = peek.rect.map_or((0.0, 0.0), |[x, y, _, h]| (x, y + h));
     layer.push(el().key(peek.anchor_key.clone()).absolute(x, y).size(0.0, 0.0));
     layer.push(popover::anchored(kit, surface, &peek.anchor_key, Placement::TopStart, 6.0));
+}
+
+/// OI-221: the selection stats popup.
+///
+/// The card is pure text: no button, field or press handler, and an a11y-hidden
+/// layer, so it cannot take the selection or the keyboard. Its anchor is a
+/// zero-size element near the top-right of the content area — Rune exposes the
+/// selected text but no selection rectangle, so the popup stays out of the
+/// reading column instead of covering the words being measured. It is mounted
+/// only while `WindowState::poll_selection_stats` holds a non-empty selection.
+fn selection_stats_popover(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    let Some((_, stats)) = state.selection_stats.as_ref() else { return };
+    let c = &kit.c;
+    let body = col()
+        .key(SELECTION_STATS_KEY)
+        .padding(8.0)
+        .max_w(320.0)
+        .a11y_hidden()
+        .child(text(stats.label()).key("selection-stats-line").font(kit.ty.small).color(c.text_base).wrap());
+    let surface = popover::raised(kit, body, kit.radius.md);
+    let [width, _] = cx.layout_size("window-body").unwrap_or([1100.0, 760.0]);
+    let anchor = SELECTION_STATS_ANCHOR;
+    layer.push(el().key(anchor).absolute(width - 24.0, 92.0).size(0.0, 0.0));
+    layer.push(popover::anchored(kit, surface, anchor, Placement::BottomEnd, 6.0));
 }
 
 /// The compact `?` key list (H-05): four groups — Reading, App, Editing, Tabs —
@@ -3999,6 +4191,40 @@ pub fn scene_tab_card(state: &mut WindowState) {
     }
 }
 
+/// OI-222: the hover card with an explicitly known saved modification time.
+/// No filesystem call: the metadata is written into the synthetic document, as
+/// a real load would write the `FileMeta` its job reports.
+pub fn scene_tab_card_modified(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let tab = state.open_synthetic_file(browser_root().join("notes.md"), READING_MARKDOWN);
+    state.activate_tab(tab);
+    if let Some(doc) = state.tab(tab).and_then(Tab::document) {
+        doc.saved.borrow_mut().meta =
+            lmdv_core::FileMeta { len: 512, mtime_ns: 1_797_244_200_000_000_000, dev: 1, ino: 2 };
+    }
+    state.show_tab_card_now(tab);
+    state.left.set_open(true);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-221: the reader with a live selection and its stats popup. Headless mode
+/// cannot make a Rune text selection, so the scene injects the stats a real
+/// `poll_selection_stats` would compute and pins them for the frame.
+pub fn scene_selection_stats(state: &mut WindowState) {
+    scene_reader(state);
+    let sample = "Selected words across two lines, with one CJK character 世.";
+    if let Some(tab) = state.active_tab() {
+        state.selection_stats = Some((tab.id, crate::reading_meta::SelectionStats::from_text(sample)));
+        state.selection_stats_scene = true;
+    }
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
 /// The “Move tab to window…” chooser. With `LMDV_TEST_WINDOW` the headless
 /// gate lists the second window by its published title; alone it shows the
 /// disabled no-windows row.
@@ -4024,6 +4250,15 @@ pub fn scene_browser(state: &mut WindowState) {
     }
     state.ui.notice = None;
     state.ui.help = None;
+}
+
+/// The file browser with deterministic git badges, for the OI-227 tree proof.
+/// No `git` process runs: the scene installs the snapshot the scenario would
+/// have received from a completed status job.
+pub fn scene_browser_git(state: &mut WindowState) {
+    scene_browser(state);
+    state.browser.git_scene_seed = true;
+    state.seed_git_status_from_rows();
 }
 
 /// The file browser with a file's F-12 context menu open under its row, as
@@ -4121,6 +4356,73 @@ pub fn scene_compare(state: &mut WindowState) {
     state.right.set_open(false);
     state.ui.notice = None;
     state.ui.help = None;
+}
+
+/// OI-223: a document with deterministic findings, computed purely from its
+/// parsed model and a fabricated inventory — no files are read by the scene.
+pub fn scene_diagnostics(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    let text = "# Same\n\n[ok](present.md) [bad](gone.md)\n\n![pic](assets/pic.png)\n\nText[^missing].\n\n# Same\n";
+    state.open_synthetic_file(root.join("diagnostics.md"), text);
+    let Some(doc) = state.active_document_id() else { return };
+    let model = lmdv_md::parse(text);
+    let files = crate::diagnostics::Inventory::new([("present.md".to_owned(), 12), ("assets/pic.png".to_owned(), 64)]);
+    let findings = crate::diagnostics::collect(&model, Some(&files), crate::diagnostics::MAX_IMAGE_BYTES);
+    state.ui.diagnostics = Some(crate::window::DiagnosticsPanel { doc, findings });
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-224: a version list that does not need real files on disk.
+pub fn scene_snapshot_history(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    let path = root.join("note.md");
+    state.open_synthetic_file(path.clone(), "# Note\n\nCurrent text.\n");
+    let Some(doc) = state.active_document_id() else { return };
+    let entries = (0..4)
+        .map(|index| lmdv_io::SnapshotMeta {
+            id: format!("abc123{index:04}"),
+            saved_at_ms: 1_735_689_600_000 + index * 3_600_000,
+            bytes: 512 + index * 128,
+            source_path: path.to_string_lossy().into_owned(),
+        })
+        .collect();
+    state.ui.snapshots = Some(crate::window::SnapshotPanel { doc, path, entries });
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-224: the saved version against the live document, with Restore offered.
+pub fn scene_snapshot_restore(state: &mut WindowState) {
+    scene_snapshot_history(state);
+    let Some(panel) = state.ui.snapshots.take() else { return };
+    let Some(first) = panel.entries.first().cloned() else { return };
+    let old = "# Note\n\nAn earlier sentence.\n";
+    let new = "# Note\n\nCurrent text.\n";
+    let rows = crate::diff_view::rows(old, new);
+    let left = crate::window::CompareDoc {
+        doc: panel.doc,
+        path: panel.path.clone(),
+        title: lmdv_i18n::t!("snap.version", "id" => &first.id[first.id.len().saturating_sub(8)..]),
+    };
+    let right = crate::window::CompareDoc { doc: panel.doc, path: panel.path.clone(), title: "note.md".to_owned() };
+    let restore =
+        crate::window::SnapshotRestore { doc: panel.doc, id: first.id, path: panel.path, text: old.to_owned() };
+    state.ui.compare = Some(crate::window::CompareState {
+        left: Some(left),
+        right: Some(right),
+        rows,
+        diff_open: true,
+        left_text: Some(old.to_owned()),
+        right_text: Some(new.to_owned()),
+        restore: Some(restore),
+    });
 }
 
 /// OI-213: a sidecar note on a paragraph, with its margin mark and note dialog.
@@ -4631,6 +4933,120 @@ mod tests {
 
     fn has_key(elements: &[ElementInfo], key: &str) -> bool {
         elements.iter().any(|element| element.key.as_deref() == Some(key))
+    }
+
+    /// OI-221: the popup is pure text in the layer, so it never takes focus or
+    /// the selection, and it disappears as soon as the selection clears.
+    #[test]
+    fn a_live_selection_draws_a_read_only_stats_popup_and_clears_with_it() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = TempDir::new().unwrap();
+            let mut state = window(&temp);
+            let tab = state.open_synthetic("Notes", "# Notes\n");
+            state.selection_stats =
+                Some((tab, crate::reading_meta::SelectionStats::from_text("Hello, world\nsecond line")));
+            let elements = render(state);
+            assert!(has_key(&elements, SELECTION_STATS_KEY), "the popup is drawn");
+            assert!(
+                elements.iter().any(|element| {
+                    element.key.as_deref() == Some("selection-stats-line")
+                        && element.text.as_deref()
+                            == Some("Words: 4 \u{b7} Characters: 23 \u{b7} Lines: 2 \u{b7} Read: 1 min")
+                }),
+                "the four counts are on one line: {elements:#?}"
+            );
+            assert!(
+                elements
+                    .iter()
+                    .filter(|element| element.key.as_deref().is_some_and(|key| key.starts_with("selection-stats")))
+                    .all(|element| !element.focusable && !matches!(element.role, "button" | "textbox")),
+                "nothing in the popup is focusable: {elements:#?}"
+            );
+
+            let mut state = window(&temp);
+            let tab = state.open_synthetic("Notes", "# Notes\n");
+            state.selection_stats = Some((tab, crate::reading_meta::SelectionStats::from_text("a word")));
+            let mut tx = Tx::default();
+            assert!(state.poll_selection_stats(&mut tx), "a cleared selection changes the view");
+            assert_eq!(state.selection_stats, None);
+            assert!(!has_key(&render(state), SELECTION_STATS_KEY), "the popup left with the selection");
+        });
+    }
+
+    /// OI-221: a real Rune selection in the article drives the popup, and
+    /// clearing it takes the popup away in the same poll.
+    #[test]
+    fn a_real_article_selection_drives_the_popup_and_clears_it() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Quiet", "# The quiet page\n\nSome words here.\n");
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+        runtime.frame(0.0);
+        runtime.update(|_, tx| tx.select_text("h0", 0..14));
+        runtime.frame(0.0);
+        runtime.update(|state, tx| {
+            state.poll_selection_stats(tx);
+        });
+        let stats = runtime.state.selection_stats.expect("the article selection was counted");
+        assert_eq!(stats.1.words, 3, "the selected heading's three words");
+        runtime.frame(0.0);
+        assert!(has_key(&runtime.elements(), SELECTION_STATS_KEY));
+
+        runtime.update(|_, tx| tx.clear_text_selection());
+        runtime.frame(0.0);
+        runtime.update(|state, tx| {
+            state.poll_selection_stats(tx);
+        });
+        assert_eq!(runtime.state.selection_stats, None, "a cleared selection hides the popup");
+        runtime.frame(0.0);
+        assert!(
+            runtime
+                .elements()
+                .iter()
+                .all(|element| element.key.as_deref() != Some(SELECTION_STATS_KEY) || element.exiting),
+            "the popup is gone (a fading exit is allowed)"
+        );
+    }
+
+    /// OI-221: the same rule applies to the editor's own byte selection, which
+    /// Rune keeps in `EditorSession` rather than in the article selection.
+    #[test]
+    fn a_real_source_selection_drives_the_popup_and_clears_it() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Source", "# A heading\n\nSome prose here.\n");
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx), "edit mode");
+        state.active_tab_mut().expect("the tab").view.editor.as_mut().expect("the editor session").set_selection(2..11);
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+        runtime.frame(0.0);
+        runtime.update(|state, tx| {
+            state.poll_selection_stats(tx);
+        });
+        assert!(runtime.state.selection_stats.is_some(), "the source selection is counted");
+        runtime.frame(0.0);
+        assert!(has_key(&runtime.elements(), SELECTION_STATS_KEY));
+
+        runtime.update(|state, tx| {
+            state
+                .active_tab_mut()
+                .expect("the tab")
+                .view
+                .editor
+                .as_mut()
+                .expect("the editor session")
+                .set_selection(0..0);
+            state.poll_selection_stats(tx);
+        });
+        assert_eq!(runtime.state.selection_stats, None, "a collapsed source selection hides the popup");
+        runtime.frame(0.0);
+        assert!(
+            runtime
+                .elements()
+                .iter()
+                .all(|element| element.key.as_deref() != Some(SELECTION_STATS_KEY) || element.exiting),
+            "the popup is gone (a fading exit is allowed)"
+        );
     }
 
     #[test]

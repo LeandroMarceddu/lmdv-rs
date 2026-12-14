@@ -725,6 +725,15 @@
 - Minor accepted limits: a footnote defined in another slide does not resolve
   inside the current slide; a first-frame hover with no Rune rect uses the
   generic peek anchor; failed asset cleanup is silent.
+- Eight more features (OI-221–OI-228) are fixed: selection stats, modified-on
+  badge, Markdown diagnostics, save snapshots, custom shortcuts, live theme
+  editor, git-aware badges against HEAD and offline EPUB export. Accepted
+  limits: selection popup has a fixed anchor and shows UTC time-of-day in the
+  modified badge; diagnostics link resolution is simplified and oversized-image
+  checks use file size only; shortcut conflicts are refused rather than stolen
+  and keycaps outside Settings show shipped defaults; theme editing covers
+  article tokens only; EPUB has one TOC entry per document; git diff against
+  HEAD needs a prior status when the browser root is a subfolder.
 
 ## Next up
 

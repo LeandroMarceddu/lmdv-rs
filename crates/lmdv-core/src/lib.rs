@@ -23,7 +23,7 @@ pub use nav::{NAV_HISTORY_MAX, NavHistory, Place};
 pub use prefs::{
     ColumnWidth, DEFAULT_READER_SIZE, EditorPrefs, LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX, LargeFileMode, LineHeight,
     PREFS_SCHEMA, PanelPrefs, Prefs, RIGHT_WIDTH_DEFAULT, RIGHT_WIDTH_MAX, ReaderFont, ReaderPrefs, SIZE_STEPS,
-    SideSize, ThemePref, ToolbarButtonSize, snap_size,
+    ShortcutOverrides, SideSize, ThemeEdit, ThemePref, ToolbarButtonSize, snap_size,
 };
 pub use registry::DocumentRegistry;
 pub use session::ScrollAnchor;

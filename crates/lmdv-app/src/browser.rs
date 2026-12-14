@@ -48,10 +48,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
-use lmdv_io::Launch;
 use lmdv_io::store::UiPrefs;
 use lmdv_io::tree::{SearchHit, TreeListing};
 use lmdv_io::watch::TreeWatcher;
+use lmdv_io::{GitError, GitFileStatus, GitStatus, Launch};
 use rune::{
     Current, Cursor, Cx, El, FileDialogOptions, GrowthSpec, Key, KeyEvent, Mods, PointerPress, ScrollSpec, Span, Tx,
     col, el, icon, rich, row, text,
@@ -429,6 +429,19 @@ pub struct BrowserState {
     pub(crate) row_epoch: u64,
     pub(crate) tree_generation: u64,
     pub(crate) tree_pending: bool,
+    /// OI-227: the last explicit git status for the pane's root. `None` means
+    /// nobody asked yet; a failure leaves it untouched so badges never flicker.
+    pub(crate) git: Option<GitStatus>,
+    /// The folder the current `git` snapshot belongs to. Badges are only drawn
+    /// while this still matches the pane's root.
+    pub(crate) git_root: Option<PathBuf>,
+    pub(crate) git_generation: u64,
+    pub(crate) git_pending: bool,
+    /// The document whose "Diff against HEAD" job is in flight, with its id.
+    pub(crate) git_head_pending: Option<(lmdv_core::DocumentId, u64)>,
+    /// Headless scenes install a deterministic snapshot after the listing has
+    /// landed; desktop code never sets this.
+    pub(crate) git_scene_seed: bool,
     /// A folder-link's previous root while its listing is in flight (L-05).
     /// `Some(None)` returns to "no folder open"; `None` is not a folder link.
     pub(crate) link_revert: Option<Option<PathBuf>>,
@@ -502,6 +515,20 @@ impl BrowserState {
     /// The active document's row, when it is listed.
     pub fn active(&self) -> Option<&str> {
         self.active.as_deref()
+    }
+
+    /// OI-227: the git state to badge on one listed row.
+    ///
+    /// A snapshot from another folder is never applied: re-rooting the pane
+    /// leaves the old badges off until the user asks again.
+    pub fn git_badge(&self, path: &str) -> Option<GitFileStatus> {
+        let status = self.git.as_ref()?;
+        if self.git_root.as_deref() != self.root.as_deref() {
+            return None;
+        }
+        let base = status.root.as_deref().or(self.root.as_deref())?;
+        let relative = relative_path(base, Path::new(path));
+        status.get(Path::new(&relative))
     }
 
     /// Whether search results are on screen.
@@ -1249,6 +1276,9 @@ impl WindowState {
             return;
         };
         self.browser.rows = visible_rows(listing, &self.browser.collapsed);
+        if self.browser.git_scene_seed {
+            self.seed_git_status_from_rows();
+        }
         self.browser.row_epoch += 1;
     }
 
@@ -1307,6 +1337,167 @@ impl WindowState {
                 true
             }
         }
+    }
+
+    /// OI-227: asks the local `git` binary for this folder's worktree status.
+    ///
+    /// Explicit only — no poll, no timer and no automatic call from a listing,
+    /// a watcher event or a frame. A second request while one runs is ignored.
+    pub(crate) fn request_git_status(&mut self) {
+        if self.browser.git_pending {
+            return;
+        }
+        let Some(root) = self.browser.root.clone() else {
+            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
+            return;
+        };
+        self.browser.git_generation += 1;
+        self.browser.git_pending = true;
+        self.shared().jobs().git_status(self.worker().clone(), self.browser.git_generation, root);
+    }
+
+    /// Applies one `git status` answer to the browser badges.
+    ///
+    /// A refusal shows a short notice and leaves the previous snapshot (and so
+    /// every badge) untouched. A stale generation or a folder that changed while
+    /// the process ran is dropped silently.
+    pub(crate) fn finish_git_status(
+        &mut self,
+        generation: u64,
+        root: PathBuf,
+        result: Result<GitStatus, GitError>,
+    ) -> bool {
+        if generation != self.browser.git_generation || self.browser.root.as_ref() != Some(&root) {
+            return false;
+        }
+        self.browser.git_pending = false;
+        match result {
+            Ok(status) => {
+                self.browser.git = Some(status);
+                self.browser.git_root = Some(root);
+                self.browser.row_epoch += 1;
+                self.notice(lmdv_i18n::t!("msg.gitStatusUpdated"));
+            }
+            Err(error) => {
+                let key = match error {
+                    GitError::Unavailable => "msg.gitUnavailable",
+                    GitError::NotARepo => "msg.gitNoRepo",
+                    GitError::TimedOut => "msg.gitTimedOut",
+                    GitError::Failed(_) => "msg.gitStatusFailed",
+                };
+                if matches!(error, GitError::Failed(_)) {
+                    let text = lmdv_i18n::format(lmdv_i18n::key(key), &[("err", &error)]);
+                    self.notice_kind(text, crate::window::NoticeKind::Error);
+                } else {
+                    self.notice(lmdv_i18n::text(lmdv_i18n::key(key)).to_owned());
+                }
+            }
+        }
+        true
+    }
+
+    /// OI-227: starts the one-shot "Diff against HEAD" read for a file.
+    ///
+    /// The path is computed against the worktree root when the last status
+    /// carried one, otherwise against the browser root. Without a file or a
+    /// git snapshot there is no HEAD to compare and the request is a no-op.
+    pub(crate) fn diff_against_head(&mut self) {
+        let Some(path) = self.active_path() else { return };
+        self.diff_against_head_for(&path);
+    }
+
+    fn diff_against_head_for(&mut self, path: &Path) {
+        if self.browser.git_head_pending.is_some() {
+            return;
+        }
+        let base =
+            self.browser.git.as_ref().and_then(|status| status.root.clone()).or_else(|| self.browser.root.clone());
+        let Some(base) = base else {
+            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
+            return;
+        };
+        let relative = PathBuf::from(relative_path(&base, path));
+        if relative.components().any(|component| matches!(component, Component::ParentDir)) {
+            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
+            return;
+        }
+        let Some(document) = self.active_tab().and_then(|tab| tab.document()).cloned() else { return };
+        let job = self.shared().jobs().git_head(self.worker().clone(), document.id, base, relative);
+        self.browser.git_head_pending = Some((document.id, job));
+    }
+
+    /// Opens the committed text in the ordinary compare view, on the left,
+    /// against the live buffer on the right. No file is written: unlike a
+    /// snapshot diff there is no Restore action for a HEAD version.
+    pub(crate) fn finish_git_head(
+        &mut self,
+        job: u64,
+        doc: lmdv_core::DocumentId,
+        result: Result<String, String>,
+    ) -> bool {
+        if self.browser.git_head_pending != Some((doc, job)) {
+            return false;
+        }
+        self.browser.git_head_pending = None;
+        let head = match result {
+            Ok(text) => text,
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("msg.gitHeadFailed", "err" => error), crate::window::NoticeKind::Error);
+                return true;
+            }
+        };
+        let Some(document) = self.shared.docs().get(doc) else { return true };
+        let Some(path) = document.key.borrow().path().map(Path::to_path_buf) else {
+            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
+            return true;
+        };
+        let current = document.text().text().to_owned();
+        let title = document.title.borrow().clone();
+        let head_title = lmdv_i18n::t!("git.diffHead").to_owned();
+        let left = crate::window::CompareDoc { doc, path: path.clone(), title: head_title };
+        let right = crate::window::CompareDoc { doc, path, title };
+        let rows = crate::diff_view::rows(&head, &current);
+        self.ui.compare = Some(crate::window::CompareState {
+            left: Some(left),
+            right: Some(right),
+            rows,
+            diff_open: true,
+            left_text: Some(head),
+            right_text: Some(current),
+            restore: None,
+        });
+        true
+    }
+
+    /// Test/scene seam that installs a git snapshot for headless tree proofs.
+    /// Desktop code never calls this: only an explicit job fills `git`.
+    pub(crate) fn seed_git_status(&mut self, status: GitStatus) {
+        self.browser.git = Some(status);
+        self.browser.git_root = self.browser.root.clone();
+        self.browser.row_epoch += 1;
+    }
+
+    /// Deterministic badge set for the `browser-git` headless scene, keyed to
+    /// the file names of whichever listing the pane actually drew.
+    pub(crate) fn seed_git_status_from_rows(&mut self) {
+        let mut files = std::collections::BTreeMap::new();
+        let mut index = 0usize;
+        for row in &self.browser.rows {
+            if row.dir {
+                continue;
+            }
+            let path = PathBuf::from(&row.path);
+            let status = match index {
+                0 => GitFileStatus::Modified,
+                1 => GitFileStatus::Staged,
+                _ => GitFileStatus::Untracked,
+            };
+            index += 1;
+            let relative =
+                self.browser.root.as_deref().map(|root| PathBuf::from(relative_path(root, &path))).unwrap_or(path);
+            files.insert(relative, status);
+        }
+        self.seed_git_status(GitStatus { root: self.browser.root.clone(), files });
     }
 
     /// Restores the focused row after a rebuild, without scrolling (F-09).
@@ -2117,6 +2308,18 @@ fn browser_row(state: &WindowState, index: usize, kit: &Kit) -> El {
     } else {
         file_icon(&row.name)
     });
+    if let Some(status) = state.browser.git_badge(&row.path) {
+        // `TreeItem` puts the badge at the row's end and says its meaning in
+        // the accessibility description, so a letter never stands alone.
+        item = item.badge(lmdv_i18n::text(lmdv_i18n::key(match status {
+            GitFileStatus::Modified => "git.modified",
+            GitFileStatus::Staged => "git.staged",
+            GitFileStatus::Untracked => "git.untracked",
+            GitFileStatus::Deleted => "git.deleted",
+            GitFileStatus::Renamed => "git.renamed",
+            GitFileStatus::Conflicted => "git.conflicted",
+        })));
+    }
     if active {
         // The open document keeps the accent even while the keyboard is on
         // another row (F-01's highlight).
@@ -2307,4 +2510,78 @@ fn find_ci(source: &str, query: &str) -> Option<(usize, usize)> {
         return source.find(query).map(|start| (start, start + query.len()));
     }
     lower.find(&query_lower).map(|start| (start, start + query_lower.len()))
+}
+
+#[cfg(test)]
+mod oi227_tests {
+    use std::collections::BTreeMap;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::test_support;
+
+    fn window(temp: &TempDir) -> WindowState {
+        WindowState::new(test_support::shared(temp))
+    }
+
+    fn root_and_list(state: &mut WindowState, root: &Path) {
+        std::fs::write(root.join("one.md"), "# One\n").unwrap();
+        let listing = lmdv_io::tree::list_tree(root).unwrap();
+        state.browser.root = Some(listing.root.clone());
+        state.browser.canonical_root = Some(listing.root.clone());
+        state.browser.tree_generation += 1;
+        let generation = state.browser.tree_generation;
+        let path = listing.root.clone();
+        assert!(state.finish_tree_listing(generation, path, Ok(listing)));
+    }
+
+    #[test]
+    fn an_explicit_snapshot_badges_only_its_own_folder() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        root_and_list(&mut state, temp.path());
+        let row = temp.path().join("one.md").to_string_lossy().into_owned();
+        let mut files = BTreeMap::new();
+        files.insert(PathBuf::from("one.md"), GitFileStatus::Modified);
+        state.seed_git_status(GitStatus { root: Some(temp.path().to_path_buf()), files });
+
+        assert_eq!(state.browser.git_badge(&row), Some(GitFileStatus::Modified));
+        state.browser.root = Some(temp.path().join("elsewhere"));
+        assert_eq!(state.browser.git_badge(&row), None, "a re-rooted pane does not show stale badges");
+    }
+
+    #[test]
+    fn a_refusal_leaves_badges_and_reports_a_clear_notice() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        root_and_list(&mut state, temp.path());
+        let row = temp.path().join("one.md").to_string_lossy().into_owned();
+        let mut files = BTreeMap::new();
+        files.insert(PathBuf::from("one.md"), GitFileStatus::Staged);
+        state.seed_git_status(GitStatus { root: Some(temp.path().to_path_buf()), files });
+
+        let root = temp.path().to_path_buf();
+        let generation = state.browser.git_generation;
+        assert!(state.finish_git_status(generation, root.clone(), Err(GitError::NotARepo)));
+        assert_eq!(state.browser.git_badge(&row), Some(GitFileStatus::Staged));
+        assert!(state.ui.notice.as_ref().is_some_and(|notice| notice.text.contains("not a Git repository")));
+    }
+
+    #[test]
+    fn the_head_answer_opens_the_ordinary_compare_view() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("note.md"), "# Note\n\nCurrent.\n");
+        let doc = state.active_document_id().unwrap();
+        state.browser.git_head_pending = Some((doc, 7));
+
+        assert!(state.finish_git_head(7, doc, Ok("# Note\n\nEarlier.\n".to_owned())));
+        let panel = state.ui.compare.as_ref().expect("the compare view opened");
+        assert!(panel.diff_open);
+        assert_eq!(panel.left_text.as_deref(), Some("# Note\n\nEarlier.\n"));
+        assert_eq!(panel.right_text.as_deref(), Some("# Note\n\nCurrent.\n"));
+        assert!(panel.restore.is_none(), "a HEAD diff never offers to write the file");
+        assert!(!state.finish_git_head(8, doc, Ok("stale".to_owned())), "late answers are ignored");
+    }
 }

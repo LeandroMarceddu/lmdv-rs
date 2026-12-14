@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use lmdv_core::{LineHeight, Prefs, ReaderFont, ThemePref};
+use lmdv_core::{LineHeight, Prefs, ReaderFont, ThemeEdit, ThemePref};
 use lmdv_render::{CalloutPaint, DocLabels, DocTheme};
 use rune::{Color, Family, oklch};
 use rune_kit::Kit;
@@ -298,6 +298,24 @@ fn state(ink: Color, page: Color) -> StateColors {
     StateColors { bg: page.mix(ink, 0.10), fg: ink, border: page.mix(ink, 0.35), icon: ink }
 }
 
+/// Derives the appearance for `key`, then applies the user's theme edits.
+///
+/// The four built-in palettes are never mutated: the edit is applied to a clone
+/// of the derived `DocTheme`, so "Reset to built-in" and switching themes stay
+/// exact. `appearance(key)` remains the plain, unedited derivation.
+pub fn appearance_with_edit(key: AppearanceKey, edit: Option<&ThemeEdit>) -> Rc<Appearance> {
+    let base = appearance(key);
+    let Some(edit) = edit.filter(|edit| !edit.is_empty()) else { return base };
+    let mut theme = base.theme.clone();
+    if crate::theme_editor::apply(&mut theme, edit) == 0 {
+        return base;
+    }
+    theme.version = theme.version.wrapping_add(1);
+    let mut result = (*base).clone();
+    result.theme = theme;
+    Rc::new(result)
+}
+
 /// Derives the appearance for `key`.
 pub fn appearance(key: AppearanceKey) -> Rc<Appearance> {
     let kit = palette(key.theme, key.system_dark);
@@ -564,6 +582,24 @@ mod tests {
         let first = appearance(key);
         let second = appearance(key);
         assert_eq!(first.theme.fingerprint(), second.theme.fingerprint());
+    }
+
+    #[test]
+    fn a_derived_theme_preview_changes_the_article_and_keeps_the_builtin() {
+        let key = AppearanceKey::for_prefs(&Prefs { theme: ThemePref::Sepia, ..Prefs::default() }, false);
+        let builtin = appearance(key);
+        let builtin_fp = builtin.theme.fingerprint();
+        let builtin_text = builtin.theme.text.hex();
+
+        let mut edit = ThemeEdit::default();
+        edit.colors.insert("text".into(), "#ff0000".into());
+        edit.spacing.insert("block_gap".into(), 20.0);
+        let derived = appearance_with_edit(key, Some(&edit));
+        assert_eq!(derived.theme.text.hex(), "#ff0000ff");
+        assert_eq!(derived.theme.block_gap, 20.0);
+        assert_ne!(derived.theme.fingerprint(), builtin_fp, "the edit affects the next frame");
+        assert_eq!(appearance(key).theme.text.hex(), builtin_text, "the built-in is untouched");
+        assert_eq!(appearance_with_edit(key, None).theme.fingerprint(), builtin_fp);
     }
 
     #[test]

@@ -254,6 +254,44 @@ pub struct ExportJob {
     pub open_viewer: bool,
 }
 
+/// Everything one EPUB job needs. Built on the UI thread from the same flushed
+/// snapshot as the other formats and moved to the worker (OI-228).
+#[derive(Clone, Debug)]
+pub struct EpubSpec {
+    /// The document the snapshot came from, for the completion check.
+    pub doc: DocumentId,
+    /// The Markdown source taken after the active editor was flushed.
+    pub source: Arc<str>,
+    /// The buffer revision `source` came from.
+    pub revision: u64,
+    /// A parse already at `revision`, so the worker need not re-parse.
+    pub model: Option<Arc<MdDoc>>,
+    /// The title fallback when the source has no level-1 heading.
+    pub title_base: String,
+    /// Title, language, source path and content flags for the export model.
+    pub options: ExportOptions,
+    /// The chosen destination. It may not exist; its parent must.
+    pub path: PathBuf,
+}
+
+/// A finished EPUB export.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EpubOutcome {
+    /// The canonical path that was written.
+    pub path: PathBuf,
+    /// Bytes written.
+    pub bytes: u64,
+}
+
+/// The EPUB job the window is waiting for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EpubJob {
+    /// The process-wide job id.
+    pub job: JobId,
+    /// The document it was started from.
+    pub doc: DocumentId,
+}
+
 /// Share-menu and export UI state. It is transient and never persisted.
 #[derive(Debug, Default)]
 pub struct ShareState {
@@ -264,6 +302,8 @@ pub struct ShareState {
     pub in_flight: Option<ExportJob>,
     /// The rich copy in flight; one at a time.
     pub copy_in_flight: Option<RichCopyJob>,
+    /// The EPUB export in flight; one at a time (OI-228).
+    pub epub_in_flight: Option<EpubJob>,
     /// The toolbar check's expiry on the virtual clock (X-13).
     pub flash_until: Option<f64>,
     /// The expiry wake has been requested.
@@ -284,6 +324,11 @@ impl ShareState {
     /// Whether a rich copy is still running.
     pub fn copy_busy(&self) -> bool {
         self.copy_in_flight.is_some()
+    }
+
+    /// Whether an EPUB export is still running (OI-228).
+    pub fn epub_busy(&self) -> bool {
+        self.epub_in_flight.is_some()
     }
 }
 
@@ -418,6 +463,103 @@ impl WindowState {
         self.share.flash_until = None;
         self.share.flash_armed = false;
         self.share.in_flight = Some(ExportJob { job, doc: document.id, format, open_viewer });
+    }
+
+    /// Starts a save dialog for an offline EPUB 3 package (OI-228).
+    ///
+    /// The default name is the source stem, or the pasted title made file-safe
+    /// (X-09); Cancel does nothing. The headless seam writes `<dir>/<name>`
+    /// without a native dialog, like the other formats.
+    pub(crate) fn request_epub_export(&mut self, tx: &mut Tx) {
+        if self.share.busy() || self.share.epub_busy() {
+            self.notice(lmdv_i18n::t!("msg.exportBusy"));
+            return;
+        }
+        let Some(document) = self.active_tab().and_then(|tab| tab.document()).cloned() else { return };
+        let name = format!("{}.epub", export_base(&document));
+        if self.shared().is_headless()
+            && let Some(dir) = export_seam_dir()
+        {
+            self.start_epub_export(dir.join(name));
+            return;
+        }
+        let directory = document.key.borrow().path().and_then(Path::parent).map(Path::to_path_buf);
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("share.epub").to_owned(),
+            directory,
+            file_name: Some(name),
+            ..FileDialogOptions::default()
+        }
+        .filter(lmdv_i18n::t!("filter.epub"), &["epub"]);
+        tx.save_file(options, move |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => state.start_epub_export(path),
+            Ok(None) => {}
+            Err(error) => state.notice(lmdv_i18n::t!("msg.exportFailed", "err" => error)),
+        });
+    }
+
+    /// Starts the EPUB job for the active document. `path` may not exist; its
+    /// parent must (X-15). The snapshot and parse rules match every other export
+    /// so an edit inside the preview debounce still reaches the package (OI-103).
+    pub(crate) fn start_epub_export(&mut self, path: PathBuf) {
+        if self.share.busy() || self.share.epub_busy() {
+            self.notice(lmdv_i18n::t!("msg.exportBusy"));
+            return;
+        }
+        let Some(document) = self.active_tab().and_then(|tab| tab.document()).cloned() else { return };
+        if !matches!(*document.status.borrow(), DocStatus::Ready | DocStatus::Gone) {
+            self.notice(lmdv_i18n::t!("msg.exportNotReady"));
+            return;
+        }
+        self.flush_export_text();
+        let revision = document.revision();
+        let source = document.snapshot();
+        let model = self.parsed_for_export(document.id, revision);
+        let title_base = export_base(&document);
+        let title =
+            model.as_ref().and_then(|model| export_title(&document, model)).unwrap_or_else(|| title_base.clone());
+        let options = ExportOptions {
+            title: Some(title),
+            lang: lmdv_i18n::locale_id().to_owned(),
+            include_toc: false,
+            math: true,
+            front_matter: false,
+            source_path: document.key.borrow().path().map(Path::to_path_buf),
+        };
+        let spec = EpubSpec { doc: document.id, source, revision, model, title_base, options, path };
+        let job = self.shared().jobs().export_epub(self.worker().clone(), spec);
+        self.share.flash_until = None;
+        self.share.flash_armed = false;
+        self.share.epub_in_flight = Some(EpubJob { job, doc: document.id });
+    }
+
+    /// Handles one EPUB completion. A stale or unrelated job changes nothing.
+    pub(crate) fn handle_epub_exported(
+        &mut self,
+        job: JobId,
+        doc: DocumentId,
+        result: Result<EpubOutcome, String>,
+    ) -> bool {
+        let Some(pending) = self.share.epub_in_flight.as_ref() else { return false };
+        if pending.job != job || pending.doc != doc {
+            return false;
+        }
+        self.share.epub_in_flight = None;
+        match result {
+            Ok(outcome) => {
+                self.share.flash_until = Some(self.ui.last_now + SHARE_FLASH_SECONDS);
+                self.share.flash_armed = false;
+                self.show_share_notice(
+                    format!("{} {}", lmdv_i18n::t!("msg.saved"), outcome.path.display()),
+                    None,
+                    NoticeKind::Success,
+                );
+            }
+            Err(error) => {
+                self.show_share_notice(lmdv_i18n::t!("msg.epubFailed", "err" => error), None, NoticeKind::Error)
+            }
+        }
+        true
     }
 
     /// Starts the rich-copy job for the active document (X-02). The copy is
@@ -672,7 +814,11 @@ impl WindowState {
     /// The document an export in flight pins to the front of this window
     /// (OI-105). `None` when no export runs.
     pub fn export_pinned_document(&self) -> Option<DocumentId> {
-        self.share.in_flight.as_ref().map(|job| job.doc)
+        self.share
+            .in_flight
+            .as_ref()
+            .map(|job| job.doc)
+            .or_else(|| self.share.epub_in_flight.as_ref().map(|job| job.doc))
     }
 
     /// Whether an export in flight keeps the tab showing `doc` in place.
@@ -687,7 +833,7 @@ impl WindowState {
     /// not about the worker's data. The completion or failure clears
     /// `ShareState::in_flight` and every operation works again.
     pub(crate) fn export_holds_tab(&mut self) -> bool {
-        if self.share.in_flight.is_some() {
+        if self.share.in_flight.is_some() || self.share.epub_in_flight.is_some() {
             self.notice(lmdv_i18n::t!("msg.exportBusy"));
             true
         } else {

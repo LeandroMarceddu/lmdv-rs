@@ -9,19 +9,22 @@
 //! a time.
 
 use rune::{Align, Color, Cursor, Cx, El, ScrollSpec, Shadow, TextStyle, Tx, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Select, Switch};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Select, Switch, TextInput};
 
 use crate::icons;
 use crate::settings::{
     COLUMN_WIDTHS, LARGE_FILE_MODES, LINE_HEIGHTS, READER_FONTS, SETTINGS_APPEARANCE, SETTINGS_BODY, SETTINGS_BREAK_H1,
     SETTINGS_CLOSE, SETTINGS_CLOSE_FOOTER, SETTINGS_DEFAULT_MD, SETTINGS_DEFAULT_MD_ROW, SETTINGS_EDITOR,
     SETTINGS_FONT, SETTINGS_FORMAT_BAR, SETTINGS_GENERAL, SETTINGS_KEY, SETTINGS_LANGUAGE, SETTINGS_LANGUAGE_TRIGGER,
-    SETTINGS_LARGE_FILE, SETTINGS_PANEL, SETTINGS_PANELS, SETTINGS_RESET, SETTINGS_RESET_CANCEL,
-    SETTINGS_RESET_CONFIRM, SETTINGS_RESTORE, SETTINGS_SCRIM, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK,
-    SETTINGS_THEME, SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, THEMES, TOOLBAR_BUTTON_SIZES,
+    SETTINGS_LARGE_FILE, SETTINGS_PAGE, SETTINGS_PANEL, SETTINGS_PANELS, SETTINGS_RESET, SETTINGS_RESET_CANCEL,
+    SETTINGS_RESET_CONFIRM, SETTINGS_RESTORE, SETTINGS_SCRIM, SETTINGS_SHORTCUT_RESET, SETTINGS_SHORTCUT_ROW,
+    SETTINGS_SHORTCUTS, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK, SETTINGS_THEME, SETTINGS_THEME_EDITOR,
+    SETTINGS_THEME_EXPORT, SETTINGS_THEME_IMPORT, SETTINGS_THEME_INPUT, SETTINGS_THEME_RESET, SETTINGS_THEME_TOKEN,
+    SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, SettingsPage, THEMES, TOOLBAR_BUTTON_SIZES,
     column_width_label, default_markdown_detail, default_markdown_supported, font_label, large_file_label,
     line_height_label, side_size_label, theme_index, theme_label, toolbar_button_size_label,
 };
+use crate::theme_editor::{COLOR_TOKENS, SPACING_TOKENS, token_label};
 use crate::window::WindowState;
 
 /// The panel's widest.
@@ -52,7 +55,7 @@ pub(crate) fn overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, 
     // The language listbox is a Rune modal of its own and must draw above the
     // panel, so it collects into its own layer appended after the root.
     let mut popups = Vec::new();
-    let panel = panel(state, kit, panel_width, body_max, &mut popups);
+    let panel = panel(state, kit, panel_width, body_max, cx.system_dark(), &mut popups);
 
     let centred =
         col().key("settings-layer").absolute(0.0, 0.0).w_full().h_full().py(40.0).px(24.0).items_center().child(panel);
@@ -73,7 +76,7 @@ pub(crate) fn overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, 
 }
 
 /// The dialog panel: title, scrolling sections, footer.
-fn panel(state: &WindowState, kit: &Kit, width: f32, body_max: f32, popups: &mut Vec<El>) -> El {
+fn panel(state: &WindowState, kit: &Kit, width: f32, body_max: f32, system_dark: bool, popups: &mut Vec<El>) -> El {
     let c = &kit.c;
     let header = row()
         .key("settings-header")
@@ -101,20 +104,25 @@ fn panel(state: &WindowState, kit: &Kit, width: f32, body_max: f32, popups: &mut
                 .key(SETTINGS_CLOSE),
         );
 
-    let body = col()
+    let mut body = col()
         .key(SETTINGS_BODY)
         .w_full()
         .max_h(body_max)
         .min_h(0.0)
         .px(20.0)
         .pb(10.0)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .child(section_header(SETTINGS_APPEARANCE, lmdv_i18n::t!("set.appearance"), kit))
-        .child(appearance_rows(state, kit))
-        .child(section_header(SETTINGS_EDITOR, lmdv_i18n::t!("set.editor"), kit))
-        .child(editor_rows(state, kit))
-        .child(section_header(SETTINGS_GENERAL, lmdv_i18n::t!("set.general"), kit))
-        .child(general_rows(state, kit, popups));
+        .scroll(ScrollSpec { stick_bottom: false });
+    body = match state.settings_page() {
+        SettingsPage::General => body
+            .child(section_header(SETTINGS_APPEARANCE, lmdv_i18n::t!("set.appearance"), kit))
+            .child(appearance_rows(state, kit))
+            .child(section_header(SETTINGS_EDITOR, lmdv_i18n::t!("set.editor"), kit))
+            .child(editor_rows(state, kit))
+            .child(section_header(SETTINGS_GENERAL, lmdv_i18n::t!("set.general"), kit))
+            .child(general_rows(state, kit, popups)),
+        SettingsPage::Shortcuts => body.child(shortcuts_page(state, kit)),
+        SettingsPage::Theme => body.child(theme_page(state, kit, system_dark)),
+    };
 
     col()
         .key(SETTINGS_PANEL)
@@ -127,10 +135,189 @@ fn panel(state: &WindowState, kit: &Kit, width: f32, body_max: f32, popups: &mut
         .shadow(12.0, 40.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.30 })
         .preserve_focus_on_press(true)
         .child(header)
+        .child(page_selector(state, kit))
         .child(el().key("settings-rule").w_full().h(1.0).fill(c.border_muted))
         .child(body)
         .child(el().key("settings-rule-2").w_full().h(1.0).fill(c.border_muted))
         .child(footer(state, kit))
+}
+
+/// The General / Shortcuts / Theme page selector.
+fn page_selector(state: &WindowState, kit: &Kit) -> El {
+    let labels: Vec<String> = SettingsPage::ALL.iter().map(|page| page.label().to_owned()).collect();
+    segmented(
+        kit,
+        SETTINGS_PAGE,
+        lmdv_i18n::t!("set.title"),
+        &labels,
+        SettingsPage::ALL.iter().position(|page| *page == state.settings_page()).unwrap_or(0),
+        false,
+        |state: &mut WindowState, index| state.set_settings_page(SettingsPage::ALL[index]),
+    )
+    .px(20.0)
+    .pb(4.0)
+}
+
+/// OI-225: the command list with each command's current chord. Clicking a
+/// chord records the next key press; a conflicting chord is refused visibly.
+fn shortcuts_page(state: &WindowState, kit: &Kit) -> El {
+    let mut rows =
+        col().w_full().child(section_header(SETTINGS_SHORTCUTS, lmdv_i18n::t!("set.pageShortcuts"), kit)).child(
+            text(lmdv_i18n::t!("set.shortcutDetail"))
+                .key("settings-shortcut-detail")
+                .font(kit.ty.small.lh(15.0))
+                .color(kit.c.text_faint)
+                .wrap()
+                .pb(6.0),
+        );
+    for command in state.shortcut_commands() {
+        let id = command.id;
+        let recording = state.settings.recording.as_deref() == Some(id);
+        let label = crate::commands::command_title(state, command);
+        let shown =
+            if recording { lmdv_i18n::t!("set.shortcutRecording").to_owned() } else { state.shortcut_display(id) };
+        let chord = Button::new(shown)
+            .variant(if recording { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+            .on_press(move |state: &mut WindowState, _: &mut Tx| state.start_shortcut_recording(id.to_owned()))
+            .build(kit)
+            .key(format!("{SETTINGS_SHORTCUT_ROW}{id}"));
+        rows = rows.child(setting_row(&format!("settings-shortcut-item-{id}"), &label, None, chord, kit));
+    }
+    if let Some(conflict) = &state.settings.last_conflict {
+        let title = crate::commands::lookup_command(&conflict.command)
+            .map(|command| crate::commands::command_title(state, command))
+            .unwrap_or_else(|| conflict.command.clone());
+        rows = rows.child(
+            text(lmdv_i18n::t!(
+                "set.shortcutConflict",
+                "chord" => crate::commands::chord_text(&conflict.chord),
+                "cmd" => title
+            ))
+            .key("settings-shortcut-conflict")
+            .role("status")
+            .font(kit.ty.small)
+            .color(kit.c.danger.fg)
+            .wrap()
+            .py(6.0),
+        );
+    }
+    let reset = Button::new(lmdv_i18n::t!("set.shortcutReset"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState| state.reset_shortcuts())
+        .build(kit)
+        .key(SETTINGS_SHORTCUT_RESET);
+    rows.child(section_header("settings-shortcut-actions-header", lmdv_i18n::t!("set.shortcutReset"), kit)).child(
+        setting_row(
+            "settings-shortcut-actions",
+            lmdv_i18n::t!("set.shortcutReset"),
+            Some(lmdv_i18n::t!("set.shortcutResetDetail")),
+            reset,
+            kit,
+        ),
+    )
+}
+
+/// OI-226: the theme editor. Every token row selects the field below; a valid
+/// edit is applied to a derived `DocTheme` on the next frame.
+fn theme_page(state: &WindowState, kit: &Kit, system_dark: bool) -> El {
+    let c = &kit.c;
+    let edit = state.theme_edit_or_snapshot(system_dark);
+    let mut page =
+        col().w_full().child(section_header(SETTINGS_THEME_EDITOR, lmdv_i18n::t!("set.pageTheme"), kit)).child(
+            text(lmdv_i18n::t!("set.themeDetail"))
+                .key("settings-theme-detail")
+                .font(kit.ty.small.lh(15.0))
+                .color(c.text_faint)
+                .wrap()
+                .pb(6.0),
+        );
+
+    if state.shared().prefs().theme_edit.is_some() {
+        page = page.child(
+            text(lmdv_i18n::t!("set.themeDerived"))
+                .key("settings-theme-derived")
+                .role("status")
+                .font(kit.ty.small_medium)
+                .color(c.text_accent)
+                .pb(4.0),
+        );
+    }
+
+    let mut colors =
+        col().w_full().child(section_header("settings-theme-colors", lmdv_i18n::t!("set.themeColors"), kit));
+    for name in COLOR_TOKENS {
+        let value = edit.colors.get(name).cloned().unwrap_or_default();
+        let label = format!("{}: {}", token_label(name), value);
+        colors = colors.child(theme_token_button(kit, name, &label, &format!("{SETTINGS_THEME_TOKEN}{name}")));
+    }
+    page = page.child(colors);
+
+    let mut spacing =
+        col().w_full().child(section_header("settings-theme-spacing", lmdv_i18n::t!("set.themeSpacing"), kit));
+    for name in SPACING_TOKENS {
+        let value = edit.spacing.get(name).copied().map(crate::theme_editor::format_token_value).unwrap_or_default();
+        let label = format!("{}: {}", token_label(name), value);
+        spacing = spacing.child(theme_token_button(kit, name, &label, &format!("{SETTINGS_THEME_TOKEN}{name}")));
+    }
+    page = page.child(spacing);
+
+    let selected = state.settings.theme_selected.as_deref();
+    let input = TextInput::new(&state.settings.theme_token_edit)
+        .label(lmdv_i18n::t!("set.themeSelect"))
+        .placeholder(selected.map_or_else(|| lmdv_i18n::t!("set.themeSelect").to_owned(), token_label_to_owned))
+        .width(Some(180.0))
+        .on_edit(|state: &mut WindowState| &mut state.settings.theme_token_edit)
+        .on_change(|state: &mut WindowState, _: &mut Tx| state.theme_token_changed())
+        .build(kit)
+        .key(SETTINGS_THEME_INPUT);
+    page = page.child(setting_row("settings-theme-value-row", lmdv_i18n::t!("set.themeSelect"), None, input, kit));
+    if state.settings.theme_invalid {
+        page = page.child(
+            text(lmdv_i18n::t!("set.themeInvalid"))
+                .key("settings-theme-invalid")
+                .role("status")
+                .font(kit.ty.small)
+                .color(c.danger.fg)
+                .pb(4.0),
+        );
+    }
+
+    let busy = state.theme_io.is_busy();
+    let export = Button::new(lmdv_i18n::t!("set.themeExport"))
+        .variant(ButtonVariant::Outline)
+        .disabled(busy)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.export_theme_json(tx))
+        .build(kit)
+        .key(SETTINGS_THEME_EXPORT);
+    let import = Button::new(lmdv_i18n::t!("set.themeImport"))
+        .variant(ButtonVariant::Outline)
+        .disabled(busy)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.import_theme_json(tx))
+        .build(kit)
+        .key(SETTINGS_THEME_IMPORT);
+    let reset = Button::new(lmdv_i18n::t!("set.themeReset"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState| state.reset_theme_edit())
+        .build(kit)
+        .key(SETTINGS_THEME_RESET);
+    page.child(section_header("settings-theme-actions-header", lmdv_i18n::t!("set.pageTheme"), kit))
+        .child(row().key("settings-theme-actions").w_full().gap(8.0).py(6.0).child(export).child(import).child(reset))
+}
+
+fn token_label_to_owned(name: &str) -> String {
+    token_label(name).to_owned()
+}
+
+fn theme_token_button(kit: &Kit, name: &str, label: &str, key: &str) -> El {
+    let name = name.to_owned();
+    Button::new(label.to_owned())
+        .variant(ButtonVariant::Outline)
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
+            state.select_theme_token(name.clone());
+            tx.focus(SETTINGS_THEME_INPUT, false);
+        })
+        .build(kit)
+        .key(key.to_owned())
 }
 
 /// A section's heading.
@@ -599,6 +786,29 @@ pub fn scene_settings(state: &mut WindowState) {
     state.open_settings(&mut tx);
 }
 
+/// The `settings-shortcuts` headless scene: the command list with the shipped
+/// chords and an armed recording button.
+pub fn scene_settings_shortcuts(state: &mut WindowState) {
+    scene_settings(state);
+    state.set_settings_page(SettingsPage::Shortcuts);
+    state.start_shortcut_recording("file.save".into());
+}
+
+/// The `settings-theme` headless scene: the token editor with a derived edit so
+/// the preview and the derived badge are both visible.
+pub fn scene_settings_theme(state: &mut WindowState) {
+    scene_settings(state);
+    state.set_settings_page(SettingsPage::Theme);
+    state.select_theme_token("text".into());
+    state.patch_prefs(|prefs| {
+        prefs.theme_edit = Some(lmdv_core::ThemeEdit {
+            colors: [("text".to_owned(), "#c0392b".to_owned())].into_iter().collect(),
+            spacing: [("block_gap".to_owned(), 18.0)].into_iter().collect(),
+        });
+    });
+    state.select_theme_token("block_gap".into());
+}
+
 #[cfg(test)]
 mod tests {
     use tempfile::TempDir;
@@ -654,5 +864,41 @@ mod tests {
             Some(true),
             "Small is the default choice"
         );
+    }
+
+    fn scene_tree(scene: fn(&mut WindowState)) -> serde_json::Value {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        scene(&mut state);
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+        runtime.accessibility_json()
+    }
+
+    #[test]
+    fn oi225_scene_lists_commands_with_chords_and_a_recording_button() {
+        let tree = scene_tree(scene_settings_shortcuts);
+        assert!(node(&tree, SETTINGS_SHORTCUTS).is_some(), "the shortcuts section is mounted");
+        assert!(
+            node(&tree, &format!("{SETTINGS_SHORTCUT_ROW}file.save")).is_some(),
+            "every command has a chord button"
+        );
+        assert!(node(&tree, SETTINGS_SHORTCUT_RESET).is_some(), "Reset defaults is present");
+        assert!(node(&tree, "settings-page-1").is_some(), "the page selector is present");
+        let save = node(&tree, &format!("{SETTINGS_SHORTCUT_ROW}file.save")).unwrap();
+        assert_eq!(save.get("name").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.shortcutRecording")));
+    }
+
+    #[test]
+    fn oi226_scene_shows_token_rows_the_value_field_and_the_file_actions() {
+        let tree = scene_tree(scene_settings_theme);
+        assert!(node(&tree, SETTINGS_THEME_EDITOR).is_some());
+        assert!(node(&tree, &format!("{SETTINGS_THEME_TOKEN}text")).is_some());
+        assert!(node(&tree, &format!("{SETTINGS_THEME_TOKEN}block_gap")).is_some());
+        assert!(node(&tree, SETTINGS_THEME_INPUT).is_some(), "the value field is mounted");
+        assert!(node(&tree, SETTINGS_THEME_EXPORT).is_some());
+        assert!(node(&tree, SETTINGS_THEME_IMPORT).is_some());
+        assert!(node(&tree, SETTINGS_THEME_RESET).is_some());
+        assert!(node(&tree, "settings-theme-derived").is_some(), "the derived badge is shown");
     }
 }

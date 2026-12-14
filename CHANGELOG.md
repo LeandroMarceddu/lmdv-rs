@@ -5,6 +5,13 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Added
+
+- Eight more local features (OI-221–OI-228): selection stats, modified-on tab
+  badge, Markdown diagnostics, bounded save snapshots with restore, custom
+  shortcut editor, live theme editor, git-aware browser badges/diff against
+  HEAD, and offline EPUB export.
+
 ### Fixed
 
 - Asset cleanup follows watcher/load deletions and repeated paste/drop asset

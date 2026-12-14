@@ -93,7 +93,10 @@ use rune_kit::markdown::MarkdownStyle;
 pub use math::{MathImage, MathResolver, NoMath};
 pub use rune::InlineImage;
 pub use table::table_refs;
-pub use theme::{CalloutPaint, DocLabels, DocTheme};
+pub use theme::{
+    COLOR_TOKENS, CalloutPaint, DocLabels, DocTheme, SPACING_TOKENS, color_token, set_color_token, set_spacing_token,
+    spacing_token,
+};
 
 /// The article root's key. The app may wrap it in its own scroll viewport.
 pub const DOC_KEY: &str = "doc";

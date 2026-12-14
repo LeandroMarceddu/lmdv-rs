@@ -1,5 +1,6 @@
 //! Persisted preferences: reader, theme, panels and editor.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -190,6 +191,50 @@ fn deserialize_locale<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Opti
     }))
 }
 
+/// A stored value that also treats an explicit `null` as the default.
+///
+/// `#[serde(default)]` only fills *missing* fields; a hand-edited `prefs.json`
+/// with `"key_overrides": null` should load as an empty set rather than fail,
+/// like the other additive fields in this schema.
+fn deserialize_or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Per-command shortcut overrides (OI-225): command id → chord spelling.
+///
+/// Only commands the user has customized appear here; every other command keeps
+/// its `CommandSpec::default_keys`. An empty value unbinds the command. The
+/// map keeps its own serde default so an older `prefs.json` stays valid.
+pub type ShortcutOverrides = BTreeMap<String, String>;
+
+/// A user's edits to the active theme's colour and spacing tokens (OI-226).
+///
+/// This is a *derived* theme: it never mutates one of the four built-in
+/// palettes. `colors` holds `#rrggbb`/`#rrggbbaa` strings keyed by the token
+/// names `lmdv_render::theme::COLOR_TOKENS`; `spacing` holds finite point values
+/// keyed by `SPACING_TOKENS`. Unknown keys and invalid values are ignored when
+/// the appearance is derived and rejected on import, so a hand-edited store
+/// cannot break a frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeEdit {
+    #[serde(deserialize_with = "deserialize_or_default")]
+    pub colors: BTreeMap<String, String>,
+    #[serde(deserialize_with = "deserialize_or_default")]
+    pub spacing: BTreeMap<String, f32>,
+}
+
+impl ThemeEdit {
+    /// Whether no token has been changed.
+    pub fn is_empty(&self) -> bool {
+        self.colors.is_empty() && self.spacing.is_empty()
+    }
+}
+
 /// Reader typography, from the `Aa` popover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -335,6 +380,14 @@ pub struct Prefs {
     /// Named tab sets (OI-210). Additive: an older `prefs.json` has none.
     #[serde(default)]
     pub workspaces: WorkspacePrefs,
+    /// Custom keyboard chords by command id (OI-225). Additive: an older
+    /// `prefs.json` has no overrides, so every command keeps its default.
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub key_overrides: ShortcutOverrides,
+    /// Edits to the active theme's tokens (OI-226). `None` draws the unmodified
+    /// built-in theme; editing creates this derived set without touching it.
+    #[serde(default)]
+    pub theme_edit: Option<ThemeEdit>,
 }
 
 impl Default for Prefs {
@@ -352,6 +405,8 @@ impl Default for Prefs {
             last_update_check_day: None,
             reading_queue: Vec::new(),
             workspaces: WorkspacePrefs::default(),
+            key_overrides: ShortcutOverrides::new(),
+            theme_edit: None,
         }
     }
 }
@@ -377,6 +432,28 @@ impl Prefs {
             schema,
             workspaces: entries.into_iter().map(|(name, paths)| WorkspacePref { name, paths }).collect(),
         };
+    }
+
+    /// The user's chord for `id`, when that command was customized (OI-225).
+    pub fn shortcut(&self, id: &str) -> Option<&str> {
+        self.key_overrides.get(id).map(String::as_str)
+    }
+
+    /// Stores a chord for `id`; an empty chord unbinds the command.
+    pub fn set_shortcut(&mut self, id: impl Into<String>, chord: impl Into<String>) {
+        self.key_overrides.insert(id.into(), chord.into());
+    }
+
+    /// Drops one command's override so it falls back to its default chords.
+    pub fn clear_shortcut(&mut self, id: &str) -> bool {
+        self.key_overrides.remove(id).is_some()
+    }
+
+    /// Drops every override so all commands use their default chords again.
+    pub fn clear_shortcuts(&mut self) -> bool {
+        let had = !self.key_overrides.is_empty();
+        self.key_overrides.clear();
+        had
     }
 
     /// Normalizes everything a hand-edited or older file could get wrong.
@@ -426,6 +503,8 @@ mod tests {
         assert_eq!(prefs.editor.large_file_mode, LargeFileMode::Auto);
         assert!(prefs.editor.format_bar);
         assert!(prefs.reading_queue.is_empty());
+        assert!(prefs.key_overrides.is_empty(), "no command is overridden by default");
+        assert_eq!(prefs.theme_edit, None, "the built-in theme is drawn until the user edits it");
     }
 
     #[test]
@@ -649,6 +728,53 @@ mod tests {
         let mut prefs: Prefs = serde_json::from_str(r#"{"schema": 0}"#).unwrap();
         prefs.sanitize();
         assert_eq!(prefs.schema, PREFS_SCHEMA);
+    }
+
+    #[test]
+    fn shortcut_overrides_default_to_empty_and_tolerate_null() {
+        // OI-225: an older prefs.json needs no schema bump or migration.
+        let old: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert!(old.key_overrides.is_empty());
+        let nulls: Prefs = serde_json::from_str(r#"{"key_overrides":null,"theme_edit":null}"#).unwrap();
+        assert!(nulls.key_overrides.is_empty());
+        assert_eq!(nulls.theme_edit, None);
+
+        let mut prefs = Prefs::default();
+        assert_eq!(prefs.shortcut("file.save"), None);
+        prefs.set_shortcut("file.save", "Ctrl+Alt+S");
+        assert_eq!(prefs.shortcut("file.save"), Some("Ctrl+Alt+S"));
+        let text = serde_json::to_string(&prefs).unwrap();
+        let mut round: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(round.key_overrides.get("file.save").map(String::as_str), Some("Ctrl+Alt+S"));
+        assert!(round.clear_shortcut("file.save"));
+        assert!(!round.clear_shortcut("file.save"));
+        round.set_shortcut("a", "Ctrl+A");
+        round.set_shortcut("b", "Ctrl+B");
+        assert!(round.clear_shortcuts());
+        assert!(round.key_overrides.is_empty());
+        assert!(!round.clear_shortcuts());
+    }
+
+    #[test]
+    fn derived_theme_persists_without_touching_the_builtins() {
+        // OI-226: the derived set is additive and round-trips; an old store
+        // stays valid with `theme_edit` missing.
+        let old: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(old.theme_edit, None);
+        let prefs = Prefs {
+            theme_edit: Some(ThemeEdit {
+                colors: [("text".to_owned(), "#123456".to_owned())].into_iter().collect(),
+                spacing: [("block_gap".to_owned(), 18.0)].into_iter().collect(),
+            }),
+            ..Prefs::default()
+        };
+        let text = serde_json::to_string_pretty(&prefs).unwrap();
+        let round: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(round, prefs);
+        let edit = round.theme_edit.unwrap();
+        assert!(!edit.is_empty());
+        assert_eq!(edit.colors.get("text").map(String::as_str), Some("#123456"));
+        assert_eq!(edit.spacing.get("block_gap"), Some(&18.0));
     }
 
     #[test]

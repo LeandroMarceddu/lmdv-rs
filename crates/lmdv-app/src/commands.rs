@@ -6,6 +6,8 @@
 //! predicate. P1 ships File, View and Help commands; later slices append to the
 //! same table.
 
+use lmdv_core::ShortcutOverrides;
+
 use crate::window::{NoticeKind, WindowState};
 use rune::{FileDialogOptions, FileHandle, Key, KeyEvent, Tx};
 
@@ -120,6 +122,14 @@ fn open_folder(state: &mut WindowState, tx: &mut Tx) {
 
 fn folder_search(state: &mut WindowState, tx: &mut Tx) {
     state.open_folder_search(tx);
+}
+
+fn browser_git_status(state: &mut WindowState, _: &mut Tx) {
+    state.request_git_status();
+}
+
+fn git_diff_head(state: &mut WindowState, _: &mut Tx) {
+    state.diff_against_head();
 }
 
 fn new_window(state: &mut WindowState, _: &mut Tx) {
@@ -371,6 +381,10 @@ fn share_docx(state: &mut WindowState, tx: &mut Tx) {
     state.request_export(crate::share::ExportFormat::Docx, tx);
 }
 
+fn share_epub(state: &mut WindowState, tx: &mut Tx) {
+    state.request_epub_export(tx);
+}
+
 fn share_break_h1(state: &mut WindowState, _: &mut Tx) {
     state.toggle_print_break_h1();
 }
@@ -525,6 +539,16 @@ fn export_annotations(state: &mut WindowState, _: &mut Tx) {
     state.export_annotations();
 }
 
+/// OI-223: opens the pure findings panel for the current document.
+fn diagnostics(state: &mut WindowState, _: &mut Tx) {
+    state.open_diagnostics();
+}
+
+/// OI-224: opens the bounded version-history panel for the current file.
+fn snapshot_history(state: &mut WindowState, _: &mut Tx) {
+    state.open_snapshots();
+}
+
 fn always(_: &WindowState) -> bool {
     true
 }
@@ -556,6 +580,17 @@ fn nav_can_forward(state: &WindowState) -> bool {
 
 fn browser_open(state: &WindowState) -> bool {
     state.left.is_open()
+}
+
+/// OI-227: git status needs a folder root and no request already running.
+fn browser_root_open(state: &WindowState) -> bool {
+    state.browser.root().is_some() && !state.browser.git_pending
+}
+
+/// OI-227: "Diff against HEAD" needs a real file, not a pasted document.
+fn document_file_open(state: &WindowState) -> bool {
+    state.active_tab().and_then(|tab| tab.document()).is_some_and(|document| document.key.borrow().path().is_some())
+        && state.browser.git_head_pending.is_none()
 }
 
 fn outline_open(state: &WindowState) -> bool {
@@ -1506,6 +1541,26 @@ pub static COMMANDS: &[CommandSpec] = &[
         checked: Some(browser_open),
     },
     CommandSpec {
+        id: "browser.git-status",
+        title: "Refresh Git status",
+        category: CommandCategory::View,
+        keywords: &["git", "status", "modified", "staged", "untracked", "folder", "browser"],
+        default_keys: &[],
+        run: browser_git_status,
+        enabled: browser_root_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "git.diff-head",
+        title: "Diff against HEAD",
+        category: CommandCategory::View,
+        keywords: &["git", "diff", "head", "commit", "compare", "version"],
+        default_keys: &[],
+        run: git_diff_head,
+        enabled: document_file_open,
+        checked: None,
+    },
+    CommandSpec {
         id: "help.keys",
         title: "Keyboard shortcuts",
         category: CommandCategory::Help,
@@ -1706,6 +1761,16 @@ pub static COMMANDS: &[CommandSpec] = &[
         checked: None,
     },
     CommandSpec {
+        id: "share.export-epub",
+        title: "Export as EPUB",
+        category: CommandCategory::Export,
+        keywords: &["epub", "ebook", "export", "save", "offline"],
+        default_keys: &[],
+        run: share_epub,
+        enabled: document_open,
+        checked: None,
+    },
+    CommandSpec {
         id: "table.copy",
         title: "Copy table (for Excel)",
         category: CommandCategory::View,
@@ -1893,6 +1958,26 @@ pub static COMMANDS: &[CommandSpec] = &[
         default_keys: &[],
         run: export_annotations,
         enabled: has_annotations,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.diagnostics",
+        title: "Check document…",
+        category: CommandCategory::View,
+        keywords: &["diagnostics", "check", "issues", "links", "slugs", "footnotes", "assets"],
+        default_keys: &[],
+        run: diagnostics,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.snapshot-history",
+        title: "Version history…",
+        category: CommandCategory::File,
+        keywords: &["history", "versions", "snapshots", "restore", "previous", "revert"],
+        default_keys: &[],
+        run: snapshot_history,
+        enabled: always,
         checked: None,
     },
 ];
@@ -2090,6 +2175,8 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "view.compare" => lmdv_i18n::t!("cmd.compareTabs"),
         "view.annotate" => lmdv_i18n::t!("cmd.annotate"),
         "view.export-annotations" => lmdv_i18n::t!("cmd.exportAnnotations"),
+        "view.diagnostics" => lmdv_i18n::t!("cmd.diagnostics"),
+        "view.snapshot-history" => lmdv_i18n::t!("cmd.snapshotHistory"),
         _ => return command.title.to_owned(),
     };
     open_string(command, message)
@@ -2158,19 +2245,56 @@ pub fn chord_text_in(locale: usize, chord: &str) -> String {
 }
 
 /// Looks a command up by its default shortcut.
+///
+/// This ignores user overrides so the Help and palette rows, tests and the
+/// default-behavior contract all keep showing the shipped chords. The live
+/// key handler uses [`command_for_key_with`].
 pub fn command_for_key(event: &KeyEvent) -> Option<&'static CommandSpec> {
-    COMMANDS.iter().find(|command| command.default_keys.iter().any(|chord| key_matches(event, chord)))
+    command_for_key_with(event, &ShortcutOverrides::new())
+}
+
+/// The chords a command answers to after the user's overrides (OI-225).
+///
+/// An override *replaces* the command's default set: one customized chord is
+/// the whole binding, and an empty override unbinds the command. Commands with
+/// no override are exactly the shipped defaults, so nothing changes until the
+/// user customizes one.
+pub fn effective_keys(command: &CommandSpec, overrides: &ShortcutOverrides) -> Vec<String> {
+    match overrides.get(command.id) {
+        Some(chord) if chord.is_empty() => Vec::new(),
+        Some(chord) => vec![chord.clone()],
+        None => command.default_keys.iter().map(|chord| (*chord).to_owned()).collect(),
+    }
+}
+
+/// Looks up a command using the user's overrides, ignoring enabled predicates.
+///
+/// Custom chords win; only commands without an override still listen for their
+/// shipped defaults. A chord stolen from a customized command therefore does
+/// not fire twice.
+pub fn command_for_key_with(event: &KeyEvent, overrides: &ShortcutOverrides) -> Option<&'static CommandSpec> {
+    if let Some((id, _)) = overrides.iter().find(|(_, chord)| !chord.is_empty() && key_matches(event, chord))
+        && let Some(command) = lookup_command(id)
+    {
+        return Some(command);
+    }
+    COMMANDS.iter().find(|command| {
+        !overrides.contains_key(command.id) && command.default_keys.iter().any(|chord| key_matches(event, chord))
+    })
 }
 
 /// Looks up the first *enabled* command matching `event` in `state`.
 ///
 /// `Ctrl+F` belongs to `edit.find` while editing and to `find.open` while
 /// reading; both carry the chord and their enabled predicates are disjoint, so
-/// the context decides which one the key reaches (R-16/E-21).
+/// the context decides which one the key reaches (R-16/E-21). User overrides
+/// are folded in before the enabled test (OI-225).
 pub(crate) fn command_for_key_in(state: &WindowState, event: &KeyEvent) -> Option<&'static CommandSpec> {
-    COMMANDS
-        .iter()
-        .find(|command| (command.enabled)(state) && command.default_keys.iter().any(|chord| key_matches(event, chord)))
+    let prefs = state.shared().prefs();
+    COMMANDS.iter().find(|command| {
+        (command.enabled)(state)
+            && effective_keys(command, &prefs.key_overrides).iter().any(|chord| key_matches(event, chord))
+    })
 }
 
 /// Runs a command by id. False when the id is unknown or the command is
@@ -2265,6 +2389,53 @@ pub fn key_matches(event: &KeyEvent, chord: &str) -> bool {
     event.is_command(letter) && !event.mods.alt && !event.mods.shift
 }
 
+/// Records a key press as the canonical chord spelling the table understands.
+///
+/// This is the inverse of the grammar in [`key_matches`]. A chord the table
+/// cannot spell (a bare letter, an unhandled special key, a modified `?`) is
+/// refused rather than stored, so a recorded override always matches the very
+/// key that produced it.
+pub fn key_event_to_chord(event: &KeyEvent) -> Option<String> {
+    let mods = &event.mods;
+    let primary = mods.primary();
+    if let Key::Text(text) = &event.key
+        && text == "?"
+        && !primary
+        && !mods.ctrl
+        && !mods.alt
+        && !mods.logo
+    {
+        return Some("?".to_owned());
+    }
+    match &event.key {
+        Key::Tab if primary && !mods.alt => {
+            return Some(if mods.shift { "Ctrl+Shift+Tab" } else { "Ctrl+Tab" }.to_owned());
+        }
+        Key::PageDown if primary && !mods.alt => {
+            return Some(if mods.shift { "Ctrl+Shift+PgDn" } else { "Ctrl+PgDn" }.to_owned());
+        }
+        Key::PageUp if primary && !mods.alt => {
+            return Some(if mods.shift { "Ctrl+Shift+PgUp" } else { "Ctrl+PgUp" }.to_owned());
+        }
+        Key::Left if mods.alt && !primary && !mods.shift => return Some("Alt+Left".to_owned()),
+        Key::Right if mods.alt && !primary && !mods.shift => return Some("Alt+Right".to_owned()),
+        Key::Function(number) if !mods.alt => {
+            if primary && !mods.shift {
+                return Some(format!("Ctrl+F{number}"));
+            }
+            if !primary {
+                return Some(format!("F{number}"));
+            }
+        }
+        Key::Command(letter) if primary && !mods.alt => {
+            let letter = letter.to_ascii_uppercase();
+            return Some(if mods.shift { format!("Ctrl+Shift+{letter}") } else { format!("Ctrl+{letter}") });
+        }
+        _ => {}
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, Tx};
@@ -2295,6 +2466,15 @@ mod tests {
     }
 
     #[test]
+    fn oi227_and_oi228_commands_are_registered() {
+        for id in ["browser.git-status", "git.diff-head", "share.export-epub"] {
+            let command = lookup_command(id).unwrap_or_else(|| panic!("{id} is missing"));
+            assert!(!command.title.is_empty());
+            assert!(command.keywords.iter().any(|word| word.contains("git") || word.contains("epub")));
+        }
+    }
+
+    #[test]
     fn presentation_and_focus_commands_are_dispatchable() {
         let temp = TempDir::new().unwrap();
         let mut state = window(&temp);
@@ -2308,6 +2488,20 @@ mod tests {
         assert!(state.focus_enabled());
         assert!((focus.checked.expect("a toggle"))(&state));
         assert_eq!(state.ui.last_command.as_deref(), Some("view.focus-mode"));
+    }
+
+    #[test]
+    fn oi223_224_commands_are_registered_with_localized_titles() {
+        let temp = TempDir::new().unwrap();
+        let state = window(&temp);
+        let diagnostics = lookup_command("view.diagnostics").expect("the diagnostics command");
+        assert_eq!(diagnostics.category, CommandCategory::View);
+        assert_eq!(command_title(&state, diagnostics), lmdv_i18n::t!("cmd.diagnostics"));
+        let history = lookup_command("view.snapshot-history").expect("the version-history command");
+        assert_eq!(history.category, CommandCategory::File);
+        assert_eq!(command_title(&state, history), lmdv_i18n::t!("cmd.snapshotHistory"));
+        assert!(diagnostics.keywords.contains(&"diagnostics"));
+        assert!(history.keywords.contains(&"restore"));
     }
 
     #[test]
@@ -2572,5 +2766,85 @@ mod tests {
             let actual = tab.document().and_then(|doc| doc.key.borrow().path().map(|path| path.to_path_buf()));
             assert_eq!(actual.as_deref(), Some(path.as_path()), "tabs follow selection order");
         }
+    }
+
+    #[test]
+    fn oi225_an_override_replaces_the_default_chord_and_reset_restores_it() {
+        let save = lookup_command("file.save").unwrap();
+        assert_eq!(effective_keys(save, &ShortcutOverrides::new()), vec!["Ctrl+S"]);
+        assert_eq!(command_for_key(&key('s')).map(|command| command.id), Some("file.save"));
+
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+        assert_eq!(effective_keys(save, &overrides), vec!["Ctrl+Alt+S"]);
+        assert_eq!(command_for_key_with(&key('s'), &overrides).map(|command| command.id), None);
+        // Use a spelling the grammar can express so the recorded chord always
+        // matches the key that produced it.
+        overrides.insert("file.save".into(), "Ctrl+F6".into());
+        let f6 = KeyEvent { key: Key::Function(6), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } };
+        assert!(key_matches(&f6, "Ctrl+F6"), "the recorded chord must match its key");
+        assert_eq!(command_for_key_with(&f6, &overrides).map(|command| command.id), Some("file.save"));
+        assert_eq!(command_for_key_with(&key('s'), &overrides).map(|command| command.id), None);
+
+        // Clearing the override returns the exact default behavior.
+        overrides.clear();
+        assert_eq!(command_for_key_with(&key('s'), &overrides).map(|command| command.id), Some("file.save"));
+    }
+
+    #[test]
+    fn oi225_an_empty_override_unbinds_a_command() {
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("file.save".into(), String::new());
+        assert!(effective_keys(lookup_command("file.save").unwrap(), &overrides).is_empty());
+        assert!(command_for_key_with(&key('s'), &overrides).is_none());
+    }
+
+    #[test]
+    fn oi225_conflicting_defaults_are_detected_before_assignment() {
+        // The conflict rule the settings page applies: a chord already carried
+        // by another command must be refused with a visible notice.
+        let conflict = |id: &str, chord: &str| {
+            let overrides = ShortcutOverrides::new();
+            COMMANDS
+                .iter()
+                .find(|command| command.id != id && effective_keys(command, &overrides).iter().any(|c| c == chord))
+                .map(|command| command.id)
+        };
+        assert_eq!(conflict("file.save", "Ctrl+O"), Some("file.open"));
+        assert_eq!(conflict("file.save", "Ctrl+S"), None, "a command never conflicts with itself");
+    }
+
+    #[test]
+    fn oi225_recorded_key_events_round_trip_through_the_chord_grammar() {
+        for (event, chord) in [
+            (key('s'), "Ctrl+S"),
+            (
+                KeyEvent {
+                    key: Key::Command('s'),
+                    mods: Mods { cmd: true, ctrl: true, shift: true, ..Mods::default() },
+                },
+                "Ctrl+Shift+S",
+            ),
+            (KeyEvent { key: Key::Function(1), mods: Mods::default() }, "F1"),
+            (KeyEvent { key: Key::Function(5), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } }, "Ctrl+F5"),
+            (KeyEvent { key: Key::Tab, mods: Mods { cmd: true, ctrl: true, ..Mods::default() } }, "Ctrl+Tab"),
+            (KeyEvent { key: Key::PageDown, mods: Mods { cmd: true, ctrl: true, ..Mods::default() } }, "Ctrl+PgDn"),
+            (KeyEvent { key: Key::Left, mods: Mods { alt: true, ..Mods::default() } }, "Alt+Left"),
+            (KeyEvent { key: Key::Text("?".into()), mods: Mods::default() }, "?"),
+        ] {
+            assert_eq!(key_event_to_chord(&event).as_deref(), Some(chord));
+            assert!(key_matches(&event, chord), "{chord} must match the key that recorded it");
+        }
+        assert_eq!(key_event_to_chord(&KeyEvent { key: Key::Command('s'), mods: Mods::default() }), None);
+        let mut overrides = ShortcutOverrides::new();
+        // `file.new-tab` is always enabled, so the state-aware lookup is tested
+        // without needing an open document.
+        overrides.insert("file.new-tab".into(), "Ctrl+F6".into());
+        let state = window(&TempDir::new().unwrap());
+        let f6 = KeyEvent { key: Key::Function(6), mods: Mods { cmd: true, ctrl: true, ..Mods::default() } };
+        // The state-aware lookup reads the shared prefs; inject the override
+        // through the same funnel the settings action uses.
+        assert!(state.shared().set_prefs(lmdv_core::Prefs { key_overrides: overrides, ..lmdv_core::Prefs::default() }));
+        assert_eq!(command_for_key_in(&state, &f6).map(|command| command.id), Some("file.new-tab"));
     }
 }

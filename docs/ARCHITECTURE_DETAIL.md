@@ -1052,8 +1052,8 @@ controls, loop, muted, preload, kind, srclang, label, class` (class only for
 `command*`, `interestfor`, `srcset` unless parsed by our own candidate parser. For unknown tags, keep their
 children as text; for `script/style/iframe/object/embed/noscript`, drop the element and its content.
 `<details>` state lives in `TabView.details_open` keyed by block path + element index. `<video>/<audio>` on
-Linux render a poster/audio card with an “Open externally” action, not native playback (Rune has no Linux
-video backend in this rev).
+Linux play local files inline through Rune's `Player` (#5324); a failed or non-local source keeps the
+poster/audio card with an “Open externally” action. `<track>` subtitles remain a documented gap.
 
 **Autolinks.** Apply a small `linkify` pass to plain text runs (not code/math/HTML): `http://`, `https://`,
 `www.` with the specified boundary rules (not inside a path or longer host), plus `<mail@x>` from pulldown.

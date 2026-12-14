@@ -134,6 +134,58 @@ impl ReadingStats {
     }
 }
 
+/// What the selection popup counts (OI-221).
+///
+/// The computation is pure: it takes only the selected text, never a `Tx`, a
+/// document or a file, so the popup can be tested without a frame and both the
+/// reader's and the editor's selections use the same rule. Words and CJK
+/// characters are counted exactly as for a whole document
+/// ([`count_text`]/[`reading_minutes`]), so the minutes agree with the tab's
+/// reading time when the whole document is selected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelectionStats {
+    /// Runs of letters, digits, `_`, apostrophes and hyphens, CJK excluded.
+    pub words: usize,
+    /// Han, Hiragana, Katakana and Hangul characters.
+    pub cjk: usize,
+    /// Unicode characters, line breaks excluded (word processors count the
+    /// lines separately).
+    pub characters: usize,
+    /// Lines the selection covers; zero for an empty selection.
+    pub lines: usize,
+    /// Reading time on the same rule as [`ReadingStats::minutes`].
+    pub minutes: usize,
+}
+
+impl SelectionStats {
+    /// Counts the text a reader or editor selection copied out.
+    pub fn from_text(text: &str) -> Self {
+        let mut count = ReadingStats::default();
+        count_text(text, &mut count);
+        Self {
+            words: count.words,
+            cjk: count.cjk,
+            characters: text.chars().filter(|c| *c != '\n' && *c != '\r').count(),
+            lines: text.lines().count(),
+            minutes: reading_minutes(count.words, count.cjk),
+        }
+    }
+
+    /// Whether the selection holds any drawn text.
+    pub fn is_empty(&self) -> bool {
+        self.characters == 0 && self.words == 0 && self.cjk == 0
+    }
+
+    /// The popup's single localized line, with grouped numbers.
+    pub fn label(&self) -> String {
+        let words = lmdv_i18n::t!("sel.words", "n" => lmdv_i18n::number(self.words as i64));
+        let chars = lmdv_i18n::t!("sel.chars", "n" => lmdv_i18n::number(self.characters as i64));
+        let lines = lmdv_i18n::t!("sel.lines", "n" => lmdv_i18n::number(self.lines as i64));
+        let read = lmdv_i18n::t!("sel.read", "n" => lmdv_i18n::number(self.minutes as i64));
+        format!("{words} \u{b7} {chars} \u{b7} {lines} \u{b7} {read}")
+    }
+}
+
 /// Whether `c` is one of the four CJK scripts R-04 counts.
 pub fn is_cjk(c: char) -> bool {
     matches!(
@@ -219,10 +271,17 @@ pub fn reading_stats(doc: &MdDoc) -> ReadingStats {
             }
         }
     }
-    stats.minutes =
-        ((stats.words as f64 / WORDS_PER_MIN as f64) + (stats.cjk as f64 / CJK_PER_MIN as f64)).ceil() as usize;
-    stats.minutes = stats.minutes.max(1);
+    stats.minutes = reading_minutes(stats.words, stats.cjk);
     stats
+}
+
+/// The shared speed rule (220 wpm, 500 CJK/min, rounded up, never below one).
+///
+/// The document's reading time and the selection popup both go through here, so
+/// a selection that covers a whole document reports the same minutes.
+pub fn reading_minutes(words: usize, cjk: usize) -> usize {
+    let minutes = ((words as f64 / WORDS_PER_MIN as f64) + (cjk as f64 / CJK_PER_MIN as f64)).ceil() as usize;
+    minutes.max(1)
 }
 
 fn count_block(block: &Block, stats: &mut ReadingStats) {
@@ -436,5 +495,38 @@ mod tests {
         assert_eq!(heading_line(&doc, 1), "Picture", "an image-only heading goes by its alt text");
         assert_eq!(heading_line(&doc, 2), EMPTY_HEADING, "a heading with nothing drawn is §");
         assert_eq!(heading_line(&doc, 99), EMPTY_HEADING);
+    }
+
+    #[test]
+    fn a_selection_counts_words_cjk_characters_and_lines_on_the_reading_rule() {
+        let selection = SelectionStats::from_text("Hello, world\nsecond line");
+        assert_eq!(selection.words, 4);
+        assert_eq!(selection.cjk, 0);
+        assert_eq!(selection.characters, 23, "letters, spaces and punctuation, but not the newline");
+        assert_eq!(selection.lines, 2);
+        assert_eq!(selection.minutes, 1);
+
+        let cjk = SelectionStats::from_text("\u{4f60}\u{597d}\u{4e16}\u{754c}");
+        assert_eq!((cjk.words, cjk.cjk, cjk.characters, cjk.lines), (0, 4, 4, 1));
+        // 501 CJK characters need two minutes, exactly as the document does.
+        let long = SelectionStats::from_text(&"\u{4e16}".repeat(501));
+        assert_eq!(long.minutes, stats("\u{4e16}".repeat(501).as_str()).minutes);
+        assert_eq!(long.minutes, 2);
+    }
+
+    #[test]
+    fn an_empty_selection_has_no_lines_and_is_not_shown() {
+        let stats = SelectionStats::from_text("");
+        assert!(stats.is_empty());
+        assert_eq!(stats.lines, 0);
+        assert!(!SelectionStats::from_text("a word").is_empty());
+    }
+
+    #[test]
+    fn the_selection_labels_are_localized_and_grouped() {
+        lmdv_i18n::with_locale("en", || {
+            let stats = SelectionStats { words: 2200, cjk: 0, characters: 12_345, lines: 42, minutes: 10 };
+            assert_eq!(stats.label(), "Words: 2,200 \u{b7} Characters: 12,345 \u{b7} Lines: 42 \u{b7} Read: 10 min");
+        });
     }
 }

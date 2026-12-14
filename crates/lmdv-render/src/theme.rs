@@ -376,6 +376,96 @@ impl DocTheme {
     }
 }
 
+/// The colour tokens a user may edit in the live theme editor (OI-226).
+///
+/// These are the article's own colours, not the kit's whole semantic palette:
+/// the editor changes how documents draw without redefining a built-in theme.
+pub const COLOR_TOKENS: [&str; 10] = [
+    "text",
+    "muted",
+    "accent",
+    "rule",
+    "quote_rule",
+    "code_bg",
+    "code_fill",
+    "table_border",
+    "table_head_fill",
+    "mark",
+];
+
+/// The spacing tokens (in points) the live theme editor may change (OI-226).
+pub const SPACING_TOKENS: [&str; 6] =
+    ["radius", "block_gap", "list_indent", "list_gap", "inline_image_max_height", "image_max_width"];
+
+/// Reads one editable colour token, or `None` for an unknown name.
+pub fn color_token(theme: &DocTheme, name: &str) -> Option<Color> {
+    Some(match name {
+        "text" => theme.text,
+        "muted" => theme.muted,
+        "accent" => theme.accent,
+        "rule" => theme.rule,
+        "quote_rule" => theme.quote_rule,
+        "code_bg" => theme.code_bg,
+        "code_fill" => theme.code_fill,
+        "table_border" => theme.table_border,
+        "table_head_fill" => theme.table_head_fill,
+        "mark" => theme.mark,
+        _ => return None,
+    })
+}
+
+/// Writes one editable colour token. Returns `false` for an unknown name; the
+/// theme is left untouched. Callers own the clone they are editing, so the four
+/// built-in palettes are never mutated here.
+pub fn set_color_token(theme: &mut DocTheme, name: &str, color: Color) -> bool {
+    match name {
+        "text" => theme.text = color,
+        "muted" => theme.muted = color,
+        "accent" => theme.accent = color,
+        "rule" => theme.rule = color,
+        "quote_rule" => theme.quote_rule = color,
+        "code_bg" => theme.code_bg = color,
+        "code_fill" => theme.code_fill = color,
+        "table_border" => theme.table_border = color,
+        "table_head_fill" => theme.table_head_fill = color,
+        "mark" => theme.mark = color,
+        _ => return false,
+    }
+    true
+}
+
+/// Reads one editable spacing token in points, or `None` for an unknown name.
+pub fn spacing_token(theme: &DocTheme, name: &str) -> Option<f32> {
+    Some(match name {
+        "radius" => theme.radius,
+        "block_gap" => theme.block_gap,
+        "list_indent" => theme.list_indent,
+        "list_gap" => theme.list_gap,
+        "inline_image_max_height" => theme.inline_image_max_height,
+        "image_max_width" => theme.image_max_width,
+        _ => return None,
+    })
+}
+
+/// Writes one editable spacing token. Non-finite values are refused so a
+/// derived theme cannot poison layout. Returns `false` for a bad value/name.
+pub fn set_spacing_token(theme: &mut DocTheme, name: &str, value: f32) -> bool {
+    if !value.is_finite() {
+        return false;
+    }
+    let slot = match name {
+        "radius" => &mut theme.radius,
+        "block_gap" => &mut theme.block_gap,
+        "list_indent" => &mut theme.list_indent,
+        "list_gap" => &mut theme.list_gap,
+        "inline_image_max_height" => &mut theme.inline_image_max_height,
+        "image_max_width" => &mut theme.image_max_width,
+        _ => return false,
+    };
+    *slot = value;
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,5 +581,33 @@ mod tests {
         assert_eq!(english.open_externally, "Open externally");
         assert_eq!(DocLabels::localized_in(0), DocLabels::english());
         assert_eq!(DocLabels::default(), DocLabels::english());
+    }
+
+    #[test]
+    fn every_editable_token_round_trips_through_its_accessor() {
+        let mut theme = DocTheme::neutral(false);
+        let red = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+        for name in COLOR_TOKENS {
+            assert!(color_token(&theme, name).is_some(), "{name} is readable");
+            assert!(set_color_token(&mut theme, name, red), "{name} is writable");
+            assert_eq!(color_token(&theme, name), Some(red), "{name} round-trips");
+        }
+        for name in SPACING_TOKENS {
+            let before = spacing_token(&theme, name);
+            assert!(before.is_some_and(f32::is_finite), "{name} is readable");
+            assert!(set_spacing_token(&mut theme, name, 33.5), "{name} is writable");
+            assert_eq!(spacing_token(&theme, name), Some(33.5), "{name} round-trips");
+            // A bad value is refused and leaves the token alone.
+            assert!(!set_spacing_token(&mut theme, name, f32::NAN));
+            assert_eq!(spacing_token(&theme, name), Some(33.5));
+        }
+        assert_eq!(color_token(&theme, "nope"), None);
+        assert_eq!(spacing_token(&theme, "nope"), None);
+        let mut unchanged = theme.clone();
+        assert!(!set_color_token(&mut unchanged, "nope", red));
+        assert!(!set_spacing_token(&mut unchanged, "nope", 1.0));
+        assert_eq!(unchanged.fingerprint(), theme.fingerprint());
+        assert_ne!(COLOR_TOKENS.len(), 0);
+        assert_eq!(SPACING_TOKENS.len(), 6);
     }
 }

@@ -16,6 +16,8 @@
 //! * [`tree`] — Markdown folder listings and folder-wide search.
 //! * [`instance`] — the single-instance protocol: a `flock` + Unix socket on
 //!   Unix, a named mutex + named pipe on Windows.
+//! * [`git`] — OI-227's read-only worktree status and HEAD text through the
+//!   local `git` binary, on explicit request only; no polling or network.
 //! * [`update`] — ADR-029's single read-only latest-release `GET`; no download.
 //! * [`assoc`] — making lmdv the default Markdown handler: the Windows
 //!   registry registration with the Default apps hand-off, and the Linux XDG
@@ -25,11 +27,14 @@ pub mod annotations;
 pub mod assets;
 pub mod assoc;
 pub mod atomic;
+pub mod diagnostics;
 pub mod dirs;
+pub mod git;
 pub mod instance;
 pub mod launch;
 pub mod path_policy;
 pub mod read;
+pub mod snapshots;
 pub mod store;
 pub mod tree;
 pub mod update;
@@ -37,12 +42,17 @@ pub mod watch;
 pub mod write;
 
 pub use dirs::{AppDirs, DirsIssue, ResolvedDirs, documents_dir};
+pub use git::{GIT_TIMEOUT, GitError, GitFileStatus, GitStatus, git_head_file, git_status};
 pub use launch::{Launch, absolute_lexical, parse_args};
 pub use path_policy::{
     LinkResolution, PathError, PathPolicy, ResolvedFile, network_share, on_document_share, reject_network_or_device,
     reject_network_or_device_within, resolve_document_link,
 };
 pub use read::{LARGE_DOC_BYTES, LoadedFile, MAX_DOC_BYTES, ReadError, is_large_document, probe, read_document};
+pub use snapshots::{
+    MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_TOTAL_BYTES, MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotMeta, key_for,
+    list as list_snapshots, load as load_snapshot, record as record_snapshot, snapshot_dir,
+};
 pub use tree::{SearchHit, TreeEntry, TreeError, TreeListing, is_markdown_name, list_tree, search_tree};
 pub use write::{SaveOutcome, WriteError, save_document};
 

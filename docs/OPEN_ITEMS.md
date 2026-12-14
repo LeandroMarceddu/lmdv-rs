@@ -264,6 +264,14 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-218 | P8 feature | Presentation slides draw plain source text instead of the rendered document |Render the slide source slice through lmdv-render Implemented and verified by worker tests.| P8 | fixed |
 | OI-219 | P8 feature | Link peek is anchored to article-scroll rather than the hovered link |Attach a positioned anchor at the link/pointer and anchor the popover to it Implemented and verified by worker tests.| P8 | fixed |
 | OI-220 | P8 feature | Content search indexes file-backed open documents only; untitled/pasted docs are skipped |Index all open parsed documents and activate by document id on hit Implemented and verified by worker tests.| P8 | fixed |
+| OI-221 | P9 feature | Selection stats popup with words, characters, lines and reading time for selected text |Pure stats helper + hover/popup in reader view Implemented and verified by worker tests.| P9 | fixed |
+| OI-222 | P9 feature | Modified-on badge in the tab hover card from saved file metadata |Tab hover card + FileMeta label Implemented and verified by worker tests.| P9 | fixed |
+| OI-223 | P9 feature | Markdown diagnostics panel: broken links, duplicate slugs, undefined footnotes, orphan assets, oversized images |Pure diagnostics module + panel/palette command Implemented and verified by worker tests.| P9 | fixed |
+| OI-224 | P9 feature | Snapshot history on save with bounded local copies and restore through compare view |IO snapshots + JobHub + compare integration Implemented and verified by worker tests.| P9 | fixed |
+| OI-225 | P9 feature | Custom shortcut editor with persisted overrides and conflict detection |Command table override layer + settings UI Implemented and verified by worker tests.| P9 | fixed |
+| OI-226 | P9 feature | Live theme editor for color/spacing tokens with preview and export/import |Theme token editor + settings UI + persistence Implemented and verified by worker tests.| P9 | fixed |
+| OI-227 | P9 feature | Git-aware file status badges and diff against HEAD via local git on explicit request |IO git job + browser badges + compare integration Implemented and verified by worker tests.| P9 | fixed |
+| OI-228 | P9 feature | Offline EPUB export from the existing HTML export plus assets |EPUB packaging in lmdv-export + export menu Implemented and verified by worker tests.| P9 | fixed |
 
 ## 2. Resolved actions (examples)
 

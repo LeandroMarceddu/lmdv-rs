@@ -20,7 +20,7 @@ use lmdv_render::{AreaWire, BlockWire, LinkWire, TaskControlWire};
 use rune::{Key, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::{PaneState, TabDragState};
 
-use crate::appearance::{Appearance, AppearanceKey, appearance};
+use crate::appearance::{Appearance, AppearanceKey};
 use crate::images::{ImageCacheState, quiet_waker};
 use crate::jobs::{GenerationTracker, JobMsg, TextWriteKind, WorkerMailbox};
 use crate::math::MathCache;
@@ -430,6 +430,38 @@ pub struct CompareState {
     pub right: Option<CompareDoc>,
     pub rows: Vec<crate::diff_view::DiffRow>,
     pub diff_open: bool,
+    /// OI-224: optional in-memory text for either side. A restored version is
+    /// shown on the left without opening a file; `None` uses the open document.
+    pub left_text: Option<String>,
+    pub right_text: Option<String>,
+    /// OI-224: a version loaded for restoration, offered as a button in the
+    /// diff. The restore itself goes through the normal save job.
+    pub restore: Option<SnapshotRestore>,
+}
+
+/// OI-224: the saved version a compare view is proposing to restore.
+#[derive(Clone, Debug)]
+pub struct SnapshotRestore {
+    pub doc: DocumentId,
+    pub id: String,
+    pub path: PathBuf,
+    pub text: String,
+}
+
+/// OI-223: the findings for one document, gathered from a parsed model and a
+/// bounded folder inventory. Rows address the document by id and source range.
+#[derive(Clone, Debug)]
+pub struct DiagnosticsPanel {
+    pub doc: DocumentId,
+    pub findings: Vec<crate::diagnostics::Finding>,
+}
+
+/// OI-224: the bounded version list for one file-backed document.
+#[derive(Clone, Debug)]
+pub struct SnapshotPanel {
+    pub doc: DocumentId,
+    pub path: PathBuf,
+    pub entries: Vec<lmdv_io::SnapshotMeta>,
 }
 
 /// OI-213: the block a pending annotation note is about.
@@ -511,6 +543,13 @@ pub struct UiState {
     pub(crate) compare: Option<CompareState>,
     /// OI-213: the target of the annotation note dialog, `None` when closed.
     pub(crate) annotation: Option<AnnotationTarget>,
+    /// OI-223: the open diagnostics panel, `None` when it is closed.
+    pub(crate) diagnostics: Option<DiagnosticsPanel>,
+    /// OI-224: the open snapshot-history panel, `None` when it is closed.
+    pub(crate) snapshots: Option<SnapshotPanel>,
+    /// OI-224: a restore save is in flight for this document; its completion
+    /// says “restored” instead of the ordinary “saved”.
+    pub(crate) restore_pending: Option<DocumentId>,
 }
 
 /// A file drag from another app over this window (D-01, D-02, H-12).
@@ -784,6 +823,8 @@ pub struct WindowState {
     images: OnceCell<ImageCacheState>,
     /// The UI waker, installed by `AppSpec::setup`; the image cache needs it.
     waker: RefCell<Option<Waker>>,
+    /// Theme JSON export/import jobs (OI-226), drained in `poll`.
+    pub(crate) theme_io: crate::theme_io::ThemeIo,
     /// One link handler per window, shared by every article frame.
     link_wire: LinkWire,
     /// The editor preview's link handler: links open, but a secondary press
@@ -813,6 +854,12 @@ pub struct WindowState {
     pub(crate) tab_list: crate::tab_list::TabListState,
     /// The hovered tab and its floating card (T-16).
     pub tab_card: crate::tab_card::TabCardState,
+    /// OI-221: the active tab's non-empty text selection and its stats. `None`
+    /// as soon as the selection clears, so the popup leaves with it.
+    pub(crate) selection_stats: Option<(lmdv_core::TabId, crate::reading_meta::SelectionStats)>,
+    /// Debug-only: `--scene selection-stats` injects a selection that no `Tx`
+    /// can hold in headless mode, so `poll` must not clear it.
+    pub(crate) selection_stats_scene: bool,
     /// The Back/Forward move in flight and its recording suppression (O-12–O-15).
     pub(crate) navigation: crate::nav::NavigationState,
     /// This window's tabs in the order they were last shown, newest first; the
@@ -931,6 +978,7 @@ impl WindowState {
             math: MathCache::new(),
             images: OnceCell::new(),
             waker: RefCell::new(None),
+            theme_io: crate::theme_io::ThemeIo::default(),
             link_wire: Rc::new(|e: rune::El| {
                 e.on_link(|state: &mut WindowState, dest: &str, tx: &mut Tx| state.open_link(dest, tx))
                     .on_link_secondary(|state: &mut WindowState, dest: &str, press: rune::PointerPress, _: &mut Tx| {
@@ -958,6 +1006,8 @@ impl WindowState {
             palette: crate::palette::PaletteState::default(),
             tab_list: crate::tab_list::TabListState::default(),
             tab_card: crate::tab_card::TabCardState::default(),
+            selection_stats: None,
+            selection_stats_scene: false,
             navigation: crate::nav::NavigationState::default(),
             tab_recent: Vec::new(),
             lightbox: None,
@@ -1308,7 +1358,7 @@ impl WindowState {
         {
             return look.clone();
         }
-        let look = appearance(key);
+        let look = crate::appearance::appearance_with_edit(key, self.shared.prefs().theme_edit.as_ref());
         *slot = Some((key, look.clone()));
         look
     }
@@ -2327,7 +2377,15 @@ impl WindowState {
         let active = self.active_document_id();
         let left = active.and_then(|doc| docs.iter().find(|entry| entry.doc == doc).cloned());
         let right = docs.iter().find(|entry| Some(entry.doc) != active).cloned();
-        self.ui.compare = Some(CompareState { left, right, rows: Vec::new(), diff_open: false });
+        self.ui.compare = Some(CompareState {
+            left,
+            right,
+            rows: Vec::new(),
+            diff_open: false,
+            left_text: None,
+            right_text: None,
+            restore: None,
+        });
     }
 
     pub(crate) fn close_compare(&mut self) {
@@ -2356,8 +2414,12 @@ impl WindowState {
             let (Some(left), Some(right)) = (panel.left.clone(), panel.right.clone()) else { return };
             (left, right)
         };
-        let old = self.document_text(left.doc);
-        let new = self.document_text(right.doc);
+        let (left_text, right_text) = {
+            let panel = self.ui.compare.as_ref().expect("the panel was checked above");
+            (panel.left_text.clone(), panel.right_text.clone())
+        };
+        let old = left_text.unwrap_or_else(|| self.document_text(left.doc));
+        let new = right_text.unwrap_or_else(|| self.document_text(right.doc));
         let rows = crate::diff_view::rows(&old, &new);
         if let Some(panel) = self.ui.compare.as_mut() {
             panel.rows = rows;
@@ -2382,6 +2444,10 @@ impl WindowState {
     pub(crate) fn compare_source(&mut self, from_left: bool, line: usize) {
         let doc = {
             let Some(panel) = self.ui.compare.as_ref() else { return };
+            // A restored version has no tab; only the live side can be revealed.
+            if (from_left && panel.left_text.is_some()) || (!from_left && panel.right_text.is_some()) {
+                return;
+            }
             let side = if from_left { &panel.left } else { &panel.right };
             let Some(entry) = side else { return };
             entry.doc
@@ -2391,6 +2457,152 @@ impl WindowState {
         if found {
             self.set_pending_line(line + 1);
         }
+    }
+
+    // ---- OI-223: Markdown diagnostics -------------------------------------
+
+    /// Opens the panel with the file-independent findings immediately and asks
+    /// a worker for the bounded folder inventory that gates the rest.
+    pub(crate) fn open_diagnostics(&mut self) {
+        let Some(doc) = self.active_document_id() else {
+            self.notice(lmdv_i18n::t!("diag.needsFile"));
+            return;
+        };
+        let findings =
+            self.shared.latest_parsed(doc).and_then(|parsed| parsed.result.ok()).map_or_else(Vec::new, |model| {
+                crate::diagnostics::collect(&model, None, crate::diagnostics::MAX_IMAGE_BYTES)
+            });
+        self.ui.diagnostics = Some(DiagnosticsPanel { doc, findings });
+        let path = self.shared.docs().get(doc).and_then(|document| document.key.borrow().path().map(Path::to_path_buf));
+        if let Some(path) = path {
+            let folder = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(&path);
+            self.shared.jobs().scan_diagnostics(self.worker.clone(), doc, folder.to_path_buf());
+        }
+    }
+
+    pub(crate) fn close_diagnostics(&mut self) {
+        self.ui.diagnostics = None;
+    }
+
+    /// A finding's row: close the panel, activate its document and reveal line.
+    pub(crate) fn focus_diagnostic(&mut self, index: usize) {
+        let entry = {
+            let Some(panel) = self.ui.diagnostics.as_ref() else { return };
+            let Some(finding) = panel.findings.get(index) else { return };
+            (panel.doc, finding.source.clone())
+        };
+        self.ui.diagnostics = None;
+        if self.index_of_document(entry.0).is_some_and(|index| self.activate_index(index)) {
+            let line = entry
+                .1
+                .and_then(|range| {
+                    self.shared.docs().get(entry.0).map(|document| document.text().line_of(range.start) + 1)
+                })
+                .unwrap_or(1);
+            self.set_pending_line(line);
+        }
+    }
+
+    // ---- OI-224: bounded version history ----------------------------------
+
+    pub(crate) fn open_snapshots(&mut self) {
+        let Some(doc) = self.active_document_id() else {
+            self.notice(lmdv_i18n::t!("snap.needFile"));
+            return;
+        };
+        let Some(path) =
+            self.shared.docs().get(doc).and_then(|document| document.key.borrow().path().map(Path::to_path_buf))
+        else {
+            self.notice(lmdv_i18n::t!("snap.needFile"));
+            return;
+        };
+        self.ui.snapshots = Some(SnapshotPanel { doc, path: path.clone(), entries: Vec::new() });
+        self.shared.jobs().list_snapshots(self.worker.clone(), self.shared.dirs().clone(), doc, path);
+    }
+
+    pub(crate) fn close_snapshots(&mut self) {
+        self.ui.snapshots = None;
+    }
+
+    /// Loads one version on a worker and shows it against the live document in
+    /// the ordinary compare view. Nothing is written until **Restore** is used.
+    pub(crate) fn compare_snapshot(&mut self, index: usize) {
+        let entry = {
+            let Some(panel) = self.ui.snapshots.as_ref() else { return };
+            let Some(version) = panel.entries.get(index) else { return };
+            (panel.doc, panel.path.clone(), version.id.clone())
+        };
+        self.shared.jobs().load_snapshot(self.worker.clone(), self.shared.dirs().clone(), entry.0, entry.1, entry.2);
+    }
+
+    /// Restores the version shown in the compare view through the *normal save
+    /// job*: the document's conflict check, watcher suppression and dirty guard
+    /// all still apply, and a conflict raises the usual question instead of
+    /// overwriting anything.
+    pub(crate) fn restore_snapshot_version(&mut self) {
+        let restore = self.ui.compare.as_ref().and_then(|panel| panel.restore.clone());
+        let Some(restore) = restore else { return };
+        self.ui.compare = None;
+        let Some(document) = self.shared.docs().get(restore.doc) else { return };
+        if document.is_dirty() {
+            self.notice(lmdv_i18n::t!("snap.dirty"));
+            return;
+        }
+        let eol = document.text().eol();
+        let expected = document.saved.borrow().meta;
+        let old_len = document.text().text().len();
+        document.apply(0..old_len, &restore.text);
+        let generation = self.editor.saves.begin(restore.doc);
+        self.editor.save_texts.insert(restore.doc, restore.text.clone());
+        self.editor.after_save.insert(restore.doc, Default::default());
+        self.ui.restore_pending = Some(restore.doc);
+        self.shared.jobs().save(
+            self.worker.clone(),
+            restore.doc,
+            generation,
+            restore.path,
+            restore.text,
+            eol,
+            Some(expected),
+            false,
+        );
+    }
+
+    /// Opens the ordinary compare view with the saved version on the left and
+    /// the live document on the right, plus a **Restore** action. No file is
+    /// written until that action is pressed.
+    fn finish_snapshot_loaded(&mut self, doc: DocumentId, result: Result<lmdv_io::Snapshot, String>) -> bool {
+        let snapshot = match result {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("snap.failed", "err" => error), NoticeKind::Error);
+                return true;
+            }
+        };
+        let Some(document) = self.shared.docs().get(doc) else { return false };
+        let Some(path) = document.key.borrow().path().map(Path::to_path_buf) else {
+            self.notice(lmdv_i18n::t!("snap.needFile"));
+            return true;
+        };
+        let current_text = document.text().text().to_owned();
+        let title = document.title.borrow().clone();
+        let rows = crate::diff_view::rows(&snapshot.text, &current_text);
+        let version_title =
+            lmdv_i18n::t!("snap.version", "id" => &snapshot.meta.id[snapshot.meta.id.len().saturating_sub(8)..]);
+        let left = CompareDoc { doc, path: path.clone(), title: version_title };
+        let right = CompareDoc { doc, path: path.clone(), title };
+        let restore = SnapshotRestore { doc, id: snapshot.meta.id.clone(), path, text: snapshot.text.clone() };
+        self.ui.snapshots = None;
+        self.ui.compare = Some(CompareState {
+            left: Some(left),
+            right: Some(right),
+            rows,
+            diff_open: true,
+            left_text: Some(snapshot.text),
+            right_text: Some(current_text),
+            restore: Some(restore),
+        });
+        true
     }
 
     // ---- OI-213: annotation sidecars --------------------------------------
@@ -3261,11 +3473,61 @@ impl WindowState {
         changed
     }
 
+    /// OI-221: mirrors the reader's or the editor's live selection into the
+    /// popup state.
+    ///
+    /// Both reads are passive: `Tx::text_selection` only reports Rune's article
+    /// selection, and the editor keeps its own byte range in [`EditorSession`].
+    /// The popup has no selectable or focusable children and no handler clears
+    /// either selection, so the reader keeps its text and the keyboard stays
+    /// where it was. A selection in a find bar, the palette or a dialog is not
+    /// one of those two surfaces and never opens the card.
+    pub(crate) fn poll_selection_stats(&mut self, tx: &mut Tx) -> bool {
+        if self.selection_stats_scene {
+            return false;
+        }
+        let Some(tab) = self.active_tab() else {
+            return self.selection_stats.take().is_some();
+        };
+        let (id, mode) = (tab.id, tab.view.mode);
+        let text = match mode {
+            Mode::Viewer => tx.text_selection().and_then(|selection| {
+                if selection.text().is_empty()
+                    || !selection.texts().iter().any(|text| crate::reader_find::selection_in_article(text.path()))
+                {
+                    return None;
+                }
+                Some(selection.text().to_owned())
+            }),
+            Mode::Editor => tab.view.editor.as_ref().and_then(|editor| {
+                let range = editor.selection();
+                (!range.is_empty()).then(|| editor.text().get(range)).flatten().map(str::to_owned)
+            }),
+        };
+        let next = text
+            .map(|text| crate::reading_meta::SelectionStats::from_text(&text))
+            .filter(|stats| !stats.is_empty())
+            .map(|stats| (id, stats));
+        if next == self.selection_stats {
+            false
+        } else {
+            self.selection_stats = next;
+            true
+        }
+    }
+
     /// Drains worker and UI mailboxes, pumps timers and updates the registry.
     ///
     /// Returns whether the view reads anything that changed. Close and quit
     /// requests are issued here, where the command left them, so command
     /// functions stay free of host-specific `Tx` effects.
+    /// Drains a finished theme export/import job (OI-226) and shows its notice.
+    fn poll_theme_io(&mut self) -> bool {
+        let Some(result) = self.theme_io.poll() else { return false };
+        self.finish_theme_io(result);
+        true
+    }
+
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         self.shared.note_now(now);
@@ -3302,6 +3564,7 @@ impl WindowState {
             }
         }
         changed |= self.poll_update_check(now, tx);
+        changed |= self.poll_theme_io();
         changed |= self.reap_transfers();
         changed |= self.pump_timers(now);
         // H-02: the start page drops recents whose file is gone when it is
@@ -3346,6 +3609,7 @@ impl WindowState {
         changed |= self.drive_parse();
         changed |= self.refresh_reading_stats();
         changed |= self.poll_tab_card(now);
+        changed |= self.poll_selection_stats(tx);
         changed |= self.poll_browser(now, tx);
         changed |= self.images.get().is_some_and(|cache| cache.refresh());
         self.apply_pending_scroll(tx);
@@ -3659,7 +3923,36 @@ impl WindowState {
                 }
             }
             JobMsg::Parsed { doc, revision, result } => self.finish_parse(doc, revision, result, tx),
-            JobMsg::Saved { job, doc, generation, result } => self.handle_saved(job, doc, generation, result, tx),
+            JobMsg::Saved { job, doc, generation, result } => {
+                // OI-224: capture the exact text written before `handle_saved`
+                // consumes the editor's save state, then leave a bounded copy
+                // on a worker. A snapshot failure never changes the save.
+                let snapshot = if let Ok(outcome) = &result {
+                    let text = self.editor.save_texts.get(&doc).cloned().unwrap_or_else(|| {
+                        self.shared
+                            .docs()
+                            .get(doc)
+                            .map_or_else(String::new, |document| document.text().text().to_owned())
+                    });
+                    Some((outcome.path.clone(), text))
+                } else {
+                    None
+                };
+                let restoring = self.ui.restore_pending == Some(doc);
+                let saved = result.is_ok();
+                let changed = self.handle_saved(job, doc, generation, result, tx);
+                if restoring {
+                    self.ui.restore_pending = None;
+                    if saved {
+                        self.notice(lmdv_i18n::t!("snap.restored"));
+                    }
+                }
+                if let Some((path, text)) = snapshot {
+                    let dirs = self.shared.dirs().clone();
+                    self.shared.jobs().save_snapshot(self.worker.clone(), dirs, path, text);
+                }
+                changed
+            }
             JobMsg::DraftLoaded { doc, key, draft, issue } => self.handle_draft_loaded(doc, key, draft, issue),
             JobMsg::Exported { job, doc, format, result } => self.handle_exported(job, doc, format, result),
             JobMsg::RichCopied { job, doc, result } => self.handle_rich_copied(job, doc, result, tx),
@@ -3692,6 +3985,39 @@ impl WindowState {
             JobMsg::LinkResolved { tab, doc, dest, fragment, placement, result, .. } => {
                 self.finish_link_resolve(tab, doc, dest, fragment, placement, result, tx)
             }
+            // OI-223: a folder inventory only refreshes the panel that asked.
+            JobMsg::DiagnosticsScanned { doc, result, .. } => {
+                let Some(entries) = result.ok() else { return false };
+                let files = crate::diagnostics::Inventory::new(entries);
+                let Some(model) = self.shared.latest_parsed(doc).and_then(|parsed| parsed.result.ok()) else {
+                    return false;
+                };
+                let findings = crate::diagnostics::collect(&model, Some(&files), crate::diagnostics::MAX_IMAGE_BYTES);
+                if let Some(panel) = self.ui.diagnostics.as_mut()
+                    && panel.doc == doc
+                {
+                    panel.findings = findings;
+                    true
+                } else {
+                    false
+                }
+            }
+            JobMsg::SnapshotStored { .. } => false,
+            JobMsg::SnapshotsListed { doc, result, .. } => {
+                let entries = result.unwrap_or_default();
+                if let Some(panel) = self.ui.snapshots.as_mut()
+                    && panel.doc == doc
+                {
+                    panel.entries = entries;
+                    true
+                } else {
+                    false
+                }
+            }
+            JobMsg::SnapshotLoaded { doc, result, .. } => self.finish_snapshot_loaded(doc, result),
+            JobMsg::GitStatus { generation, root, result, .. } => self.finish_git_status(generation, root, result),
+            JobMsg::GitHead { job, doc, result } => self.finish_git_head(job, doc, result),
+            JobMsg::EpubExported { job, doc, result } => self.handle_epub_exported(job, doc, result),
             JobMsg::AssetStored { job, doc, tab, result } => self.finish_asset_insert(job, doc, tab, result, tx),
             // OI-217: pruning a deleted document's assets is silent. A failed
             // cleanup must not speak over the document in front; the next
@@ -4419,6 +4745,174 @@ mod tests {
         let doc = Rc::new(Document::ready(id, key, title_for_path(Path::new(path)), SourceBuffer::new(text)));
         shared.docs_mut().insert_ready(doc.clone());
         doc
+    }
+
+    #[test]
+    fn oi223_the_diagnostics_panel_shows_pure_findings_then_the_inventory_result() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let text = "# A\n\n[bad](gone.md)\n\n# A\n";
+        state.open_synthetic("Doc", text);
+        let doc = state.active_document_id().unwrap();
+        state.shared.store_parsed(doc, 0, Ok(Arc::new(lmdv_md::parse(text))));
+
+        state.open_diagnostics();
+        assert_eq!(state.ui.diagnostics.as_ref().unwrap().doc, doc);
+        assert!(
+            state
+                .ui
+                .diagnostics
+                .as_ref()
+                .unwrap()
+                .findings
+                .iter()
+                .any(|finding| finding.kind == crate::diagnostics::FindingKind::DuplicateSlug)
+        );
+        state.close_diagnostics();
+        assert!(state.ui.diagnostics.is_none());
+
+        state.open_diagnostics();
+        let mut tx = Tx::default();
+        let other = ready_doc(&state.shared, "other.md", "# X\n");
+        assert!(
+            !state.handle_job(
+                JobMsg::DiagnosticsScanned { job: 1, doc: other.id, result: Ok(vec![("gone.md".to_owned(), 3)]) },
+                &mut tx
+            ),
+            "a completion for another document is ignored"
+        );
+        assert!(
+            !state
+                .ui
+                .diagnostics
+                .as_ref()
+                .unwrap()
+                .findings
+                .iter()
+                .any(|finding| finding.kind == crate::diagnostics::FindingKind::BrokenLink)
+        );
+        assert!(state.handle_job(
+            JobMsg::DiagnosticsScanned { job: 2, doc, result: Ok(vec![("present.md".to_owned(), 3)]) },
+            &mut tx
+        ));
+        assert!(
+            state
+                .ui
+                .diagnostics
+                .as_ref()
+                .unwrap()
+                .findings
+                .iter()
+                .any(|finding| finding.kind == crate::diagnostics::FindingKind::BrokenLink)
+        );
+    }
+
+    #[test]
+    fn oi224_the_version_panel_and_the_compare_view_accept_only_their_own_document() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("note.md"), "# Note\n\nCurrent.\n");
+        let doc = state.active_document_id().unwrap();
+        let meta = lmdv_io::SnapshotMeta {
+            id: "abc-1".to_owned(),
+            saved_at_ms: 1_735_689_600_000,
+            bytes: 9,
+            source_path: "note.md".to_owned(),
+        };
+        let other = ready_doc(&state.shared, "other.md", "# X\n");
+        let mut tx = Tx::default();
+
+        state.open_snapshots();
+        assert!(state.ui.snapshots.as_ref().unwrap().entries.is_empty());
+        assert!(
+            !state
+                .handle_job(JobMsg::SnapshotsListed { job: 1, doc: other.id, result: Ok(vec![meta.clone()]) }, &mut tx)
+        );
+        assert!(state.ui.snapshots.as_ref().unwrap().entries.is_empty());
+        assert!(state.handle_job(JobMsg::SnapshotsListed { job: 2, doc, result: Ok(vec![meta.clone()]) }, &mut tx));
+        assert_eq!(state.ui.snapshots.as_ref().unwrap().entries.len(), 1);
+
+        assert!(state.handle_job(
+            JobMsg::SnapshotLoaded {
+                job: 3,
+                doc,
+                id: meta.id.clone(),
+                result: Ok(lmdv_io::Snapshot { meta: meta.clone(), text: "# Note\n\nEarlier.\n".to_owned() }),
+            },
+            &mut tx
+        ));
+        let panel = state.ui.compare.as_ref().unwrap();
+        assert!(panel.diff_open, "the version opens in the ordinary compare view");
+        assert!(panel.restore.is_some(), "Restore is offered");
+        assert_eq!(panel.left_text.as_deref(), Some("# Note\n\nEarlier.\n"));
+        assert_eq!(panel.right_text.as_deref(), Some("# Note\n\nCurrent.\n"));
+
+        state.close_snapshots();
+    }
+
+    #[test]
+    fn oi224_restore_refuses_a_dirty_buffer_and_otherwise_feeds_the_save_path() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("note.md"), "# Note\n\nCurrent.\n");
+        let doc = state.active_document_id().unwrap();
+        let old = "# Note\n\nEarlier.\n".to_owned();
+        let snapshot = lmdv_io::Snapshot {
+            meta: lmdv_io::SnapshotMeta {
+                id: "abc-1".to_owned(),
+                saved_at_ms: 0,
+                bytes: old.len() as u64,
+                source_path: "note.md".to_owned(),
+            },
+            text: old.clone(),
+        };
+        let mut tx = Tx::default();
+        assert!(state.handle_job(
+            JobMsg::SnapshotLoaded { job: 1, doc, id: snapshot.meta.id.clone(), result: Ok(snapshot) },
+            &mut tx
+        ));
+
+        // A dirty buffer keeps the compare view and refuses the restore.
+        {
+            let document = state.shared.docs().get(doc).unwrap();
+            let length = document.text().text().len();
+            document.apply(0..length, "# Note\n\nUnsaved.\n");
+        }
+        state.restore_snapshot_version();
+        assert!(state.ui.compare.is_none(), "the dialog closes");
+        assert_eq!(state.shared.docs().get(doc).unwrap().text().text(), "# Note\n\nUnsaved.\n", "no overwrite");
+        assert!(state.ui.restore_pending.is_none(), "no save was queued");
+    }
+
+    #[test]
+    fn oi224_a_clean_restore_applies_the_text_and_queues_a_normal_save() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let path = temp.path().join("note.md");
+        state.open_synthetic_file(path.clone(), "# Note\n\nCurrent.\n");
+        let doc = state.active_document_id().unwrap();
+        let old = "# Note\n\nEarlier.\n".to_owned();
+        let snapshot = lmdv_io::Snapshot {
+            meta: lmdv_io::SnapshotMeta {
+                id: "abc-1".to_owned(),
+                saved_at_ms: 0,
+                bytes: old.len() as u64,
+                source_path: path.to_string_lossy().into_owned(),
+            },
+            text: old.clone(),
+        };
+        let mut tx = Tx::default();
+        assert!(state.handle_job(
+            JobMsg::SnapshotLoaded { job: 1, doc, id: snapshot.meta.id.clone(), result: Ok(snapshot) },
+            &mut tx
+        ));
+        state.restore_snapshot_version();
+
+        let document = state.shared.docs().get(doc).unwrap();
+        assert_eq!(document.text().text(), old, "the restored text replaces the buffer");
+        assert_eq!(state.ui.restore_pending, Some(doc));
+        assert_eq!(state.editor.save_texts.get(&doc).map(String::as_str), Some(old.as_str()));
+        assert!(!state.editor.saves.is_empty(), "a generation-tagged save is in flight");
     }
 
     #[test]
