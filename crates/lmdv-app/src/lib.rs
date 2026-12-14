@@ -172,14 +172,15 @@ mod workspaces_tests;
 
 pub use actions::{ClosedTab, MAX_CLOSED_TABS, TabActionsState, pasted_text, pasted_title};
 pub use app::{SCENES, Scene, run, run_with_dirs};
-pub use appearance::{Appearance, AppearanceKey};
+pub use appearance::{Appearance, AppearanceKey, apply_kit_edit, palette_with_edit};
 pub use browser::{
     BrowserMenu, BrowserMenuAction, BrowserMenuEntry, BrowserRow, BrowserState, SEARCH_DEBOUNCE, SearchRow,
     browser_menu_entries, collapse_key, markdown_link, relative_path, search_prefill,
 };
 pub use commands::{
-    COMMANDS, CommandCategory, CommandSpec, command_for_key, command_for_key_with, dispatch_command, effective_keys,
-    key_event_to_chord, key_matches, lookup_command,
+    COMMANDS, CommandCategory, CommandSpec, command_for_default_chord, command_for_key, command_for_key_with,
+    dispatch_command, effective_chord, effective_chord_text, effective_keys, key_event_to_chord, key_matches,
+    lookup_command,
 };
 pub use diagnostics::{Finding, FindingKind, Inventory, MAX_IMAGE_BYTES, collect as collect_diagnostics};
 pub use edit_ui::{FindBar, GotoLine, SlashItem, SlashMenu};

@@ -17,6 +17,11 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - Asset cleanup follows watcher/load deletions and repeated paste/drop asset
   names are uniquified; presentation slides render Markdown; link peek anchors
   at the hovered link; content search includes untitled documents.
+- Local time in the modified badge, selection-anchored stats, effective
+  keycaps everywhere, full kit palette in the theme editor, git diff against
+  HEAD from nested folders, nested EPUB navigation, cross-slide footnotes,
+  no-rect hover peeks suppressed, and diagnostics using the real link resolver
+  with bounded image-header pixel checks.
 
 ## [0.14.0] — 2026-12-12
 

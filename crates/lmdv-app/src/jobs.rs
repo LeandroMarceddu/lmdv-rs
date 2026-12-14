@@ -1149,6 +1149,25 @@ impl JobHub {
         job
     }
 
+    /// OI-233: reads `HEAD:<relative>` for one document, resolving the worktree
+    /// root from the document's own path on the worker. Unlike [`Self::git_head`]
+    /// this needs no prior status request and no browser root, so a document in
+    /// a nested subfolder still finds its HEAD. The completion is the same
+    /// one-shot [`JobMsg::GitHead`], with the same notice-on-refusal behavior.
+    pub fn git_head_from_path(&self, mailbox: Arc<WorkerMailbox>, doc: DocumentId, path: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_path = path.clone();
+        let spawned = rune::task::spawn("lmdv-git-head", move || {
+            let result = lmdv_io::git_head_file_from_path(&worker_path).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::GitHead { job, doc, result });
+        });
+        if spawned.is_err() {
+            mailbox.post(JobMsg::GitHead { job, doc, result: Err("the git worker could not start".to_owned()) });
+        }
+        job
+    }
+
     /// OI-228: builds and writes one EPUB 3 package on the export worker.
     ///
     /// The snapshot, options and destination are owned by the worker. Assets go

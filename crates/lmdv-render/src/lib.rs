@@ -94,8 +94,9 @@ pub use math::{MathImage, MathResolver, NoMath};
 pub use rune::InlineImage;
 pub use table::table_refs;
 pub use theme::{
-    COLOR_TOKENS, CalloutPaint, DocLabels, DocTheme, SPACING_TOKENS, color_token, set_color_token, set_spacing_token,
-    spacing_token,
+    COLOR_TOKENS, CalloutPaint, DocLabels, DocTheme, MAX_THEME_TOKENS, SPACING_TOKENS, color_token, is_kit_color,
+    is_kit_metric, kit_color_token, kit_metric_bounds, kit_metric_token, set_color_token, set_kit_color_token,
+    set_kit_metric_token, set_spacing_token, spacing_token,
 };
 
 /// The article root's key. The app may wrap it in its own scroll viewport.
@@ -739,6 +740,32 @@ impl<'a> RenderOptions<'a> {
 /// and the highlights that touch the block, and wires disable memoisation so app
 /// handlers never go stale.
 pub fn render(doc: &MdDoc, theme: &DocTheme, opts: &RenderOptions<'_>) -> El {
+    render_with(doc, theme, opts, None)
+}
+
+/// Renders only the top-level blocks in `range` from the **whole** `doc` model.
+///
+/// Additive to [`render`]: existing callers and `RenderOptions` are unchanged,
+/// and `render` is exactly `render_bounded` with no bound. The generated
+/// footnote section is still drawn even when its block is outside `range`, so a
+/// reference in a shown block resolves against definitions elsewhere in the
+/// document (OI-235: a presentation slide whose footnote is on another slide).
+/// Code copy destinations still count every block, not just the shown ones.
+pub fn render_bounded(
+    doc: &MdDoc,
+    theme: &DocTheme,
+    opts: &RenderOptions<'_>,
+    range: impl Into<std::ops::Range<usize>>,
+) -> El {
+    render_with(doc, theme, opts, Some(range.into()))
+}
+
+fn render_with(
+    doc: &MdDoc,
+    theme: &DocTheme,
+    opts: &RenderOptions<'_>,
+    block_range: Option<std::ops::Range<usize>>,
+) -> El {
     use std::hash::{Hash, Hasher};
     // One pass over the source per view build identifies the document to the
     // per-block memos, so a parse that reuses revision 0 for changed text of the
@@ -758,7 +785,7 @@ pub fn render(doc: &MdDoc, theme: &DocTheme, opts: &RenderOptions<'_>) -> El {
         preview: std::cell::RefCell::new(PreviewBlock::default()),
         html_maps: std::cell::RefCell::new((usize::MAX, Vec::new())),
     };
-    r.article()
+    r.article(block_range.as_ref())
 }
 
 /// A horizontal rule the width of the article, as the renderer draws one.

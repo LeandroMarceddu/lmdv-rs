@@ -55,21 +55,52 @@ pub(crate) struct Renderer<'a> {
 }
 
 impl<'a> Renderer<'a> {
-    /// The reading column: front matter, every block, the generated footnotes.
-    pub(crate) fn article(&self) -> El {
+    /// The reading column: front matter, the selected blocks, the footnotes.
+    ///
+    /// `block_range` narrows which top-level blocks are drawn (a presentation
+    /// slide, OI-235); `None` keeps every caller's whole-article behavior. The
+    /// generated footnote section is a document-level artifact and is drawn even
+    /// when the range leaves it out, so a reference in a shown block resolves
+    /// against definitions that live in another part of the document. Code
+    /// destinations still count every block before one, keeping copy links
+    /// global even when only a slice is visible.
+    pub(crate) fn article(&self, block_range: Option<&std::ops::Range<usize>>) -> El {
+        let all;
+        let range = match block_range {
+            Some(range) => range,
+            None => {
+                all = 0..self.doc.blocks.len();
+                &all
+            }
+        };
         let mut c = col().key(DOC_KEY).w_full().selection_group(self.opts.selectable);
         let mut first = true;
-        if let Some(front) = &self.doc.front_matter {
+        // Front matter belongs to the start of the document, so a bounded view
+        // that does not include the first block leaves it out (as a standalone
+        // parse of that slice would).
+        if range.start == 0
+            && let Some(front) = &self.doc.front_matter
+        {
             c = c.child(parts::front_matter(self, front));
             first = false;
         }
         // M-13: each block's code destinations start after all the code
-        // blocks before it; the running count keeps the article one pass.
+        // blocks before it; the running count keeps the article one pass and,
+        // with a bounded range, stays aligned with `MdDoc::code_texts`.
         let mut code_base = 0;
         for (index, block) in self.doc.blocks.iter().enumerate() {
-            c = c.child(self.block_at(index, block, first, code_base));
-            first = false;
+            if range.contains(&index) {
+                c = c.child(self.block_at(index, block, first, code_base));
+                first = false;
+            }
             code_base += self.doc.code_count_in(index);
+        }
+        // OI-235: draw the generated footnote section even when a bounded range
+        // excludes its block, so every definition resolves for the shown blocks.
+        for (index, block) in self.doc.blocks.iter().enumerate() {
+            if matches!(block, Block::FootnoteDefs) && !range.contains(&index) {
+                c = c.child(self.block_at(index, block, false, code_base));
+            }
         }
         c
     }

@@ -5,6 +5,7 @@ use rune::{PointerPress, Tx};
 use tempfile::TempDir;
 
 use crate::reading_meta::ReadingStats;
+use crate::tab_card::modified_label;
 use crate::tab_card::{TAB_CARD_DELAY, card_content};
 use crate::test_support;
 use crate::view::view;
@@ -91,20 +92,31 @@ fn the_card_names_the_file_its_folder_and_the_time_or_unsaved_changes() {
     );
 }
 
+/// 2026-12-14T10:30:00Z, in whole nanoseconds.
+const FIXED_MTIME_NS: u64 = 1_797_244_200_000_000_000;
+
+/// The label the local clock should produce for `FIXED_MTIME_NS` on this host.
+fn expected_modified_label() -> String {
+    let seconds = FIXED_MTIME_NS / 1_000_000_000;
+    let date = crate::share::medium_date(seconds, 0);
+    let (hour, minute, _) = lmdv_io::local_time_of_day(seconds).unwrap_or(lmdv_io::time_of_day_at(seconds, 0));
+    format!("Modified {date}, {hour:02}:{minute:02}")
+}
+
 #[test]
 fn the_card_shows_the_saved_modified_time_when_metadata_is_known() {
     lmdv_i18n::with_locale("en", || {
+        let expected = expected_modified_label();
         let temp = TempDir::new().unwrap();
         let mut state = window(&temp);
         let tab = state.open_synthetic("Notes", "# Notes\n");
         assert_eq!(card_content(state.tab(tab).expect("tab")).modified, None, "an unknown mtime omits the line");
         {
             let doc = state.tab(tab).and_then(Tab::document).expect("the document");
-            doc.saved.borrow_mut().meta =
-                lmdv_core::FileMeta { len: 12, mtime_ns: 1_797_244_200_000_000_000, dev: 1, ino: 2 };
+            doc.saved.borrow_mut().meta = lmdv_core::FileMeta { len: 12, mtime_ns: FIXED_MTIME_NS, dev: 1, ino: 2 };
         }
         let content = card_content(state.tab(tab).expect("tab"));
-        assert_eq!(content.modified.as_deref(), Some("Modified Dec 14, 2026, 10:30"));
+        assert_eq!(content.modified.as_deref(), Some(expected.as_str()));
 
         assert!(state.show_tab_card_now(tab));
         let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
@@ -112,11 +124,30 @@ fn the_card_shows_the_saved_modified_time_when_metadata_is_known() {
         assert!(
             runtime.elements().iter().any(|element| {
                 element.key.as_deref() == Some("tab-card-modified")
-                    && element.text.as_deref() == Some("Modified Dec 14, 2026, 10:30")
+                    && element.text.as_deref() == Some(expected.as_str())
             }),
             "the card draws the modified line: {:#?}",
             runtime.elements()
         );
+    });
+}
+
+#[test]
+fn oi229_the_modified_badge_uses_local_time_not_utc() {
+    lmdv_i18n::with_locale("en", || {
+        let seconds = FIXED_MTIME_NS / 1_000_000_000; // 10:30 UTC
+        let meta = lmdv_core::FileMeta { len: 12, mtime_ns: FIXED_MTIME_NS, dev: 1, ino: 2 };
+        let badge = modified_label(meta, 0).expect("a known timestamp has a label");
+        let (hour, minute, _) = lmdv_io::local_time_of_day(seconds).expect("a local clock on this host");
+        assert_eq!(badge, expected_modified_label());
+        let utc_hour = (seconds % 86_400 / 3_600) as u32;
+        if hour != utc_hour {
+            // A non-UTC zone: the UTC spelling must not appear anywhere.
+            assert!(
+                !badge.contains(&format!("{utc_hour:02}:{minute:02}")),
+                "the badge said UTC time ({badge}) instead of local {hour:02}:{minute:02}"
+            );
+        }
     });
 }
 

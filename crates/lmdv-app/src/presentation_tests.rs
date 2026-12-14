@@ -148,5 +148,54 @@ fn an_empty_document_is_one_empty_slide() {
     let doc = parse("");
     let slides = split(&doc);
 
-    assert_eq!(slides, vec![Slide { title: String::new(), source: 0..0, heading_source: None }]);
+    assert_eq!(slides, vec![Slide { title: String::new(), source: 0..0, heading_source: None, blocks: 0..0 }]);
+}
+
+/// The slide model keeps the full document's block indices: a reference on one
+/// slide can point at a definition whose block belongs to a different slide.
+#[test]
+fn footnote_reference_and_definition_split_across_slides() {
+    let doc = parse(
+        "# Slide one\n\nA claim with a note.[^shared]\n\n---\n\n# Slide two\n\n[^shared]: The resolved note text.\n",
+    );
+    let slides = split(&doc);
+
+    assert_eq!(slides.len(), 2);
+    // Slide one holds the reference; the definition's generated footnote
+    // section belongs to slide two, yet the model knows the label globally.
+    assert!(text(&doc, &slides[0].source).contains("[^shared]"));
+    assert!(!slides[0].blocks.contains(&(doc.blocks.len() - 1)), "the footnote section is not on slide one");
+    assert!(slides[1].blocks.contains(&(doc.blocks.len() - 1)), "the footnote section is on slide two");
+    assert_eq!(doc.footnotes.len(), 1, "the full model resolves the label");
+    assert_eq!(doc.footnotes[0].label, "shared");
+}
+
+/// The other direction: the definition precedes the reference.
+#[test]
+fn footnote_definition_before_its_reference_still_resolves_in_the_model() {
+    let doc = parse("# Definitions\n\n[^shared]: The resolved note text.\n\n---\n\n# Later\n\nA claim.[^shared]\n");
+    let slides = split(&doc);
+
+    assert_eq!(slides.len(), 2);
+    assert!(text(&doc, &slides[0].source).contains("[^shared]: The resolved note text."));
+    assert!(text(&doc, &slides[1].source).contains("A claim.[^shared]"));
+    assert!(!text(&doc, &slides[1].source).contains("[^shared]:"), "the definition stays on the earlier slide");
+    assert_eq!(doc.footnotes.len(), 1);
+    assert!(
+        slides[1].blocks.contains(&(doc.blocks.len() - 1)),
+        "the generated footnote section is drawn on the reference slide"
+    );
+}
+
+/// A reference with no definition anywhere still yields slides; the model
+/// records no footnote so the reference is drawn literally.
+#[test]
+fn a_missing_footnote_definition_keeps_the_slides_and_has_no_entry() {
+    let doc = parse("# One\n\nA claim.[^gone]\n\n---\n\n# Two\n\nNothing here.\n");
+    let slides = split(&doc);
+
+    assert_eq!(slides.len(), 2);
+    assert!(text(&doc, &slides[0].source).contains("[^gone]"));
+    assert!(doc.footnotes.is_empty());
+    assert!(!doc.blocks.iter().any(|block| matches!(block, Block::FootnoteDefs)));
 }

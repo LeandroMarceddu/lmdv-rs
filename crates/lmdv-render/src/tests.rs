@@ -12,7 +12,7 @@ use rune_kit::markdown::MarkdownStyle;
 
 use crate::{
     AllClosed, DocLabels, DocTheme, Highlight, HighlightKind, LinkWire, MathImage, MathResolver, NoImages, NoMath,
-    RenderOptions, render,
+    RenderOptions, render, render_bounded,
 };
 
 const FEATURES: &str = include_str!("../../../tests/fixtures/test-features.md");
@@ -975,6 +975,80 @@ fn a_picture_chooses_its_source_by_scheme() {
     let opts = RenderOptions::new(600.0, &style, &NoMath, &light);
     render(&doc, &theme, &opts);
     assert_eq!(light.0.borrow().as_slice(), ["light.png"]);
+}
+
+// ---- bounded block ranges (OI-235) ----------------------------------------
+
+struct RangeScene {
+    doc: MdDoc,
+    theme: DocTheme,
+    style: MarkdownStyle,
+    range: Option<std::ops::Range<usize>>,
+}
+
+fn range_tree(source: &str, range: Option<std::ops::Range<usize>>) -> Vec<rune::runtime::ElementInfo> {
+    let state = RangeScene {
+        doc: lmdv_md::parse(source),
+        theme: DocTheme::neutral(false),
+        style: MarkdownStyle::neutral(false),
+        range,
+    };
+    let mut runtime = rune::Runtime::new(
+        state,
+        |scene: &RangeScene, _: &mut Cx<RangeScene>| {
+            let opts = RenderOptions::new(760.0, &scene.style, &NoMath, &NoImages);
+            match scene.range.clone() {
+                Some(range) => render_bounded(&scene.doc, &scene.theme, &opts, range),
+                None => render(&scene.doc, &scene.theme, &opts),
+            }
+        },
+        (760.0, 4000.0),
+        rune::Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    runtime.elements()
+}
+
+fn first_rule(source: &str) -> usize {
+    let doc = lmdv_md::parse(source);
+    doc.blocks.iter().position(|block| matches!(block, lmdv_md::Block::Rule)).expect("a top-level rule")
+}
+
+fn tree_has(elements: &[rune::runtime::ElementInfo], needle: &str) -> bool {
+    elements.iter().any(|element| element.text.as_deref().is_some_and(|text| text.contains(needle)))
+}
+
+#[test]
+fn a_bounded_block_range_shows_only_its_blocks_but_every_footnote() {
+    let source = "# Slide one\n\nA claim with a note.[^shared]\n\n---\n\n# Slide two\n\nSlide two prose.[^shared]\n\n[^shared]: The resolved note text.\n";
+    let one = range_tree(source, Some(0..first_rule(source)));
+    let full = range_tree(source, None);
+
+    assert!(tree_has(&one, "A claim with a note"), "the shown slide's prose renders");
+    assert!(tree_has(&full, "Slide two prose"));
+    assert!(!tree_has(&one, "Slide two prose"), "blocks outside the range are not drawn");
+    // OI-235: the definition lives on slide two, outside the bounded range, yet
+    // the reference on slide one resolves and its text is drawn.
+    assert!(tree_has(&one, "The resolved note text"), "the footnote outside the range resolves");
+    assert!(one.iter().any(|element| element.key.as_deref() == Some("fn-shared")), "the entry is keyed");
+}
+
+#[test]
+fn a_definition_before_a_bounded_range_still_resolves() {
+    let source = "# Definitions\n\n[^shared]: The earlier note text.\n\n---\n\n# Later\n\nA claim.[^shared]\n";
+    let rule = first_rule(source);
+    let later = range_tree(source, Some(rule + 1..lmdv_md::parse(source).blocks.len()));
+    assert!(tree_has(&later, "A claim"), "the reference slide renders");
+    assert!(tree_has(&later, "The earlier note text"), "a definition before the range resolves");
+    assert!(!tree_has(&later, "Definitions"), "the earlier slide's heading is not drawn");
+}
+
+#[test]
+fn a_missing_footnote_stays_literal_in_a_bounded_view() {
+    let source = "# One\n\nA claim.[^gone]\n\n---\n\n# Two\n\nNothing here.\n";
+    let one = range_tree(source, Some(0..first_rule(source)));
+    assert!(tree_has(&one, "[^gone]"), "an undefined reference keeps its literal text");
+    assert!(!one.iter().any(|element| element.key.as_deref() == Some("fn-gone")), "no entry is invented");
 }
 
 #[test]

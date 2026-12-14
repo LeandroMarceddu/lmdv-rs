@@ -409,6 +409,11 @@ impl WindowState {
     /// The reading progress hairline, when the document scrolls (R-03).
     pub(crate) fn progress_overlay(&self, kit: &Kit) -> Option<El> {
         let width = progress_width(self.scroll_snapshot())?;
+        // A top-of-document offset can be a tiny non-zero value after a
+        // restore; a subpixel fill is not a hairline.
+        if width <= 0.001 {
+            return None;
+        }
         Some(
             row()
                 .key(PROGRESS_KEY)

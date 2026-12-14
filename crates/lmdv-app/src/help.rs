@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use lmdv_core::ShortcutOverrides;
 use rune::{Color, Cx, El, ScrollSpec, Span, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
@@ -566,6 +567,8 @@ pub fn full_help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit
     let panel_width = (width - 48.0).clamp(HELP_MIN_WIDTH, HELP_WIDTH);
     let body_max = (height - 170.0).clamp(140.0, HELP_BODY_MAX);
     let page = page(lmdv_i18n::locale_id());
+    // OI-231: the key tables redraw from the user's shortcut overrides.
+    let overrides = state.shared().prefs().key_overrides.clone();
 
     let scrim = el()
         .key(HELP_SCRIM)
@@ -628,7 +631,7 @@ pub fn full_help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit
         .no_focus_ring()
         .autofocus()
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(blocks_column(&page, panel_width - 40.0, kit));
+        .child(blocks_column(&page, panel_width - 40.0, kit, &overrides));
 
     // H-04: the About/links footer. The repository and the MIT license open
     // in the system's browser (`Tx::open_url`, the app's only external-open
@@ -703,7 +706,7 @@ fn help_link(label: impl Into<String>, key: &str, url: &str, kit: &Kit) -> El {
         .role("link")
 }
 
-fn blocks_column(page: &HelpPage, content_width: f32, kit: &Kit) -> El {
+fn blocks_column(page: &HelpPage, content_width: f32, kit: &Kit, overrides: &ShortcutOverrides) -> El {
     let mut column = col().key("help-full-content").w_full().gap(8.0);
     let mut section = 0usize;
     for (index, block) in page.blocks.iter().enumerate() {
@@ -736,28 +739,112 @@ fn blocks_column(page: &HelpPage, content_width: f32, kit: &Kit) -> El {
                 );
             }
             Block::Keys(rows) => {
-                column = column.child(key_table(index, rows, content_width, kit));
+                column = column.child(key_table(index, rows, content_width, kit, overrides));
             }
         }
     }
     column
 }
 
-fn key_table(index: usize, rows: &[KeyRow], content_width: f32, kit: &Kit) -> El {
+fn key_table(index: usize, rows: &[KeyRow], content_width: f32, kit: &Kit, overrides: &ShortcutOverrides) -> El {
     let key_width = (content_width * 0.38).clamp(104.0, 240.0);
     let mut table = col().key(format!("help-block-{index}")).w_full().gap(6.0);
     for (row_index, KeyRow { keys, action }) in rows.iter().enumerate() {
+        let keys = effective_key_inline(keys, overrides);
         table = table.child(
             row()
                 .key(format!("help-key-{index}-{row_index}"))
                 .w_full()
                 .gap(12.0)
                 .items_start()
-                .child(inline_el(keys, kit.ty.ui, kit.c.text_muted, kit).w(key_width).shrink())
+                .child(inline_el(&keys, kit.ty.ui, kit.c.text_muted, kit).w(key_width).shrink())
                 .child(inline_el(action, kit.ty.ui, kit.c.text_base, kit).grow(1.0).min_w(0.0)),
         );
     }
     table
+}
+
+/// Redraws one key-table column from the command's effective chord (OI-231).
+///
+/// A run of `<kbd>` caps joined by `+` is one chord; other plain runs separate
+/// several chords in a row. When that chord belongs to a command the user
+/// customized, its caps are replaced with the override and the `+` separators
+/// keep their original styling. A chord with no command (a reader key such as
+/// `j`) or no override keeps the shipped spelling — the documented fallback.
+/// A command's later chords are dropped because one override leaves it with a
+/// single binding.
+fn effective_key_inline(keys: &Inline, overrides: &ShortcutOverrides) -> Inline {
+    if overrides.is_empty() {
+        return keys.clone();
+    }
+    let mut drawn: Vec<Run> = Vec::with_capacity(keys.runs.len());
+    let mut redrawn: Vec<&'static str> = Vec::new();
+    let mut last_separator: Option<usize> = None;
+    let mut index = 0;
+    while index < keys.runs.len() {
+        if !keys.runs[index].keycap {
+            if keys.runs[index].text.trim() != "+" {
+                last_separator = Some(drawn.len());
+            }
+            drawn.push(keys.runs[index].clone());
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let mut chord = String::new();
+        let mut cap_style: Option<Run> = None;
+        let mut plus_style: Option<Run> = None;
+        while index < keys.runs.len() {
+            let run = &keys.runs[index];
+            if run.keycap {
+                if !chord.is_empty() {
+                    chord.push('+');
+                }
+                chord.push_str(&run.text);
+                cap_style = Some(run.clone());
+                index += 1;
+            } else if run.text.trim() == "+" {
+                plus_style = Some(run.clone());
+                index += 1;
+            } else {
+                break;
+            }
+        }
+        match crate::commands::effective_chord(&chord, overrides) {
+            Some((id, effective)) if !redrawn.contains(&id) => {
+                redrawn.push(id);
+                last_separator = None;
+                let cap = cap_style.expect("the group has at least one keycap");
+                let separator = plus_style.unwrap_or(Run {
+                    text: "+".to_owned(),
+                    bold: false,
+                    italic: false,
+                    mono: false,
+                    keycap: false,
+                });
+                for (position, name) in effective.split('+').enumerate() {
+                    if position > 0 {
+                        drawn.push(separator.clone());
+                    }
+                    let mut run = cap.clone();
+                    run.text = name.to_owned();
+                    drawn.push(run);
+                }
+            }
+            Some(_) => {
+                // Another chord of an already redrawn command: drop it and the
+                // separator before it, since the override has one chord.
+                if let Some(at) = last_separator.take() {
+                    drawn.truncate(at);
+                }
+            }
+            None => {
+                drawn.extend(keys.runs[start..index].iter().cloned());
+                last_separator = None;
+            }
+        }
+    }
+    Inline { runs: drawn }
 }
 
 fn heading_font(level: u8, kit: &Kit) -> TextStyle {
@@ -800,4 +887,69 @@ pub(crate) fn inline_el(inline: &Inline, font: TextStyle, color: Color, kit: &Ki
         spans.push(span);
     }
     text(content).spans(spans).font(font).color(color).wrap_anywhere()
+}
+
+#[cfg(test)]
+mod tests {
+    use lmdv_core::Prefs;
+
+    use super::*;
+
+    fn key_table_row(html: &str) -> Inline {
+        let page = parse(html);
+        match page.blocks.first() {
+            Some(Block::Keys(rows)) => rows[0].keys.clone(),
+            other => panic!("expected a key table: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn oi231_an_override_redraws_a_help_keycap() {
+        let keys = key_table_row(
+            "<table class=\"help-keys\"><tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save</td></tr></table>",
+        );
+        assert_eq!(keys.text(), "Ctrl+S");
+
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+        let redrawn = effective_key_inline(&keys, &overrides);
+        assert_eq!(redrawn.text(), "Ctrl+Alt+S");
+        assert!(
+            redrawn.runs.iter().filter(|run| run.keycap).map(|run| run.text.as_str()).eq(["Ctrl", "Alt", "S"]),
+            "every cap is still a keycap: {:?}",
+            redrawn.runs
+        );
+        // The shipped default is the fallback until the user customizes it.
+        assert_eq!(effective_key_inline(&keys, &ShortcutOverrides::new()).text(), "Ctrl+S");
+    }
+
+    #[test]
+    fn oi231_a_multi_chord_row_keeps_only_the_effective_binding() {
+        let keys = key_table_row(
+            "<table class=\"help-keys\"><tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>F5</kbd></td><td>Reload</td></tr></table>",
+        );
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("file.reload".into(), "Ctrl+Alt+R".into());
+        assert_eq!(effective_key_inline(&keys, &overrides).text(), "Ctrl+Alt+R");
+    }
+
+    #[test]
+    fn oi231_the_full_help_dialog_draws_the_override_keycap() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = tempfile::TempDir::new().unwrap();
+            let mut state = WindowState::new(crate::test_support::shared(&temp));
+            let mut overrides = ShortcutOverrides::new();
+            overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+            state.shared().set_prefs(Prefs { key_overrides: overrides, ..Prefs::default() });
+            state.open_help(HelpView::Full);
+
+            let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+            runtime.frame(0.0);
+            assert!(
+                runtime.elements().iter().any(|element| element.text.as_deref() == Some("Ctrl+Alt+S")),
+                "the help table draws the override: {:#?}",
+                runtime.elements()
+            );
+        });
+    }
 }

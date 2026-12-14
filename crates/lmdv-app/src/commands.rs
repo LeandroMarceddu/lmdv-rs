@@ -2244,11 +2244,11 @@ pub fn chord_text_in(locale: usize, chord: &str) -> String {
     keycaps_in(locale, chord).join("+")
 }
 
-/// Looks a command up by its default shortcut.
+/// Looks a command up by its default shortcut, ignoring user overrides.
 ///
-/// This ignores user overrides so the Help and palette rows, tests and the
-/// default-behavior contract all keep showing the shipped chords. The live
-/// key handler uses [`command_for_key_with`].
+/// Used by tests and the default-behavior contract; the live key handler uses
+/// [`command_for_key_with`], and the Help/palette captions use
+/// [`effective_chord`] so they name what the user actually pressed (OI-231).
 pub fn command_for_key(event: &KeyEvent) -> Option<&'static CommandSpec> {
     command_for_key_with(event, &ShortcutOverrides::new())
 }
@@ -2265,6 +2265,55 @@ pub fn effective_keys(command: &CommandSpec, overrides: &ShortcutOverrides) -> V
         Some(chord) => vec![chord.clone()],
         None => command.default_keys.iter().map(|chord| (*chord).to_owned()).collect(),
     }
+}
+
+fn normalize_chord(chord: &str) -> String {
+    chord
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+        .replace("control", "ctrl")
+}
+
+/// Finds the command whose shipped chord list contains `chord` (OI-231).
+///
+/// This maps a caption back to its command so Help can redraw a key table from
+/// the user's binding. A chord with no command (a reader key such as `j`, or a
+/// mouse gesture) has no override and keeps its shipped caption.
+pub fn command_for_default_chord(chord: &str) -> Option<&'static CommandSpec> {
+    let wanted = normalize_chord(chord);
+    COMMANDS.iter().find(|command| command.default_keys.iter().any(|key| normalize_chord(key) == wanted))
+}
+
+/// The command's effective chord when the user customized it (OI-231).
+///
+/// Returns `(command id, chord)`. `None` keeps the shipped spelling shown in
+/// Help and the palette, so an uncustomized command — or one whose empty
+/// override unbinds it — never changes a caption. The shipped default is the
+/// fallback, as before.
+pub fn effective_chord(chord: &str, overrides: &ShortcutOverrides) -> Option<(&'static str, String)> {
+    // A chord can be shared by two context-exclusive commands (`Ctrl+F` is
+    // both viewer Find and editor Find). Prefer the one the user customized so
+    // a Help row still reflects the override; otherwise keep the first default.
+    let wanted = normalize_chord(chord);
+    let command = COMMANDS
+        .iter()
+        .find(|command| {
+            overrides.contains_key(command.id) && command.default_keys.iter().any(|key| normalize_chord(key) == wanted)
+        })
+        .or_else(|| command_for_default_chord(chord))?;
+    if !overrides.contains_key(command.id) {
+        return None;
+    }
+    let effective = effective_keys(command, overrides);
+    let replacement = effective.first()?.clone();
+    (normalize_chord(&replacement) != normalize_chord(chord)).then_some((command.id, replacement))
+}
+
+/// [`effective_chord`]'s replacement in the current locale's key names.
+pub fn effective_chord_text(chord: &str, overrides: &ShortcutOverrides) -> Option<String> {
+    effective_chord(chord, overrides).map(|(_, effective)| chord_text(&effective))
 }
 
 /// Looks up a command using the user's overrides, ignoring enabled predicates.
@@ -2846,5 +2895,25 @@ mod tests {
         // through the same funnel the settings action uses.
         assert!(state.shared().set_prefs(lmdv_core::Prefs { key_overrides: overrides, ..lmdv_core::Prefs::default() }));
         assert_eq!(command_for_key_in(&state, &f6).map(|command| command.id), Some("file.new-tab"));
+    }
+
+    #[test]
+    fn oi231_effective_chord_uses_the_override_and_falls_back_to_the_default() {
+        assert_eq!(effective_chord("Ctrl+S", &ShortcutOverrides::new()), None, "a default stays a default");
+
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+        assert_eq!(effective_chord("Ctrl+S", &overrides), Some(("file.save", "Ctrl+Alt+S".to_owned())));
+        assert_eq!(effective_chord_text("Ctrl+S", &overrides).as_deref(), Some("Ctrl+Alt+S"));
+
+        // `Ctrl+F` is shared by the viewer and editor Find commands; the
+        // customized one wins so its Help row redraws (OI-231).
+        overrides.insert("find.open".into(), "Ctrl+Alt+F".into());
+        assert_eq!(effective_chord("Ctrl+F", &overrides), Some(("find.open", "Ctrl+Alt+F".to_owned())));
+
+        // An empty override unbinds the command; Help keeps the shipped cap.
+        let mut unbound = ShortcutOverrides::new();
+        unbound.insert("file.save".into(), String::new());
+        assert_eq!(effective_chord("Ctrl+S", &unbound), None);
     }
 }

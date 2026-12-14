@@ -817,6 +817,9 @@ impl WindowState {
             .collect();
         ranked.sort_by_key(|(rank, index, _)| (*rank, *index));
         let localized = lmdv_i18n::locale_id() != "en";
+        // OI-231: a command row names the chord the user now answers to. A
+        // command without an override keeps its shipped first chord.
+        let overrides = self.shared().prefs().key_overrides.clone();
         ranked
             .into_iter()
             .enumerate()
@@ -835,8 +838,8 @@ impl WindowState {
                     EntryAction::Command(command.id),
                 );
                 entry.with_extra(extra);
-                if let Some(keys) = command.default_keys.first() {
-                    entry.with_keys((*keys).to_owned());
+                if let Some(keys) = crate::commands::effective_keys(command, &overrides).first() {
+                    entry.with_keys(keys.clone());
                 }
                 if crate::commands::is_editor_command(command.id) {
                     entry.with_tag(lmdv_i18n::t!("pal.editor").to_owned());
@@ -1488,5 +1491,36 @@ mod tests {
             PaletteWhere::ForegroundTab
         );
         assert_eq!(PaletteWhere::from_key(&key(Mods { shift: true, ..Mods::default() })), PaletteWhere::NewWindow);
+    }
+
+    #[test]
+    fn oi231_a_shortcut_override_changes_the_palette_keycap() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = tempfile::TempDir::new().unwrap();
+            let mut state = WindowState::new(crate::test_support::shared(&temp));
+            state.open_synthetic("Notes", "# Notes\n");
+            let mut overrides = lmdv_core::ShortcutOverrides::new();
+            overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+            state
+                .shared()
+                .set_prefs(lmdv_core::Prefs { key_overrides: overrides.clone(), ..lmdv_core::Prefs::default() });
+
+            let mut tx = Tx::default();
+            state.open_palette(None, &mut tx);
+            state.set_palette_query("save", &mut tx);
+            let row =
+                state.palette.commands.iter().find(|entry| entry.key == "c:file.save").expect("the Save command row");
+            assert_eq!(row.keys, "Ctrl+Alt+S", "the palette shows the effective chord");
+
+            let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+            runtime.frame(0.0);
+            assert!(
+                runtime.elements().iter().any(|element| {
+                    element.key.as_deref() == Some("palette-row-keys") && element.text.as_deref() == Some("Ctrl+Alt+S")
+                }),
+                "the row draws the override keycap: {:#?}",
+                runtime.elements()
+            );
+        });
     }
 }

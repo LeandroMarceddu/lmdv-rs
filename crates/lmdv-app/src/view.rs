@@ -57,8 +57,10 @@ pub const PRESENTATION_KEY: &str = "presentation";
 pub const PRESENTATION_SLIDE_KEY: &str = "presentation-slide";
 pub const PRESENTATION_SOURCE_KEY: &str = "presentation-source";
 pub const PRESENTATION_CLOSE_KEY: &str = "presentation-close";
-/// OI-218: a slide's source slice is bounded so a pathological document cannot
-/// stall a frame while its Markdown is re-parsed and rendered.
+/// OI-218: a slide's drawn source is bounded so a pathological document cannot
+/// stall a frame. Slides are now drawn from the already-parsed document model
+/// (OI-235), so the cap narrows how many whole blocks are drawn instead of
+/// re-parsing a clipped slice.
 pub const PRESENTATION_MAX_BYTES: usize = 24_000;
 
 /// OI-203: the structure minimap's strip, pinned over the article's own
@@ -89,7 +91,8 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     // The window chrome, the article and every overlay draw from the same
     // scheme palette (J-01/OI-019): light, system and dark use the kit's neutral
     // palettes, sepia and black their original tokens.
-    let kit = crate::appearance::palette(state.shared().prefs().theme, cx.system_dark());
+    let prefs = state.shared().prefs().clone();
+    let kit = crate::appearance::palette_with_edit(prefs.theme, cx.system_dark(), prefs.theme_edit.as_ref());
     // Uncoloured text, icons and text fields take the scheme's ink, and their
     // keyboard focus rings its accent (the original's 2 px outline), so the
     // editor and every bar's fields stay readable in sepia and black too.
@@ -228,14 +231,31 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
         })
 }
 
+/// OI-218/OI-235: the top-level blocks a slide draws, capped at
+/// `PRESENTATION_MAX_BYTES` of the slide's own source.
+///
+/// The cap used to clip and re-parse the slice, which lost footnote definitions
+/// that lived on other slides. A slide is now drawn from the whole parsed
+/// model, so the cap only narrows how many whole blocks starting inside the
+/// bound are drawn; footnotes are added by the renderer from the full model.
+fn presentation_block_range(model: &lmdv_md::MdDoc, slide: &crate::presentation::Slide) -> std::ops::Range<usize> {
+    let blocks = slide.blocks.clone();
+    let cap_end = slide.source.start.saturating_add(PRESENTATION_MAX_BYTES);
+    let end = blocks
+        .clone()
+        .find(|index| model.block_spans.get(*index).is_some_and(|span| span.source.start >= cap_end))
+        .unwrap_or(blocks.end);
+    blocks.start..end.max(blocks.start)
+}
+
 /// OI-214: the native, full-window slide presentation.
 ///
 /// The modal owns the keyboard: arrows and Page Up/Down step through the
 /// slides built by [`crate::presentation::split`], Enter opens the source at
-/// the slide's first heading, Escape closes. It renders the slide's source
-/// slice through the normal `lmdv_md`/`lmdv_render` pipeline (OI-218) — there is
-/// no webview and no document mutation — and every key is trapped so the
-/// article behind it never scrolls.
+/// the slide's first heading, Escape closes. It renders the slide through the
+/// normal `lmdv_render` pipeline from the whole parsed document model (OI-235),
+/// limited to the slide's blocks — there is no webview and no document mutation
+/// — and every key is trapped so the article behind it never scrolls.
 fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
     if !state.presentation.open {
         return;
@@ -244,61 +264,43 @@ fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, la
     let slides = &state.presentation.slides;
     let index = state.presentation.index.min(slides.len().saturating_sub(1));
     let slide = slides.get(index);
-    // OI-218: draw the slide with the app's normal Markdown pipeline instead of
-    // dumping its source text. The slice comes from the active tab's parsed
-    // model, so headings, tables, code, math and callouts get the same roles,
-    // theme and typography as the reader. Each slide begins at a block boundary
-    // (a rule or an H1), so it is a standalone document; re-parsing the bounded
-    // slice is safe and never touches the network or a webview. Wires stay at
-    // their defaults: a slide is read-only, and navigation/"Go to source"
-    // remain the only interactions.
-    let slide_view = match slide {
-        Some(slide) => {
-            let source = state
-                .active_tab()
-                .and_then(|tab| tab.view.reader.as_ref())
-                .and_then(|model| model.source.get(slide.source.clone()))
-                .unwrap_or("");
-            let mut clipped;
-            let source = if source.len() > PRESENTATION_MAX_BYTES {
-                clipped = source[..PRESENTATION_MAX_BYTES].to_owned();
-                clipped.push('\n');
-                clipped.as_str()
-            } else {
-                source
-            };
-            let doc = lmdv_md::parse(source);
-            let look = state.current_appearance(cx.system_dark());
-            let scale = cx.env().scale;
-            let width = crate::settings::column_max_width(state.shared().prefs().reader.width)
-                .unwrap_or(reader::READER_MAX_WIDTH);
-            let math = crate::math::WindowMath::new(&state.math, look.theme.text, scale);
-            let doc_root = state
-                .presentation
-                .doc
-                .and_then(|id| state.shared.docs().get(id))
-                .and_then(|doc| state.document_root(&doc));
-            let images = crate::images::WindowImages::new(
-                state.image_cell(),
-                state.window_waker(),
-                state.shared().is_headless(),
-                doc_root,
-                width.min(look.theme.image_max_width),
-                scale,
-            );
-            let mut options = lmdv_render::RenderOptions::new(width, &look.style, &math, &images);
-            options.selectable = false;
-            options.sticky_tables = false;
-            lmdv_render::render(&doc, &look.theme, &options)
-        }
-        None => text(lmdv_i18n::t!("pres.empty").to_owned()).font(TextStyle::new(21.0, 400.0)).color(c.text_base),
-    };
-    let title = state
-        .presentation
-        .doc
-        .and_then(|id| state.tabs.iter().find(|tab| tab.document_id() == Some(id)))
-        .map(Tab::title)
-        .unwrap_or_else(|| lmdv_i18n::t!("pres.title").to_owned());
+    // OI-235: draw the slide from the whole parsed document model, narrowed to
+    // this slide's blocks. Re-parsing only the source slice lost footnote
+    // definitions that live on another slide; the renderer adds the generated
+    // footnote section from the full model even when its block is outside the
+    // range, so every reference resolves. Wires stay at their defaults: a slide
+    // is read-only, and navigation/"Go to source" remain the only interactions.
+    let owner = state.presentation.doc.and_then(|id| state.tabs.iter().find(|tab| tab.document_id() == Some(id)));
+    let slide_view =
+        match slide.and_then(|slide| owner.and_then(|tab| tab.view.reader.as_ref()).map(|model| (slide, model))) {
+            Some((slide, model)) => {
+                let blocks = presentation_block_range(model, slide);
+                let look = state.current_appearance(cx.system_dark());
+                let scale = cx.env().scale;
+                let width = crate::settings::column_max_width(state.shared().prefs().reader.width)
+                    .unwrap_or(reader::READER_MAX_WIDTH);
+                let math = crate::math::WindowMath::new(&state.math, look.theme.text, scale);
+                let doc_root = state
+                    .presentation
+                    .doc
+                    .and_then(|id| state.shared.docs().get(id))
+                    .and_then(|doc| state.document_root(&doc));
+                let images = crate::images::WindowImages::new(
+                    state.image_cell(),
+                    state.window_waker(),
+                    state.shared().is_headless(),
+                    doc_root,
+                    width.min(look.theme.image_max_width),
+                    scale,
+                );
+                let mut options = lmdv_render::RenderOptions::new(width, &look.style, &math, &images);
+                options.selectable = false;
+                options.sticky_tables = false;
+                lmdv_render::render_bounded(model, &look.theme, &options, blocks)
+            }
+            None => text(lmdv_i18n::t!("pres.empty").to_owned()).font(TextStyle::new(21.0, 400.0)).color(c.text_base),
+        };
+    let title = owner.map(Tab::title).unwrap_or_else(|| lmdv_i18n::t!("pres.title").to_owned());
     let counter = lmdv_i18n::format(
         lmdv_i18n::key("pres.slide"),
         &[("n", &(index.saturating_add(1))), ("total", &slides.len().max(1))],
@@ -1258,7 +1260,25 @@ fn tab_list_button(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 fn content(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) -> El {
-    let mut pane = col().key("content-pane").w_full().h_full().min_h(0.0);
+    let mut pane = col()
+        .key("content-pane")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        // OI-230: the stats popup over a selection waits for the release. The
+        // reader article and the editor's fields both sit inside this pane, so
+        // one watcher hears every selection that could open the card. `Tx` has
+        // no `text_selection` read in a view, so capture `backward` (the focus
+        // end) here as well (the Rune selection-toolbar pattern).
+        .on_selection_change(|state: &mut WindowState, change: &rune::SelectionChange, _: &mut Tx| {
+            state.selection_stats_dragging = change.dragging();
+            if let Some(selection) = change.selection() {
+                state.selection_stats_backward = selection.backward();
+            }
+        })
+        // OI-230: the drawn rect (after any ancestor `El::scale`) lets the
+        // stats popup map Rune's selection layout boxes into window points.
+        .on_drawn_layout(|state: &mut WindowState, rect| state.selection_surface_drawn.set(Some(rect)));
     pane = pane.child(match state.active_tab() {
         Some(tab @ Tab { source: TabSource::Document(_), .. }) => document_view(tab, state, cx, kit, layer),
         Some(Tab { source: TabSource::Start, .. }) | None => start_page(state, kit),
@@ -3891,6 +3911,10 @@ fn workspaces_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
 fn link_peek_popover(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
     let Some(peek) = state.link_peek() else { return };
+    // OI-236: never anchor a card at a generic point. `show_link_peek` only
+    // stores a peek once Rune reports a real hit box; this guard keeps the
+    // invariant even for a peek injected by a scene or a test.
+    let Some(rect) = peek.rect else { return };
     let mut body = col().key("link-peek").padding(10.0).gap(3.0).max_w(340.0).a11y_hidden();
     if !peek.title.is_empty() {
         body = body
@@ -3911,33 +3935,127 @@ fn link_peek_popover(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     // box, not to the article viewport. The key changes as the pointer moves
     // between links, so the card follows the link. The box is window points;
     // the bottom-left is the same point the slash panel anchors at.
-    let (x, y) = peek.rect.map_or((0.0, 0.0), |[x, y, _, h]| (x, y + h));
-    layer.push(el().key(peek.anchor_key.clone()).absolute(x, y).size(0.0, 0.0));
+    let [x, y, _, h] = rect;
+    layer.push(el().key(peek.anchor_key.clone()).absolute(x, y + h).size(0.0, 0.0));
     layer.push(popover::anchored(kit, surface, &peek.anchor_key, Placement::TopStart, 6.0));
 }
 
-/// OI-221: the selection stats popup.
+/// OI-230: map one selection line box into the root layer's window points.
+///
+/// `Cx::selection_rects` and `Cx::field_selection_rects` report layout points:
+/// an ancestor's `El::scale` is deliberately left out (Rune expects the view
+/// to map them through that ancestor itself). `scale` is the ancestor's drawn
+/// size over its laid-out size and `origin` its layout origin; lmdv draws its
+/// article and source field at unity scale today, so the common path is the
+/// identity. Keeping the transform explicit means a scaled surface needs only
+/// a value change here, not a rewrite of the anchor logic.
+fn selection_box_to_window(box_: [f32; 4], origin: [f32; 2], scale: f32) -> [f32; 4] {
+    if !scale.is_finite() || scale <= 0.0 || (scale - 1.0).abs() < f32::EPSILON {
+        return box_;
+    }
+    [
+        origin[0] + (box_[0] - origin[0]) * scale,
+        origin[1] + (box_[1] - origin[1]) * scale,
+        box_[2] * scale,
+        box_[3] * scale,
+    ]
+}
+
+/// OI-221/OI-230: the selection stats popup, anchored at the selected glyphs.
 ///
 /// The card is pure text: no button, field or press handler, and an a11y-hidden
-/// layer, so it cannot take the selection or the keyboard. Its anchor is a
-/// zero-size element near the top-right of the content area — Rune exposes the
-/// selected text but no selection rectangle, so the popup stays out of the
-/// reading column instead of covering the words being measured. It is mounted
-/// only while `WindowState::poll_selection_stats` holds a non-empty selection.
+/// layer, so it cannot take the selection or the keyboard. `keeps_text_selection`
+/// additionally keeps a press on the card (and a drag starting on it) from
+/// clearing the selection or changing focus, as a web selection toolbar does.
+///
+/// The anchor is a hidden zero-size element at the focus end's selection line
+/// box: `Cx::selection_rects` for the reader article, `Cx::field_selection_rects`
+/// (plus the field key) for the editor source. Reading the boxes re-runs this
+/// view when they appear, move or leave, so the card follows a scroll or a
+/// changed selection. It is mounted only for a non-empty, on-screen selection
+/// and never while a press is still making it (`SelectionChange::dragging`).
 fn selection_stats_popover(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
     let Some((_, stats)) = state.selection_stats.as_ref() else { return };
+    if state.selection_stats_dragging && !state.selection_stats_scene {
+        return;
+    }
     let c = &kit.c;
+
+    let anchor = if state.selection_stats_scene {
+        // The debug scene injects a selection no `Tx` can hold, so there are no
+        // glyph boxes to read. Keep the old fixed point for that one scene.
+        let [width, _] = cx.layout_size("window-body").unwrap_or([1100.0, 760.0]);
+        [width - 24.0, 92.0]
+    } else {
+        // Which surface owns the selection, and for the editor which field key.
+        let (viewer, field_key) = match state.active_tab() {
+            Some(tab) if tab.view.mode == Mode::Viewer => (true, None),
+            Some(tab) => {
+                let key = tab.view.editor.as_ref().and_then(|editor| {
+                    if editor.block_mode_active() {
+                        editor.active_block().map(crate::block_ui::block_field_key)
+                    } else {
+                        Some(SOURCE_FIELD_KEY.to_owned())
+                    }
+                });
+                (false, key)
+            }
+            None => return,
+        };
+
+        // One box per selected line, in reading order. Empty for a caret-only
+        // selection, a field that lost focus, or unmounted virtual rows.
+        let rects = if viewer {
+            cx.selection_rects()
+        } else {
+            field_key.as_deref().map(|key| cx.field_selection_rects(key)).unwrap_or_default()
+        };
+        if rects.is_empty() {
+            return;
+        }
+        // The focus end is where the pointer is: first box for a backward
+        // selection, last otherwise. This is `TextSelection::backward`, captured
+        // by the `on_selection_change` watcher (or the editor session in `poll`).
+        let focus =
+            if state.selection_stats_backward { rects.first() } else { rects.last() }.copied().expect("non-empty");
+
+        // Boxes are unclipped, so a selection scrolled out of sight still has
+        // one. Hide the card unless its focus box overlaps the surface's rect.
+        let surface_key = if viewer { reader::ARTICLE_SCROLL_KEY } else { field_key.as_deref().unwrap_or("") };
+        if let Some(viewport) = cx.window_layout(surface_key)
+            && (focus[1] + focus[3] <= viewport[1]
+                || focus[1] >= viewport[1] + viewport[3]
+                || focus[0] + focus[2] <= viewport[0]
+                || focus[0] >= viewport[0] + viewport[2])
+        {
+            return;
+        }
+
+        // Map the layout box into root-layer points through any ancestor scale.
+        let (origin, scale) = match (cx.layout("content-pane"), state.selection_surface_drawn.get()) {
+            (Some(layout), Some(drawn)) if layout[2] > 0.0 && drawn[2].is_finite() => {
+                ([layout[0] + layout[2] / 2.0, layout[1] + layout[3] / 2.0], drawn[2] / layout[2])
+            }
+            _ => ([0.0, 0.0], 1.0),
+        };
+        let [x, y, w, _] = selection_box_to_window(focus, origin, scale);
+        // Anchor at the focus box's top-right; the card sits just below it,
+        // out of the reading column and clear of the dragged handle.
+        [x + w, y]
+    };
+    layer.push(el().key(SELECTION_STATS_ANCHOR).absolute(anchor[0], anchor[1]).size(0.0, 0.0));
+
     let body = col()
         .key(SELECTION_STATS_KEY)
         .padding(8.0)
         .max_w(320.0)
         .a11y_hidden()
+        .keeps_text_selection()
         .child(text(stats.label()).key("selection-stats-line").font(kit.ty.small).color(c.text_base).wrap());
-    let surface = popover::raised(kit, body, kit.radius.md);
-    let [width, _] = cx.layout_size("window-body").unwrap_or([1100.0, 760.0]);
-    let anchor = SELECTION_STATS_ANCHOR;
-    layer.push(el().key(anchor).absolute(width - 24.0, 92.0).size(0.0, 0.0));
-    layer.push(popover::anchored(kit, surface, anchor, Placement::BottomEnd, 6.0));
+    let surface = popover::raised(kit, body, kit.radius.md).keeps_text_selection();
+    layer.push(
+        popover::anchored(kit, surface, SELECTION_STATS_ANCHOR, Placement::BottomEnd, 6.0).keeps_text_selection(),
+    );
 }
 
 /// The compact `?` key list (H-05): four groups — Reading, App, Editing, Tabs —
@@ -3945,6 +4063,9 @@ fn selection_stats_popover(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit,
 /// `Umschalt`, `Leertaste`, …). `?` again or Escape closes it.
 fn help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
+    // OI-231: the compact list names the chords the user now answers to, as
+    // the full Help tables and the palette command rows do.
+    let overrides = state.shared().prefs().key_overrides.clone();
     // The dialog's title already says what this is; the hint explains the keys
     // that close it and where the full guide is.
     let mut rows = col().key("help-keys").w_full().gap(6.0).child(
@@ -3991,8 +4112,8 @@ fn help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: 
         (lmdv_i18n::t!("keys.tabN"), &["Ctrl+1", "\u{2026}", "Ctrl+9"]),
         (lmdv_i18n::t!("keys.moveTab"), &["Ctrl+Shift+PgUp", "Ctrl+Shift+PgDn"]),
     ];
-    rows = help_group(rows, lmdv_i18n::t!("keys.reading"), "reading", reading, kit);
-    rows = help_group(rows, lmdv_i18n::t!("keys.app"), "app", app, kit);
+    rows = help_group(rows, lmdv_i18n::t!("keys.reading"), "reading", reading, kit, &overrides);
+    rows = help_group(rows, lmdv_i18n::t!("keys.app"), "app", app, kit, &overrides);
     // The editor's own table is the single source of the editing chords
     // (E-23–E-31); the compact list only re-draws them with localized caps.
     rows = rows.child(el().w_full().h(1.0).my(6.0).fill(c.border_muted)).child(
@@ -4004,9 +4125,9 @@ fn help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: 
     );
     for (index, (label, keys)) in crate::edit_ui::editor_keys().iter().enumerate() {
         let chords: Vec<&str> = keys.split(" \u{b7} ").collect();
-        rows = rows.child(help_key_row(&format!("help-editing-{index}"), label, &chords, kit));
+        rows = rows.child(help_key_row(&format!("help-editing-{index}"), label, &chords, kit, &overrides));
     }
-    rows = help_group(rows, lmdv_i18n::t!("keys.tabs"), "tabs", tabs, kit);
+    rows = help_group(rows, lmdv_i18n::t!("keys.tabs"), "tabs", tabs, kit, &overrides);
 
     Dialog::new("help", lmdv_i18n::t!("cmd.keys"))
         .open(state.help_view() == Some(HelpView::Shortcuts))
@@ -4027,13 +4148,20 @@ fn help_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: 
 
 /// One compact-key group: a divider, the localized heading and one row per
 /// entry (H-05).
-fn help_group(rows: El, title: &str, group: &str, entries: &[(&str, &[&str])], kit: &Kit) -> El {
+fn help_group(
+    rows: El,
+    title: &str,
+    group: &str,
+    entries: &[(&str, &[&str])],
+    kit: &Kit,
+    overrides: &lmdv_core::ShortcutOverrides,
+) -> El {
     let c = &kit.c;
     let mut rows = rows
         .child(el().w_full().h(1.0).my(6.0).fill(c.border_muted))
         .child(text(title).key(format!("help-{group}-heading")).font(kit.ty.small_medium).color(c.text_base).w_full());
     for (index, (label, chords)) in entries.iter().enumerate() {
-        rows = rows.child(help_key_row(&format!("help-{group}-{index}"), label, chords, kit));
+        rows = rows.child(help_key_row(&format!("help-{group}-{index}"), label, chords, kit, overrides));
     }
     rows
 }
@@ -4042,10 +4170,14 @@ fn help_group(rows: El, title: &str, group: &str, entries: &[(&str, &[&str])], k
 /// right (H-05).
 ///
 /// `chords` are raw `Ctrl+Shift+E` spellings; [`crate::commands::keycaps`]
-/// translates the names the catalogs carry. A chord list is separated by a
-/// faint dot, a sequence ("g g") draws its caps side by side, and the literal
-/// `…` marks the chords between two caps.
-fn help_key_row(key: &str, label: &str, chords: &[&str], kit: &Kit) -> El {
+/// translates the names the catalogs carry. OI-231 resolves each chord through
+/// the persisted overrides (`effective_chord`, the raw spelling behind
+/// `effective_chord_text`/`effective_keys`) before drawing its caps, so the
+/// compact list matches the full Help tables and the palette. A chord with no
+/// command, or one whose empty override unbinds it, keeps its shipped cap. A
+/// chord list is separated by a faint dot, a sequence ("g g") draws its caps
+/// side by side, and the literal `…` marks the chords between two caps.
+fn help_key_row(key: &str, label: &str, chords: &[&str], kit: &Kit, overrides: &lmdv_core::ShortcutOverrides) -> El {
     let c = &kit.c;
     let mut caps = row().gap(4.0).center_y().shrink();
     for (index, chord) in chords.iter().enumerate() {
@@ -4056,7 +4188,10 @@ fn help_key_row(key: &str, label: &str, chords: &[&str], kit: &Kit) -> El {
             caps = caps.child(text("\u{2026}").font(kit.ty.small).color(c.text_faint));
             continue;
         }
-        let keys: Vec<String> = chord.split(' ').flat_map(crate::commands::keycaps).collect();
+        let effective = crate::commands::effective_chord(chord, overrides)
+            .map(|(_, spelling)| spelling)
+            .unwrap_or_else(|| (*chord).to_owned());
+        let keys: Vec<String> = effective.split(' ').flat_map(crate::commands::keycaps).collect();
         caps = caps.child(rune_kit::Keybind::new(&keys).build(kit));
     }
     row()
@@ -4945,6 +5080,9 @@ mod tests {
             let tab = state.open_synthetic("Notes", "# Notes\n");
             state.selection_stats =
                 Some((tab, crate::reading_meta::SelectionStats::from_text("Hello, world\nsecond line")));
+            // No real `Tx` selection backs this injected one; the scene flag
+            // keeps the old fixed anchor so the card still draws for the test.
+            state.selection_stats_scene = true;
             let elements = render(state);
             assert!(has_key(&elements, SELECTION_STATS_KEY), "the popup is drawn");
             assert!(
@@ -5049,6 +5187,94 @@ mod tests {
         );
     }
 
+    /// OI-230: the layout→window transform is the identity at unity scale and
+    /// maps a box through a scaled ancestor's origin and factor otherwise.
+    #[test]
+    fn a_selection_box_maps_through_an_ancestor_scale() {
+        let box_ = [100.0, 200.0, 40.0, 20.0];
+        assert_eq!(selection_box_to_window(box_, [0.0, 0.0], 1.0), box_);
+        assert_eq!(selection_box_to_window(box_, [0.0, 0.0], 0.0), box_, "a bad scale falls back to identity");
+        assert_eq!(
+            selection_box_to_window(box_, [100.0, 100.0], 2.0),
+            [100.0, 300.0, 80.0, 40.0],
+            "p' = origin + 2*(p - origin); width and height double"
+        );
+    }
+
+    /// OI-230: the anchor lives at the selected glyphs, so selecting a
+    /// different line moves it. Two real Rune selections in two headings give
+    /// two distinct anchor boxes.
+    #[test]
+    fn the_stats_anchor_moves_with_two_different_selections() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = TempDir::new().unwrap();
+            fn anchor_for(temp: &TempDir, key: &str, end: usize) -> [f32; 4] {
+                let mut state = window(temp);
+                state.open_synthetic(
+                    "Two headings",
+                    "# First heading\n\nSome prose here.\n\n# Second heading\n\nMore prose here.\n",
+                );
+                let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+                runtime.frame(0.0);
+                runtime.update(|_, tx| tx.select_text(key, 0..end));
+                runtime.frame(0.0);
+                runtime.update(|state, tx| {
+                    state.poll_selection_stats(tx);
+                });
+                runtime.frame(0.0);
+                assert!(runtime.state.selection_stats.is_some(), "the selection is counted");
+                runtime
+                    .elements()
+                    .into_iter()
+                    .find(|element| element.key.as_deref() == Some(SELECTION_STATS_ANCHOR))
+                    .expect("the hidden stats anchor is a real element in the headless view tree")
+                    .rect
+            }
+
+            let first = anchor_for(&temp, "h0", 5);
+            let second = anchor_for(&temp, "h1", 9);
+            assert_ne!(first, second, "the anchor followed the selection: {first:?} -> {second:?}");
+            assert!(first[1] < second[1], "the second heading is lower in the article: {first:?} -> {second:?}");
+            assert!(first[2] == 0.0 && first[3] == 0.0, "the anchor is a zero-size point");
+        });
+    }
+
+    /// OI-230: while a press is making the selection the popup waits for the
+    /// release, then reappears at the same glyphs.
+    #[test]
+    fn a_drag_hides_the_stats_popup_until_release() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Quiet", "# The quiet page\n\nSome words here.\n");
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+        runtime.frame(0.0);
+        runtime.update(|_, tx| tx.select_text("h0", 0..14));
+        runtime.frame(0.0);
+        runtime.update(|state, tx| {
+            state.poll_selection_stats(tx);
+        });
+        runtime.frame(0.0);
+        assert!(runtime.state.selection_stats.is_some());
+        assert!(
+            runtime.elements().iter().any(|element| element.key.as_deref() == Some(SELECTION_STATS_ANCHOR)),
+            "the released selection shows the anchor"
+        );
+
+        runtime.update(|state, _| state.selection_stats_dragging = true);
+        runtime.frame(0.0);
+        assert!(
+            runtime.elements().iter().all(|element| element.key.as_deref() != Some(SELECTION_STATS_ANCHOR)),
+            "a drag in progress hides the anchor"
+        );
+
+        runtime.update(|state, _| state.selection_stats_dragging = false);
+        runtime.frame(0.0);
+        assert!(
+            runtime.elements().iter().any(|element| element.key.as_deref() == Some(SELECTION_STATS_ANCHOR)),
+            "the release brings it back"
+        );
+    }
+
     #[test]
     fn a_presentation_draws_a_modal_slide_and_its_source_action() {
         let temp = TempDir::new().unwrap();
@@ -5083,6 +5309,110 @@ mod tests {
         assert!(
             !elements.iter().any(|element| element.text.as_deref().is_some_and(|text| text.contains("```rust"))),
             "no raw Markdown fence is dumped as slide text"
+        );
+    }
+
+    #[test]
+    fn a_presentation_resolves_a_footnote_defined_on_another_slide() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = TempDir::new().unwrap();
+            let mut state = window(&temp);
+            let source = concat!(
+                "# Slide one\n\n",
+                "A claim with a note.[^shared]\n\n",
+                "---\n\n",
+                "# Slide two\n\n",
+                "Slide two prose.[^shared]\n\n",
+                "[^shared]: The resolved note text.\n",
+            );
+            let tab_id = state.open_synthetic("Slides", source);
+            let (doc_id, model) = state
+                .tabs
+                .iter()
+                .find(|tab| tab.id == tab_id)
+                .and_then(|tab| Some((tab.document_id()?, tab.view.reader.clone()?)))
+                .expect("the synthetic document parsed synchronously");
+            let slides = crate::presentation::split(&model);
+            assert_eq!(slides.len(), 2, "the rule separates the two slides");
+            state.presentation =
+                crate::window::PresentationState { open: true, slides, index: 0, doc: Some(doc_id), opener: None };
+            let elements = render(state);
+
+            assert!(has_key(&elements, PRESENTATION_KEY), "the slide dialog is drawn");
+            // The article behind the modal is still in the tree, so scope every
+            // assertion to the dialog's own subtree by its element path.
+            let dialog_path = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(PRESENTATION_KEY))
+                .expect("the dialog")
+                .path
+                .clone();
+            let slide: Vec<&ElementInfo> =
+                elements.iter().filter(|element| element.path.starts_with(&dialog_path)).collect();
+            assert!(
+                slide.iter().any(|element| element.key.as_deref() == Some("fn-shared")),
+                "the footnote entry is drawn from the full model"
+            );
+            assert!(
+                slide
+                    .iter()
+                    .any(|element| element.text.as_deref().is_some_and(|text| text.contains("The resolved note text"))),
+                "the definition on slide two resolves while slide one is shown"
+            );
+            assert!(
+                !slide
+                    .iter()
+                    .any(|element| element.text.as_deref().is_some_and(|text| text.contains("Slide two prose"))),
+                "only the current slide's blocks are drawn"
+            );
+
+            // Headless proof: the same element tree that `--tree` serializes.
+            let dir = std::path::Path::new("/tmp/opencode/oi-235");
+            std::fs::create_dir_all(dir).unwrap();
+            let describe = |element: &ElementInfo| {
+                serde_json::json!({
+                    "key": element.key,
+                    "role": element.role,
+                    "label": element.label,
+                    "text": element.text,
+                    "rect": element.rect,
+                })
+            };
+            let proof = serde_json::json!({
+                "case": "reference on slide 1, definition on slide 2",
+                "slide": 1,
+                "slides": 2,
+                "footnote_entry_drawn": true,
+                "definition_text_drawn": true,
+                "slide_elements": slide.iter().map(|element| describe(element)).collect::<Vec<_>>(),
+            });
+            let mut file = std::fs::File::create(dir.join("tree.json")).unwrap();
+            serde_json::to_writer_pretty(&mut file, &proof).unwrap();
+            let _ = file.flush();
+            let mut note = std::fs::File::create(dir.join("PROOF.md")).unwrap();
+            writeln!(note, "# OI-235 proof").unwrap();
+            writeln!(note, "- Case: footnote reference on slide 1, definition on slide 2.").unwrap();
+            writeln!(note, "- `fn-shared` entry drawn from the full model: yes.").unwrap();
+            writeln!(note, "- Resolved text drawn: \"The resolved note text.\"").unwrap();
+            writeln!(note, "- Slide 2's own blocks are not drawn on slide 1.").unwrap();
+            note.flush().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_presentation_still_caps_the_blocks_it_draws() {
+        let mut source = String::from("# Big\n\n");
+        for index in 0..600 {
+            source.push_str(&format!("Paragraph {index} with enough text to fill some bytes.\n\n"));
+        }
+        let doc = lmdv_md::parse(&source);
+        let slides = crate::presentation::split(&doc);
+        assert_eq!(slides.len(), 1, "no boundary: one slide");
+        let range = presentation_block_range(&doc, &slides[0]);
+        assert!(range.end < doc.blocks.len(), "the 24 KB cap narrows the drawn blocks");
+        assert!(
+            doc.block_spans[range.end].source.start >= slides[0].source.start + PRESENTATION_MAX_BYTES,
+            "the first omitted block starts past the cap"
         );
     }
 
@@ -5410,6 +5740,36 @@ mod tests {
         scene_help_full(&mut state);
         assert_eq!(state.help_view(), Some(HelpView::Full));
         assert_eq!(state.tabs().len(), 3);
+    }
+
+    /// OI-231: the compact `?` list draws the persisted chord, not the shipped
+    /// default, so it agrees with the full Help tables and the palette.
+    #[test]
+    fn the_compact_help_shows_persisted_chord_overrides() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = TempDir::new().unwrap();
+            fn keycap_labels(element: &rune::ElementInfo) -> Option<String> {
+                (element.role == "group").then(|| element.label.clone()).flatten()
+            }
+
+            let mut state = window(&temp);
+            state.open_help(HelpView::Shortcuts);
+            let default = render(state);
+            assert!(
+                default.iter().filter_map(keycap_labels).any(|label| label == "Ctrl S"),
+                "the shipped Save cap is shown without overrides: {default:#?}"
+            );
+
+            let mut state = window(&temp);
+            let mut overrides = lmdv_core::ShortcutOverrides::new();
+            overrides.insert("file.save".into(), "Ctrl+Alt+S".into());
+            assert!(state.shared().set_prefs(lmdv_core::Prefs { key_overrides: overrides, ..Default::default() }));
+            state.open_help(HelpView::Shortcuts);
+            let customized = render(state);
+            let caps: Vec<String> = customized.iter().filter_map(keycap_labels).collect();
+            assert!(caps.iter().any(|label| label == "Ctrl Alt S"), "the chosen Save cap is shown: {caps:?}");
+            assert!(!caps.iter().any(|label| label == "Ctrl S"), "the old Save cap is gone: {caps:?}");
+        });
     }
 
     #[test]

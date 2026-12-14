@@ -272,6 +272,16 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-226 | P9 feature | Live theme editor for color/spacing tokens with preview and export/import |Theme token editor + settings UI + persistence Implemented and verified by worker tests.| P9 | fixed |
 | OI-227 | P9 feature | Git-aware file status badges and diff against HEAD via local git on explicit request |IO git job + browser badges + compare integration Implemented and verified by worker tests.| P9 | fixed |
 | OI-228 | P9 feature | Offline EPUB export from the existing HTML export plus assets |EPUB packaging in lmdv-export + export menu Implemented and verified by worker tests.| P9 | fixed |
+| OI-229 | P9 polish | Modified-on badge shows UTC time-of-day instead of local time |Add a local-time helper in lmdv-io and use it in the tab badge Implemented and verified by worker tests.| P9 | fixed |
+| OI-230 | P9 polish | Selection stats popup anchored at fixed point, not selected glyphs |Find or patch a Rune selection-rect API, then anchor the popup Implemented and verified by worker tests.| P9 | fixed |
+| OI-231 | P9 polish | Help and palette keycaps show default chords after overrides |Resolve displayed keycaps through effective overrides Implemented and verified by worker tests.| P9 | fixed |
+| OI-232 | P9 polish | Theme editor covers article tokens only, not full kit palette |Extend editable tokens to the whole kit palette Full kit palette (35 colors + 15 metrics) applied app-wide; implemented and verified by worker tests.| P9 | fixed |
+| OI-233 | P9 polish | Git diff against HEAD needs prior status when browser root is a subfolder |Resolve HEAD path from the current document path independently Implemented and verified by worker tests.| P9 | fixed |
+| OI-234 | P9 polish | EPUB has one TOC entry per document, not per heading |Build nav.xhtml from the document headings Heading-derived nested nav with matching content ids; implemented and verified by worker tests.| P9 | fixed |
+| OI-235 | P9 polish | Footnote defined in another presentation slide does not resolve |Render slides from the full model with a slide range/view Full-model bounded rendering with resolved cross-slide footnotes; implemented and verified by worker tests.| P9 | fixed |
+| OI-236 | P9 polish | First-frame link hover with no Rune rect uses generic peek anchor |Defer the peek until a rect arrives, or reject no-rect hovers Implemented and verified by worker tests.| P9 | fixed |
+| OI-237 | P9 polish | Diagnostics link check used a simplified four-spelling inventory and image size only | Shared pure spelling helper with links.rs and bounded header pixel checks; implemented and verified by worker tests | P9 | fixed |
+
 
 ## 2. Resolved actions (examples)
 

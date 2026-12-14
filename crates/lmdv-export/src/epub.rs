@@ -65,7 +65,9 @@ fn build(html: &str, title: &str, lang: &str) -> EpubResult {
     let xhtml = as_xhtml(&with_files);
     let container = container_xml();
     let opf = package_opf(title, lang, &images);
-    let nav = nav_xhtml(title, lang);
+    // The nav is built from the finished content so its fragments are exactly
+    // the ids that appear on that document's headings (OI-234).
+    let nav = nav_xhtml(title, lang, &xhtml);
 
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     // EPUB requires this entry first, stored and without compression.
@@ -312,17 +314,238 @@ fn package_opf(title: &str, lang: &str, images: &[ImageFile]) -> String {
     out
 }
 
-fn nav_xhtml(title: &str, lang: &str) -> String {
-    let mut out = String::with_capacity(320 + title.len());
+/// One heading read from the generated content XHTML.
+///
+/// The id comes straight from the content's `id` attribute, so a nav fragment
+/// can never drift from the heading it points at (OI-234).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NavHeading {
+    level: u8,
+    id: String,
+    text: String,
+}
+
+/// A node of the nav tree. `level` is the heading's raw 1..=6 level and is used
+/// only while nesting siblings; the hierarchy itself is the nesting of `<ol>`
+/// elements, so a jump (h2 → h4) collapses to one level as in the reader's
+/// outline.
+struct NavNode {
+    level: u8,
+    heading: NavHeading,
+    children: Vec<usize>,
+}
+
+/// Builds the EPUB 3 navigation document from the content's own headings.
+///
+/// Every `<h1>`–`<h6>` in `xhtml` becomes one `<li>` whose fragment is that
+/// heading's `id`, nested by heading level. A document with no headings keeps
+/// the single whole-document entry so `nav.xhtml` always has a usable TOC.
+fn nav_xhtml(title: &str, lang: &str, xhtml: &str) -> String {
+    let headings = extract_headings(xhtml);
+    let (nodes, roots) = nav_tree(&headings);
+    let mut out = String::with_capacity(384 + title.len() + headings.len() * 96);
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"",
     );
     escape_xml(&mut out, lang);
     out.push_str("\">\n<head><title>Contents</title></head>\n<body>\n");
-    out.push_str("<nav epub:type=\"toc\" id=\"toc\">\n  <h1>Contents</h1>\n  <ol>\n    <li><a href=\"content.xhtml\">");
-    escape_xml(&mut out, title);
-    out.push_str("</a></li>\n  </ol>\n</nav>\n</body>\n</html>\n");
+    out.push_str("<nav epub:type=\"toc\" id=\"toc\">\n  <h1>Contents</h1>\n");
+    if roots.is_empty() {
+        out.push_str("  <ol>\n    <li><a href=\"content.xhtml\">");
+        escape_xml(&mut out, title);
+        out.push_str("</a></li>\n  </ol>\n");
+    } else {
+        render_nav_level(&mut out, &roots, &nodes, 1);
+    }
+    out.push_str("</nav>\n</body>\n</html>\n");
+    out
+}
+
+/// Writes one nested `<ol>`; `depth` is only for readable indentation.
+fn render_nav_level(out: &mut String, entries: &[usize], nodes: &[NavNode], depth: usize) {
+    let pad = "  ".repeat(depth);
+    out.push_str(&pad);
+    out.push_str("<ol>\n");
+    for &index in entries {
+        let node = &nodes[index];
+        out.push_str(&pad);
+        out.push_str("  <li><a href=\"content.xhtml");
+        if !node.heading.id.is_empty() {
+            out.push('#');
+            escape_xml(out, &node.heading.id);
+        }
+        out.push_str("\">");
+        escape_xml(out, &node.heading.text);
+        out.push_str("</a>");
+        if node.children.is_empty() {
+            out.push_str("</li>\n");
+        } else {
+            out.push('\n');
+            render_nav_level(out, &node.children, nodes, depth + 1);
+            out.push_str(&pad);
+            out.push_str("  </li>\n");
+        }
+    }
+    out.push_str(&pad);
+    out.push_str("</ol>\n");
+}
+
+/// Nests the flat headings into a tree of indices. The open ancestors' levels
+/// increase strictly; a new heading closes every ancestor at its own level or
+/// deeper, then becomes a child of what remains.
+fn nav_tree(headings: &[NavHeading]) -> (Vec<NavNode>, Vec<usize>) {
+    let mut nodes: Vec<NavNode> = Vec::with_capacity(headings.len());
+    let mut roots = Vec::new();
+    let mut stack: Vec<usize> = Vec::new();
+    for heading in headings {
+        let level = heading.level.clamp(1, 6);
+        while stack.last().is_some_and(|&index| nodes[index].level >= level) {
+            stack.pop();
+        }
+        let index = nodes.len();
+        nodes.push(NavNode { level, heading: heading.clone(), children: Vec::new() });
+        if let Some(&parent) = stack.last() {
+            nodes[parent].children.push(index);
+        } else {
+            roots.push(index);
+        }
+        stack.push(index);
+    }
+    (nodes, roots)
+}
+
+/// Reads the `<h1>`–`<h6>` elements of the finished content, in document order.
+///
+/// The generated XHTML is already well-formed and XML-escapes its attributes,
+/// so a small scanner is enough; no HTML/XML dependency is needed in the crate.
+fn extract_headings(xhtml: &str) -> Vec<NavHeading> {
+    let bytes = xhtml.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'<' {
+            index += 1;
+            continue;
+        }
+        if bytes.get(index + 1) != Some(&b'h') {
+            index += 1;
+            continue;
+        }
+        let Some(level) = bytes.get(index + 2).copied().filter(|byte| matches!(byte, b'1'..=b'6')) else {
+            index += 1;
+            continue;
+        };
+        if !bytes.get(index + 3).is_none_or(|next| next.is_ascii_whitespace() || *next == b'>') {
+            index += 1;
+            continue;
+        }
+        let level = level - b'0';
+        let mut cursor = index + 3;
+        let mut quote = 0u8;
+        while cursor < bytes.len() {
+            match bytes[cursor] {
+                b'"' | b'\'' if quote == 0 => quote = bytes[cursor],
+                b'"' | b'\'' if quote == bytes[cursor] => quote = 0,
+                b'>' if quote == 0 => break,
+                _ => {}
+            }
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            break;
+        }
+        let open = &xhtml[index..=cursor];
+        let close = format!("</h{level}>");
+        let Some(relative) = xhtml.get(cursor + 1..).and_then(|rest| rest.find(&close)) else {
+            index = cursor + 1;
+            continue;
+        };
+        let inner_start = cursor + 1;
+        let inner_end = inner_start + relative;
+        out.push(NavHeading {
+            level,
+            id: attr_value(open, "id").unwrap_or_default(),
+            text: plain_text(&xhtml[inner_start..inner_end]),
+        });
+        index = inner_end + close.len();
+    }
+    out
+}
+
+/// The value of a double-quoted attribute in one tag, or `None`.
+fn attr_value(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}=\"");
+    let bytes = tag.as_bytes();
+    let mut from = 0;
+    while let Some(found) = tag[from..].find(&needle) {
+        let start = from + found;
+        if start == 0 || bytes[start - 1].is_ascii_whitespace() {
+            let value = &tag[start + needle.len()..];
+            let end = value.find('"')?;
+            return Some(unescape_xml(&value[..end]));
+        }
+        from = start + needle.len();
+    }
+    None
+}
+
+/// A heading's visible text: text nodes plus image/math `alt`, whitespace
+/// collapsed. Tags themselves are dropped.
+fn plain_text(inner: &str) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut rest = inner;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&unescape_xml(&rest[..start]));
+        rest = &rest[start..];
+        let Some(end) = rest.find('>') else {
+            out.push_str(&unescape_xml(rest));
+            return out.split_whitespace().collect::<Vec<_>>().join(" ");
+        };
+        if rest[1..end].starts_with("img")
+            && let Some(alt) = attr_value(&rest[1..end], "alt")
+        {
+            out.push_str(&alt);
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(&unescape_xml(rest));
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Decodes the XML entities the writer emits, plus numeric character refs.
+fn unescape_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('&') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(end) = rest.find(';') else {
+            out.push_str(rest);
+            return out;
+        };
+        let entity = &rest[1..end];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            _ => entity
+                .strip_prefix("#x")
+                .or_else(|| entity.strip_prefix("#X"))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .or_else(|| entity.strip_prefix('#').and_then(|dec| dec.parse::<u32>().ok()))
+                .and_then(char::from_u32),
+        };
+        match decoded {
+            Some(ch) => out.push(ch),
+            None => out.push_str(&rest[..=end]),
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -438,5 +661,72 @@ mod tests {
         assert!(xhtml.contains("disabled=\"disabled\"") && xhtml.contains("checked=\"checked\""));
         assert!(xhtml.contains("<![CDATA["));
         assert!(!xhtml.contains("<br>"));
+    }
+
+    fn parts(markdown: &str) -> (String, String) {
+        let doc = lmdv_md::parse(markdown);
+        let bytes = export_epub(&doc, &ExportOptions::default(), &crate::NoAssets).unwrap();
+        let mut archive = entries(&bytes);
+        (read(&mut archive, "OEBPS/nav.xhtml"), read(&mut archive, "OEBPS/content.xhtml"))
+    }
+
+    fn ol_depth(nav: &str) -> Vec<usize> {
+        let mut depth = 0;
+        let mut out = Vec::new();
+        for line in nav.lines() {
+            let line = line.trim();
+            if line.starts_with("<ol>") {
+                depth += 1;
+            } else if line.starts_with("</ol>") {
+                depth -= 1;
+            } else if line.starts_with("<li><a") {
+                out.push(depth);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn nav_lists_every_heading_with_a_fragment_matching_the_content() {
+        let (nav, content) = parts("# Alpha\n\n## Beta\n\n### Gamma\n\n## Delta\n\n# Echo\n");
+        let headings = extract_headings(&content);
+        assert_eq!(headings.len(), 5, "all levels reached the content: {headings:?}");
+        for heading in &headings {
+            assert!(
+                nav.contains(&format!("href=\"content.xhtml#{}\"", heading.id)),
+                "the nav links the content heading id {:?}",
+                heading.id
+            );
+        }
+        assert_eq!(nav.matches("href=\"content.xhtml#").count(), headings.len());
+        assert_eq!(ol_depth(&nav), vec![1, 2, 3, 2, 1], "hierarchy follows the heading levels");
+    }
+
+    #[test]
+    fn nav_nests_level_jumps_one_step_and_keeps_later_siblings() {
+        let (nav, _) = parts("# One\n\n## Two\n\n#### Four\n\n### Three\n\n## Two B\n\n# Uno\n\n###### Six\n");
+        assert_eq!(ol_depth(&nav), vec![1, 2, 3, 3, 2, 1, 2]);
+    }
+
+    #[test]
+    fn a_document_without_headings_keeps_the_whole_document_entry() {
+        let (nav, _) = parts("Just a paragraph, with no headings at all.\n");
+        assert!(nav.contains("<li><a href=\"content.xhtml\">"), "{nav}");
+        assert_eq!(nav.matches("<li><a").count(), 1);
+    }
+
+    #[test]
+    fn heading_text_and_ids_are_xml_escaped_once() {
+        let (nav, content) = parts("# Fish & Chips <3\n\n## Say \"hi\" & 'bye'\n");
+        let headings = extract_headings(&content);
+        assert_eq!(headings.len(), 2);
+        assert!(nav.contains("Fish &amp; Chips &lt;3"), "{nav}");
+        assert!(!nav.contains("Fish & Chips <3"), "the raw label is never written verbatim: {nav}");
+        for heading in &headings {
+            assert!(nav.contains(&format!("href=\"content.xhtml#{}\"", heading.id)));
+            let mut escaped = String::new();
+            escape_xml(&mut escaped, &heading.text);
+            assert!(nav.contains(&escaped), "the label is escaped exactly once: {escaped} in {nav}");
+        }
     }
 }

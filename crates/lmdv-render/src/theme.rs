@@ -8,6 +8,8 @@
 //! Sizes follow the original page (`src/styles/markdown.css`)
 //! at a 16 pt reading size, and R-02's 1.7 line height.
 
+use std::collections::BTreeMap;
+
 use rune::tok::TextStyle;
 use rune::{Color, oklch};
 use rune_kit::Kit;
@@ -218,6 +220,15 @@ pub struct DocTheme {
     pub list_gap: f32,
     /// Maximum width of a document image, when the app does not pass one.
     pub image_max_width: f32,
+    /// Kit-level colour tokens mirrored onto the article theme (OI-232).
+    ///
+    /// `DocTheme::from_kit` fills this from the whole kit, so the theme editor
+    /// can snapshot and round-trip kit tokens through the same accessors as the
+    /// article's own tokens. The app also applies edits to the kit itself, so
+    /// chrome, toolbar and dialogs follow them.
+    pub kit_colors: BTreeMap<String, Color>,
+    /// Kit-level metric tokens mirrored onto the article theme (OI-232).
+    pub kit_metrics: BTreeMap<String, f32>,
 }
 
 impl DocTheme {
@@ -256,7 +267,7 @@ impl DocTheme {
                 oklch(0.53, 0.17, 25.0),
             )
         };
-        Self {
+        let mut theme = Self {
             version: 0,
             dark: k.dark,
             text: c.text_base,
@@ -300,7 +311,20 @@ impl DocTheme {
             list_indent: 24.0,
             list_gap: 4.0,
             image_max_width: 760.0,
-        }
+            kit_colors: BTreeMap::new(),
+            kit_metrics: BTreeMap::new(),
+        };
+        // Mirror the kit's semantic palette onto the article theme so the
+        // editor's snapshot/accessors see every editable token (OI-232).
+        theme.kit_colors = COLOR_TOKENS
+            .iter()
+            .filter_map(|&name| kit_color_token(k, name).map(|color| (name.to_owned(), color)))
+            .collect();
+        theme.kit_metrics = SPACING_TOKENS
+            .iter()
+            .filter_map(|&name| kit_metric_token(k, name).map(|value| (name.to_owned(), value)))
+            .collect();
+        theme
     }
 
     /// The kit's neutral appearance, for tests and standalone rendering.
@@ -371,16 +395,30 @@ impl DocTheme {
             top.to_bits().hash(&mut h);
             bottom.to_bits().hash(&mut h);
         }
+        // OI-232: kit-level token overrides change the drawn tree too.
+        for (name, color) in &self.kit_colors {
+            name.hash(&mut h);
+            color.hash(&mut h);
+        }
+        for (name, value) in &self.kit_metrics {
+            name.hash(&mut h);
+            value.to_bits().hash(&mut h);
+        }
         self.labels.hash(&mut h);
         h.finish()
     }
 }
 
-/// The colour tokens a user may edit in the live theme editor (OI-226).
+/// The colour tokens a user may edit in the live theme editor (OI-226/OI-232).
 ///
-/// These are the article's own colours, not the kit's whole semantic palette:
-/// the editor changes how documents draw without redefining a built-in theme.
-pub const COLOR_TOKENS: [&str; 10] = [
+/// The first ten are the article's own colours (OI-226). The rest are Rune
+/// [`Kit`] semantic colours: `DocTheme::from_kit` mirrors them onto the article
+/// theme so the editor can snapshot and round-trip them, and the app applies
+/// the same edits to the kit itself so chrome, toolbar and dialogs follow
+/// (OI-232). Built-in themes are never mutated: every write here targets a
+/// clone the caller owns.
+pub const COLOR_TOKENS: [&str; 35] = [
+    // Article tokens (OI-226).
     "text",
     "muted",
     "accent",
@@ -391,27 +429,98 @@ pub const COLOR_TOKENS: [&str; 10] = [
     "table_border",
     "table_head_fill",
     "mark",
+    // Kit semantic colours (OI-232).
+    "page",
+    "bg_base",
+    "bg_deep",
+    "layer_01",
+    "layer_02",
+    "layer_03",
+    "bg_accent",
+    "text_base",
+    "text_muted",
+    "text_faint",
+    "text_accent",
+    "icon_base",
+    "icon_muted",
+    "icon_accent",
+    "border_base",
+    "border_strong",
+    "border_focus",
+    "success_fg",
+    "success_icon",
+    "warning_fg",
+    "warning_icon",
+    "danger_fg",
+    "danger_icon",
+    "info_fg",
+    "info_icon",
 ];
 
-/// The spacing tokens (in points) the live theme editor may change (OI-226).
-pub const SPACING_TOKENS: [&str; 6] =
-    ["radius", "block_gap", "list_indent", "list_gap", "inline_image_max_height", "image_max_width"];
+/// The spacing/metric tokens (in points) the editor may change (OI-226/OI-232).
+///
+/// The first six are article metrics; the rest are the kit's corner radii and
+/// type sizes. Every kit value is finite and bounded when validated.
+pub const SPACING_TOKENS: [&str; 15] = [
+    "radius",
+    "block_gap",
+    "list_indent",
+    "list_gap",
+    "inline_image_max_height",
+    "image_max_width",
+    "kit_radius_xs",
+    "kit_radius_sm",
+    "kit_radius_md",
+    "kit_radius_lg",
+    "kit_radius_xl",
+    "type_ui_size",
+    "type_small_size",
+    "type_body_size",
+    "type_mono_size",
+];
 
-/// Reads one editable colour token, or `None` for an unknown name.
-pub fn color_token(theme: &DocTheme, name: &str) -> Option<Color> {
+/// A hard cap on the number of tokens one derived theme may carry, so a
+/// hand-edited import cannot grow a frame's work without bound (OI-232).
+pub const MAX_THEME_TOKENS: usize = 64;
+
+/// Whether `name` is a kit semantic colour token rather than an article token.
+pub fn is_kit_color(name: &str) -> bool {
+    COLOR_TOKENS.get(10..).is_some_and(|kit| kit.contains(&name))
+}
+
+/// Whether `name` is a kit metric token rather than an article metric.
+pub fn is_kit_metric(name: &str) -> bool {
+    SPACING_TOKENS.get(6..).is_some_and(|kit| kit.contains(&name))
+}
+
+/// The accepted point range for one kit metric token (OI-232).
+pub fn kit_metric_bounds(name: &str) -> Option<(f32, f32)> {
     Some(match name {
-        "text" => theme.text,
-        "muted" => theme.muted,
-        "accent" => theme.accent,
-        "rule" => theme.rule,
-        "quote_rule" => theme.quote_rule,
-        "code_bg" => theme.code_bg,
-        "code_fill" => theme.code_fill,
-        "table_border" => theme.table_border,
-        "table_head_fill" => theme.table_head_fill,
-        "mark" => theme.mark,
+        "kit_radius_xs" | "kit_radius_sm" | "kit_radius_md" | "kit_radius_lg" | "kit_radius_xl" => (0.0, 40.0),
+        "type_ui_size" | "type_small_size" | "type_body_size" | "type_mono_size" => (6.0, 40.0),
         _ => return None,
     })
+}
+
+/// Reads one editable colour token, or `None` for an unknown name.
+///
+/// Article tokens read their struct field; kit tokens read the mirror filled
+/// by [`DocTheme::from_kit`].
+pub fn color_token(theme: &DocTheme, name: &str) -> Option<Color> {
+    let article = match name {
+        "text" => Some(theme.text),
+        "muted" => Some(theme.muted),
+        "accent" => Some(theme.accent),
+        "rule" => Some(theme.rule),
+        "quote_rule" => Some(theme.quote_rule),
+        "code_bg" => Some(theme.code_bg),
+        "code_fill" => Some(theme.code_fill),
+        "table_border" => Some(theme.table_border),
+        "table_head_fill" => Some(theme.table_head_fill),
+        "mark" => Some(theme.mark),
+        _ => None,
+    };
+    article.or_else(|| theme.kit_colors.get(name).copied())
 }
 
 /// Writes one editable colour token. Returns `false` for an unknown name; the
@@ -429,37 +538,159 @@ pub fn set_color_token(theme: &mut DocTheme, name: &str, color: Color) -> bool {
         "table_border" => theme.table_border = color,
         "table_head_fill" => theme.table_head_fill = color,
         "mark" => theme.mark = color,
-        _ => return false,
+        _ => {
+            if !is_kit_color(name) {
+                return false;
+            }
+            theme.kit_colors.insert(name.to_owned(), color);
+        }
     }
     true
 }
 
 /// Reads one editable spacing token in points, or `None` for an unknown name.
 pub fn spacing_token(theme: &DocTheme, name: &str) -> Option<f32> {
-    Some(match name {
-        "radius" => theme.radius,
-        "block_gap" => theme.block_gap,
-        "list_indent" => theme.list_indent,
-        "list_gap" => theme.list_gap,
-        "inline_image_max_height" => theme.inline_image_max_height,
-        "image_max_width" => theme.image_max_width,
-        _ => return None,
-    })
+    let article = match name {
+        "radius" => Some(theme.radius),
+        "block_gap" => Some(theme.block_gap),
+        "list_indent" => Some(theme.list_indent),
+        "list_gap" => Some(theme.list_gap),
+        "inline_image_max_height" => Some(theme.inline_image_max_height),
+        "image_max_width" => Some(theme.image_max_width),
+        _ => None,
+    };
+    article.or_else(|| theme.kit_metrics.get(name).copied())
 }
 
-/// Writes one editable spacing token. Non-finite values are refused so a
-/// derived theme cannot poison layout. Returns `false` for a bad value/name.
+/// Writes one editable spacing token. Non-finite values and kit values outside
+/// their bounds are refused so a derived theme cannot poison layout. Returns
+/// `false` for a bad value/name.
 pub fn set_spacing_token(theme: &mut DocTheme, name: &str, value: f32) -> bool {
     if !value.is_finite() {
         return false;
     }
+    if is_kit_metric(name) && !kit_metric_bounds(name).is_some_and(|(lo, hi)| value >= lo && value <= hi) {
+        return false;
+    }
+    match name {
+        "radius" => theme.radius = value,
+        "block_gap" => theme.block_gap = value,
+        "list_indent" => theme.list_indent = value,
+        "list_gap" => theme.list_gap = value,
+        "inline_image_max_height" => theme.inline_image_max_height = value,
+        "image_max_width" => theme.image_max_width = value,
+        _ => {
+            if !is_kit_metric(name) {
+                return false;
+            }
+            theme.kit_metrics.insert(name.to_owned(), value);
+        }
+    }
+    true
+}
+
+/// Reads one kit semantic colour token, or `None` for a name that is not a kit
+/// colour (article tokens are applied to [`DocTheme`] separately).
+pub fn kit_color_token(kit: &Kit, name: &str) -> Option<Color> {
+    let c = &kit.c;
+    Some(match name {
+        "page" => c.page,
+        "bg_base" => c.bg_base,
+        "bg_deep" => c.bg_deep,
+        "layer_01" => c.layer_01,
+        "layer_02" => c.layer_02,
+        "layer_03" => c.layer_03,
+        "bg_accent" => c.bg_accent,
+        "text_base" => c.text_base,
+        "text_muted" => c.text_muted,
+        "text_faint" => c.text_faint,
+        "text_accent" => c.text_accent,
+        "icon_base" => c.icon_base,
+        "icon_muted" => c.icon_muted,
+        "icon_accent" => c.icon_accent,
+        "border_base" => c.border_base,
+        "border_strong" => c.border_strong,
+        "border_focus" => c.border_focus,
+        "success_fg" => c.success.fg,
+        "success_icon" => c.success.icon,
+        "warning_fg" => c.warning.fg,
+        "warning_icon" => c.warning.icon,
+        "danger_fg" => c.danger.fg,
+        "danger_icon" => c.danger.icon,
+        "info_fg" => c.info.fg,
+        "info_icon" => c.info.icon,
+        _ => return None,
+    })
+}
+
+/// Writes one kit semantic colour token. Returns `false` for an unknown name.
+/// The caller owns the kit, so a built-in palette is never mutated.
+pub fn set_kit_color_token(kit: &mut Kit, name: &str, color: Color) -> bool {
+    let c = &mut kit.c;
     let slot = match name {
-        "radius" => &mut theme.radius,
-        "block_gap" => &mut theme.block_gap,
-        "list_indent" => &mut theme.list_indent,
-        "list_gap" => &mut theme.list_gap,
-        "inline_image_max_height" => &mut theme.inline_image_max_height,
-        "image_max_width" => &mut theme.image_max_width,
+        "page" => &mut c.page,
+        "bg_base" => &mut c.bg_base,
+        "bg_deep" => &mut c.bg_deep,
+        "layer_01" => &mut c.layer_01,
+        "layer_02" => &mut c.layer_02,
+        "layer_03" => &mut c.layer_03,
+        "bg_accent" => &mut c.bg_accent,
+        "text_base" => &mut c.text_base,
+        "text_muted" => &mut c.text_muted,
+        "text_faint" => &mut c.text_faint,
+        "text_accent" => &mut c.text_accent,
+        "icon_base" => &mut c.icon_base,
+        "icon_muted" => &mut c.icon_muted,
+        "icon_accent" => &mut c.icon_accent,
+        "border_base" => &mut c.border_base,
+        "border_strong" => &mut c.border_strong,
+        "border_focus" => &mut c.border_focus,
+        "success_fg" => &mut c.success.fg,
+        "success_icon" => &mut c.success.icon,
+        "warning_fg" => &mut c.warning.fg,
+        "warning_icon" => &mut c.warning.icon,
+        "danger_fg" => &mut c.danger.fg,
+        "danger_icon" => &mut c.danger.icon,
+        "info_fg" => &mut c.info.fg,
+        "info_icon" => &mut c.info.icon,
+        _ => return false,
+    };
+    *slot = color;
+    true
+}
+
+/// Reads one kit metric token (a corner radius or a type size) in points.
+pub fn kit_metric_token(kit: &Kit, name: &str) -> Option<f32> {
+    Some(match name {
+        "kit_radius_xs" => kit.radius.xs,
+        "kit_radius_sm" => kit.radius.sm,
+        "kit_radius_md" => kit.radius.md,
+        "kit_radius_lg" => kit.radius.lg,
+        "kit_radius_xl" => kit.radius.xl,
+        "type_ui_size" => kit.ty.ui.size,
+        "type_small_size" => kit.ty.small.size,
+        "type_body_size" => kit.ty.body.size,
+        "type_mono_size" => kit.ty.mono.size,
+        _ => return None,
+    })
+}
+
+/// Writes one kit metric token. Non-finite values and out-of-bounds numbers
+/// are refused. Returns `false` for a bad value/name.
+pub fn set_kit_metric_token(kit: &mut Kit, name: &str, value: f32) -> bool {
+    if !value.is_finite() || !kit_metric_bounds(name).is_some_and(|(lo, hi)| value >= lo && value <= hi) {
+        return false;
+    }
+    let slot = match name {
+        "kit_radius_xs" => &mut kit.radius.xs,
+        "kit_radius_sm" => &mut kit.radius.sm,
+        "kit_radius_md" => &mut kit.radius.md,
+        "kit_radius_lg" => &mut kit.radius.lg,
+        "kit_radius_xl" => &mut kit.radius.xl,
+        "type_ui_size" => &mut kit.ty.ui.size,
+        "type_small_size" => &mut kit.ty.small.size,
+        "type_body_size" => &mut kit.ty.body.size,
+        "type_mono_size" => &mut kit.ty.mono.size,
         _ => return false,
     };
     *slot = value;
@@ -607,7 +838,74 @@ mod tests {
         assert!(!set_color_token(&mut unchanged, "nope", red));
         assert!(!set_spacing_token(&mut unchanged, "nope", 1.0));
         assert_eq!(unchanged.fingerprint(), theme.fingerprint());
-        assert_ne!(COLOR_TOKENS.len(), 0);
-        assert_eq!(SPACING_TOKENS.len(), 6);
+        assert_eq!(COLOR_TOKENS.len(), 35);
+        assert_eq!(SPACING_TOKENS.len(), 15);
+    }
+
+    #[test]
+    fn kit_tokens_round_trip_and_leave_the_builtin_untouched() {
+        let original = Kit::neutral(false);
+        let mut edited = original.clone();
+        let red = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+        for name in COLOR_TOKENS.iter().copied().filter(|name| is_kit_color(name)) {
+            assert!(kit_color_token(&original, name).is_some(), "{name} is readable");
+            assert!(set_kit_color_token(&mut edited, name, red), "{name} is writable");
+            assert_eq!(kit_color_token(&edited, name), Some(red), "{name} round-trips");
+        }
+        for name in SPACING_TOKENS.iter().copied().filter(|name| is_kit_metric(name)) {
+            let before = kit_metric_token(&original, name);
+            assert!(before.is_some_and(f32::is_finite), "{name} is readable");
+            assert!(set_kit_metric_token(&mut edited, name, 20.0), "{name} is writable");
+            assert_eq!(kit_metric_token(&edited, name), Some(20.0), "{name} round-trips");
+            assert!(!set_kit_metric_token(&mut edited, name, f32::NAN), "{name} refuses NaN");
+            assert!(!set_kit_metric_token(&mut edited, name, 999.0), "{name} refuses out of bounds");
+            assert_eq!(kit_metric_token(&edited, name), Some(20.0));
+        }
+        // The built-in kit is immutable: only the clone changed.
+        let builtin = Kit::neutral(false);
+        for name in COLOR_TOKENS.iter().copied().filter(|name| is_kit_color(name)) {
+            assert_eq!(kit_color_token(&edited, name), Some(red));
+            assert_ne!(kit_color_token(&builtin, name), Some(red), "{name} left the built-in alone");
+        }
+        assert!(!set_kit_color_token(&mut edited.clone(), "nope", red));
+        assert!(!set_kit_metric_token(&mut edited.clone(), "nope", 1.0));
+    }
+
+    #[test]
+    fn a_kit_edit_reaches_the_derived_article_theme() {
+        let mut kit = Kit::neutral(false);
+        let red = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+        assert!(set_kit_color_token(&mut kit, "text_base", red));
+        assert!(set_kit_color_token(&mut kit, "layer_01", red));
+        assert!(set_kit_metric_token(&mut kit, "type_ui_size", 18.0));
+        let derived = DocTheme::from_kit(&kit);
+        let builtin = DocTheme::neutral(false);
+        assert_eq!(derived.text, red, "body ink follows the kit's text_base");
+        assert_eq!(derived.code_fill, red, "the article fills follow the kit's layer_01");
+        assert_eq!(color_token(&derived, "bg_base"), Some(kit.c.bg_base));
+        assert_eq!(color_token(&derived, "text_base"), Some(red));
+        assert_eq!(spacing_token(&derived, "type_ui_size"), Some(18.0));
+        assert_ne!(derived.fingerprint(), builtin.fingerprint(), "the edit changes the memo version");
+    }
+
+    #[test]
+    fn token_lists_are_bounded_and_disjoint() {
+        assert!(MAX_THEME_TOKENS >= COLOR_TOKENS.len() + SPACING_TOKENS.len());
+        for name in COLOR_TOKENS {
+            assert!(!SPACING_TOKENS.contains(&name), "{name} is not both a colour and a metric");
+        }
+        for name in COLOR_TOKENS.iter().skip(10) {
+            assert!(is_kit_color(name), "{name} is a kit colour");
+            assert!(!is_kit_metric(name));
+        }
+        for name in SPACING_TOKENS.iter().skip(6) {
+            assert!(is_kit_metric(name), "{name} is a kit metric");
+            assert!(!is_kit_color(name));
+            assert!(kit_metric_bounds(name).is_some());
+        }
+        assert!(!is_kit_color("text"));
+        assert!(!is_kit_metric("radius"));
+        assert!(kit_color_token(&Kit::neutral(false), "text").is_none());
+        assert!(kit_metric_token(&Kit::neutral(false), "radius").is_none());
     }
 }

@@ -298,21 +298,66 @@ fn state(ink: Color, page: Color) -> StateColors {
     StateColors { bg: page.mix(ink, 0.10), fg: ink, border: page.mix(ink, 0.35), icon: ink }
 }
 
-/// Derives the appearance for `key`, then applies the user's theme edits.
+/// Applies a derived edit's kit tokens to `kit`, returning how many changed.
 ///
-/// The four built-in palettes are never mutated: the edit is applied to a clone
-/// of the derived `DocTheme`, so "Reset to built-in" and switching themes stay
-/// exact. `appearance(key)` remains the plain, unedited derivation.
+/// The built-in palettes are never mutated: `palette()` returns a fresh kit and
+/// the caller owns the one passed here. Article tokens are applied separately
+/// by [`crate::theme_editor::apply`] on the derived `DocTheme` (OI-232).
+pub fn apply_kit_edit(kit: &mut Kit, edit: &ThemeEdit) -> usize {
+    use lmdv_render::{set_kit_color_token, set_kit_metric_token};
+    let mut applied = 0;
+    for (name, hex) in &edit.colors {
+        if let Some(color) = rune::color::hex(hex)
+            && set_kit_color_token(kit, name, color)
+        {
+            applied += 1;
+        }
+    }
+    for (name, value) in &edit.spacing {
+        if value.is_finite() && set_kit_metric_token(kit, name, *value) {
+            applied += 1;
+        }
+    }
+    applied
+}
+
+/// The window kit for `theme`, with a derived edit applied to the whole kit.
+///
+/// This is the single source of the kit the app draws chrome, toolbar, panes,
+/// dialogs and the article with; `view::view` calls it once per frame.
+pub fn palette_with_edit(theme: ThemePref, system_dark: bool, edit: Option<&ThemeEdit>) -> Kit {
+    let mut kit = palette(theme, system_dark);
+    if let Some(edit) = edit.filter(|edit| !edit.is_empty()) {
+        apply_kit_edit(&mut kit, edit);
+    }
+    kit
+}
+
+/// Derives the appearance for `key`, then applies the user's theme edits to the
+/// whole kit before deriving the article from it (OI-232).
+///
+/// The four built-in palettes are never mutated: a fresh kit is built and the
+/// edit is applied to that clone, so "Reset to built-in" and switching themes
+/// stay exact. `appearance(key)` remains the plain, unedited derivation.
 pub fn appearance_with_edit(key: AppearanceKey, edit: Option<&ThemeEdit>) -> Rc<Appearance> {
-    let base = appearance(key);
-    let Some(edit) = edit.filter(|edit| !edit.is_empty()) else { return base };
-    let mut theme = base.theme.clone();
+    let Some(edit) = edit.filter(|edit| !edit.is_empty()) else { return appearance(key) };
+    let mut kit = palette(key.theme, key.system_dark);
+    apply_kit_edit(&mut kit, edit);
+    let mut theme = DocTheme::from_kit(&kit);
+    theme.labels = DocLabels::localized();
+    match key.theme {
+        ThemePref::Sepia => apply_scheme(&mut theme, &sepia()),
+        ThemePref::Black => apply_scheme(&mut theme, &black()),
+        ThemePref::Light | ThemePref::System | ThemePref::Dark => {}
+    }
+    apply_reader(&mut theme, key);
     if crate::theme_editor::apply(&mut theme, edit) == 0 {
-        return base;
+        return appearance(key);
     }
     theme.version = theme.version.wrapping_add(1);
-    let mut result = (*base).clone();
+    let mut result = (*appearance(key)).clone();
     result.theme = theme;
+    result.style = MarkdownStyle::from_kit(&kit);
     Rc::new(result)
 }
 
@@ -617,5 +662,40 @@ mod tests {
         let sans = appearance(AppearanceKey::for_prefs(&prefs, false));
         assert!(!matches!(sans.theme.body.family, Family::Named(_)));
         assert_ne!(sans.theme.fingerprint(), look.theme.fingerprint(), "the font joins the memo version");
+    }
+
+    #[test]
+    fn a_kit_edit_changes_the_whole_kit_and_leaves_the_builtin_alone() {
+        let mut edit = ThemeEdit::default();
+        edit.colors.insert("bg_accent".into(), "#7d3cff".into());
+        edit.colors.insert("text_accent".into(), "#7d3cff".into());
+        edit.spacing.insert("type_ui_size".into(), 18.0);
+        let builtin = palette(ThemePref::Light, false);
+        let edited = palette_with_edit(ThemePref::Light, false, Some(&edit));
+        assert_eq!(edited.c.bg_accent.hex(), "#7d3cffff");
+        assert_eq!(edited.c.text_accent.hex(), "#7d3cffff");
+        assert_eq!(edited.ty.ui.size, 18.0);
+        assert_ne!(edited.c.bg_accent, builtin.c.bg_accent);
+        assert_eq!(builtin.c.bg_accent, palette(ThemePref::Light, false).c.bg_accent, "the built-in is immutable");
+        assert_eq!(palette_with_edit(ThemePref::Light, false, None).c.bg_accent, builtin.c.bg_accent);
+    }
+
+    #[test]
+    fn an_edit_reaches_the_article_through_the_edited_kit() {
+        let key = AppearanceKey::for_prefs(&Prefs::default(), false);
+        let builtin = appearance(key);
+        let mut edit = ThemeEdit::default();
+        edit.colors.insert("text_base".into(), "#00aa00".into());
+        edit.spacing.insert("kit_radius_md".into(), 12.0);
+        let derived = appearance_with_edit(key, Some(&edit));
+        assert_eq!(derived.theme.text.hex(), "#00aa00ff", "the article derives from the edited kit");
+        assert_eq!(
+            lmdv_render::color_token(&derived.theme, "text_base").map(|c| c.hex()).as_deref(),
+            Some("#00aa00ff")
+        );
+        assert_eq!(lmdv_render::spacing_token(&derived.theme, "kit_radius_md"), Some(12.0));
+        assert_ne!(derived.theme.fingerprint(), builtin.theme.fingerprint());
+        assert_eq!(appearance(key).theme.text, builtin.theme.text, "the built-in article is unchanged");
+        assert_eq!(appearance_with_edit(key, None).theme.fingerprint(), builtin.theme.fingerprint());
     }
 }

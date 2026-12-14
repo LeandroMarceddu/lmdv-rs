@@ -7,7 +7,7 @@
 //! import run on workers through [`crate::theme_io`].
 
 use lmdv_core::ThemeEdit;
-use lmdv_render::{color_token, set_color_token, set_spacing_token, spacing_token};
+use lmdv_render::{MAX_THEME_TOKENS, color_token, set_color_token, set_spacing_token, spacing_token};
 use rune::color;
 
 pub use lmdv_render::{COLOR_TOKENS, DocTheme, SPACING_TOKENS};
@@ -32,6 +32,42 @@ pub fn token_label(name: &str) -> &'static str {
         "list_gap" => "List item spacing",
         "inline_image_max_height" => "Inline image height",
         "image_max_width" => "Image max width",
+        // Kit semantic colours (OI-232). Technical names stay stable across
+        // the six UI catalogs, like the article tokens above.
+        "page" => "Page background",
+        "bg_base" => "Card background",
+        "bg_deep" => "Deep background",
+        "layer_01" => "Surface layer 1",
+        "layer_02" => "Surface layer 2",
+        "layer_03" => "Surface layer 3",
+        "bg_accent" => "Accent fill",
+        "text_base" => "Kit body text",
+        "text_muted" => "Kit muted text",
+        "text_faint" => "Kit faint text",
+        "text_accent" => "Kit accent text",
+        "icon_base" => "Base icon",
+        "icon_muted" => "Muted icon",
+        "icon_accent" => "Accent icon",
+        "border_base" => "Base border",
+        "border_strong" => "Strong border",
+        "border_focus" => "Focus border",
+        "success_fg" => "Success ink",
+        "success_icon" => "Success icon",
+        "warning_fg" => "Warning ink",
+        "warning_icon" => "Warning icon",
+        "danger_fg" => "Error ink",
+        "danger_icon" => "Error icon",
+        "info_fg" => "Info ink",
+        "info_icon" => "Info icon",
+        "kit_radius_xs" => "Control radius XS",
+        "kit_radius_sm" => "Control radius S",
+        "kit_radius_md" => "Control radius M",
+        "kit_radius_lg" => "Control radius L",
+        "kit_radius_xl" => "Control radius XL",
+        "type_ui_size" => "UI text size",
+        "type_small_size" => "Small text size",
+        "type_body_size" => "Body text size",
+        "type_mono_size" => "Monospace text size",
         _ => "Token",
     }
 }
@@ -55,6 +91,9 @@ pub fn spacing_bounds(name: &str) -> Option<(f32, f32)> {
         "list_gap" => Some((0.0, 80.0)),
         "inline_image_max_height" => Some((8.0, 400.0)),
         "image_max_width" => Some((100.0, 4000.0)),
+        // OI-232: kit radii and type sizes, shared with `lmdv_render`.
+        "kit_radius_xs" | "kit_radius_sm" | "kit_radius_md" | "kit_radius_lg" | "kit_radius_xl" => Some((0.0, 40.0)),
+        "type_ui_size" | "type_small_size" | "type_body_size" | "type_mono_size" => Some((6.0, 40.0)),
         _ => None,
     }
 }
@@ -109,6 +148,11 @@ pub fn validate(edit: &ThemeEdit) -> Result<(), Vec<String>> {
         } else if !valid_spacing(name, *value) {
             errors.push(format!("{name}: value out of range"));
         }
+    }
+    // OI-232: a derived edit is bounded so an imported file cannot grow a
+    // frame's work without limit.
+    if edit.colors.len() + edit.spacing.len() > MAX_THEME_TOKENS {
+        errors.push(format!("too many theme tokens (max {MAX_THEME_TOKENS})"));
     }
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
@@ -238,6 +282,36 @@ mod tests {
         assert!(set_token(&mut edit, "ghost", "#ffffff").is_err());
         assert!(validate(&edit).is_ok());
         assert_eq!(token_label("block_gap"), "Block spacing");
+    }
+
+    #[test]
+    fn kit_tokens_round_trip_and_imports_are_bounded() {
+        let builtin = DocTheme::neutral(false);
+        let edit = snapshot(&builtin);
+        assert!(lmdv_render::is_kit_color("bg_accent"));
+        assert!(lmdv_render::is_kit_metric("type_ui_size"));
+        assert_eq!(edit.colors.len(), COLOR_TOKENS.len());
+        assert_eq!(edit.spacing.len(), SPACING_TOKENS.len());
+        assert!(edit.colors.contains_key("bg_accent"));
+        assert!(edit.spacing.contains_key("type_ui_size"));
+        assert!(validate(&edit).is_ok(), "{edit:?}");
+        let json = to_json(&edit).unwrap();
+        assert_eq!(parse_import(&json).unwrap(), edit, "every kit token round-trips through JSON");
+
+        let mut one = edit.clone();
+        assert!(set_token(&mut one, "bg_accent", "#7d3cff").is_ok());
+        assert_eq!(one.colors["bg_accent"], "#7d3cff");
+        assert!(set_token(&mut one, "type_ui_size", "18").is_ok());
+        assert_eq!(one.spacing["type_ui_size"], 18.0);
+        assert!(set_token(&mut one, "type_ui_size", "999").is_err());
+        assert!(parse_import(r#"{"spacing":{"type_ui_size":999.0}}"#).unwrap_err().contains("out of range"));
+        assert!(parse_import(r#"{"colors":{"info_icon":"red"}}"#).unwrap_err().contains("invalid colour"));
+
+        let mut big = ThemeEdit::default();
+        for index in 0..=MAX_THEME_TOKENS {
+            big.colors.insert(format!("text{index}"), "#ffffff".into());
+        }
+        assert!(validate(&big).unwrap_err().iter().any(|error| error.contains("too many theme tokens")));
     }
 
     #[test]

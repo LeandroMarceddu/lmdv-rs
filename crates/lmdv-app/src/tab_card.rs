@@ -53,21 +53,21 @@ pub struct TabCardContent {
     pub modified: Option<String>,
 }
 
-/// The hover card's “Modified <date/time>” line (OI-222).
+/// The hover card's “Modified <date/time>” line (OI-222/OI-229).
 ///
-/// Only the saved base's metadata is read; there is no file call here. The
-/// localized date comes from the app's own `medium_date_at` helper and the
-/// clock from `mtime_ns` in whole minutes. `None` when the timestamp is unknown
-/// (a pasted document, or a file whose load has not reported its metadata).
+/// Only the saved base's metadata is read; there is no file call here. Both
+/// halves are the user's local civil time: the localized date comes from the
+/// app's `medium_date` helper and the clock from `lmdv_io::local_time_of_day`.
+/// Taking the clock from `mtime_ns % 86_400` would show UTC (OI-229). `None`
+/// when the timestamp is unknown (a pasted document, or a file whose load has
+/// not reported its metadata).
 pub fn modified_label(meta: FileMeta, locale: usize) -> Option<String> {
     if meta.mtime_ns == 0 {
         return None;
     }
     let seconds = meta.mtime_ns / 1_000_000_000;
-    let date = crate::share::medium_date_at(seconds, 0, locale);
-    let within_day = seconds % 86_400;
-    let hour = within_day / 3_600;
-    let minute = within_day % 3_600 / 60;
+    let date = crate::share::medium_date(seconds, locale);
+    let (hour, minute, _) = lmdv_io::local_time_of_day(seconds).unwrap_or_else(|| lmdv_io::time_of_day_at(seconds, 0));
     Some(lmdv_i18n::t!("tab.modified", "date" => format!("{date}, {hour:02}:{minute:02}")))
 }
 

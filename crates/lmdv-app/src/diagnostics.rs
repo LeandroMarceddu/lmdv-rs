@@ -13,15 +13,25 @@
 //! * a heading id used more than once;
 //! * a footnote reference with no definition (already recorded by the parser);
 //! * a file under `assets/` that no link or image references;
-//! * a referenced image whose inventoried size exceeds the cap.
+//! * a referenced image whose decoded dimensions exceed the pixel budget, or
+//!   whose byte size exceeds the cap when the header could not be decoded
+//!   (that row says "unverified").
+//!
+//! OI-237: link spelling is shared with the real resolver in [`crate::links`],
+//! and oversized images use a bounded header probe from the worker inventory
+//! rather than file size alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use lmdv_md::{Block, DiagnosticCode, Inline, MdDoc};
 
-/// Referenced images larger than this are reported (32 MiB, the reader's cap).
+/// Referenced images larger than this are reported when their dimensions
+/// could not be verified (32 MiB, the reader's cap).
 pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+/// Decoded images with more pixels than this are reported (64 megapixels,
+/// `lmdv_io::path_policy::MAX_IMAGE_PIXELS`).
+pub const MAX_IMAGE_PIXELS: u64 = 64_000_000;
 
 /// The family a finding belongs to; the panel localizes its label via `key`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,24 +80,21 @@ impl Inventory {
         Self { files }
     }
 
-    /// Whether a path is present, trying the same extensions as link resolution.
+    /// Whether a path is present, trying exactly the spellings the real link
+    /// resolver probes (OI-237): the name itself, each Markdown extension and
+    /// `index`/`README`/`readme` inside the folder spelling.
     pub fn has(&self, relative: &str) -> bool {
         if relative.is_empty() {
             return false;
         }
         let path = relative.trim_start_matches("./");
-        if self.files.contains_key(path) {
-            return true;
-        }
-        for candidate in [format!("{path}.md"), format!("{path}/index.md"), format!("{path}/README.md")] {
-            if self.files.contains_key(candidate.as_str()) {
-                return true;
-            }
-        }
-        false
+        crate::links::local_spelling_candidates(path)
+            .iter()
+            .any(|candidate| self.files.contains_key(candidate.as_str()))
     }
 
-    /// The byte size of one file.
+    /// The raw metric of one file: a byte size, or a tagged pixel count from
+    /// the worker's bounded image-header probe.
     pub fn size(&self, relative: &str) -> Option<u64> {
         self.files.get(relative.trim_start_matches("./")).copied()
     }
@@ -98,11 +105,23 @@ impl Inventory {
     }
 }
 
-/// Computes every finding for `doc`.
+/// Computes every finding for `doc`, using the default pixel budget
+/// ([`MAX_IMAGE_PIXELS`]).
 ///
 /// `inventory` gates the three file-backed checks; `max_image_bytes` bounds the
-/// oversized-image report and is a parameter so tests need no large real file.
+/// unverified fallback and is a parameter so tests need no large real file.
 pub fn collect(doc: &MdDoc, inventory: Option<&Inventory>, max_image_bytes: u64) -> Vec<Finding> {
+    collect_with_limits(doc, inventory, max_image_bytes, MAX_IMAGE_PIXELS)
+}
+
+/// [`collect`] with an explicit pixel budget, so a tiny fixture can prove the
+/// dimension check without a real large image (OI-237).
+pub fn collect_with_limits(
+    doc: &MdDoc,
+    inventory: Option<&Inventory>,
+    max_image_bytes: u64,
+    max_pixels: u64,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     // Duplicate slugs: the parser deduplicates the *ids*, so the collision is
@@ -190,8 +209,10 @@ pub fn collect(doc: &MdDoc, inventory: Option<&Inventory>, max_image_bytes: u64)
 
     if let Some(files) = inventory {
         for (destination, line, source) in images {
-            if files.size(&destination).is_some_and(|size| size > max_image_bytes) {
-                findings.push(Finding { kind: FindingKind::OversizedImage, detail: destination, line, source });
+            if let Some(metric) = files.size(&destination)
+                && let Some(detail) = oversized_detail(&destination, metric, max_image_bytes, max_pixels)
+            {
+                findings.push(Finding { kind: FindingKind::OversizedImage, detail, line, source });
             }
         }
         for (path, _) in files.assets() {
@@ -248,62 +269,23 @@ fn collect_block_inlines<'a>(block: &'a Block, out: &mut Vec<&'a Inline>) {
     }
 }
 
-/// Normalizes a Markdown destination to a slash-separated relative path.
-///
-/// `None` for fragments, footnotes, empty destinations and absolute/remote
-/// schemes, which are outside a document's folder.
+/// Normalizes a Markdown destination to the relative path the real resolver
+/// probes (OI-237). The rules live in [`crate::links::local_destination_spelling`]
+/// so a diagnostic and a click cannot drift apart.
 fn normalize(destination: &str) -> Option<String> {
-    let trimmed = destination.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    let scheme = trimmed.split_once(':').map(|(scheme, _)| scheme);
-    if scheme.is_some_and(|scheme| {
-        scheme.eq_ignore_ascii_case("http")
-            || scheme.eq_ignore_ascii_case("https")
-            || scheme.eq_ignore_ascii_case("mailto")
-            || scheme.eq_ignore_ascii_case("tel")
-            || scheme.eq_ignore_ascii_case("data")
-            || scheme.eq_ignore_ascii_case("javascript")
-            || scheme.eq_ignore_ascii_case("vbscript")
-            || scheme.eq_ignore_ascii_case("file")
-            || scheme.eq_ignore_ascii_case("fn")
-    }) {
-        return None;
-    }
-    let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
-    let path = without_fragment.split('?').next().unwrap_or(without_fragment);
-    let decoded = percent_decode(path).replace('\\', "/");
-    let relative = decoded.trim_start_matches("./");
-    (!relative.is_empty()).then(|| relative.to_owned())
+    crate::links::local_destination_spelling(destination).map(|(relative, _)| relative)
 }
 
-fn percent_decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let Some(high) = hex(bytes[index + 1])
-            && let Some(low) = hex(bytes[index + 2])
-        {
-            out.push(high * 16 + low);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+/// The detail line for an oversized image, or `None` when the file is within
+/// budget. A tagged metric is a verified pixel count from the worker's bounded
+/// header probe; an untagged metric is a byte size and the detail says so
+/// explicitly, because the dimensions could not be checked.
+fn oversized_detail(destination: &str, metric: u64, max_bytes: u64, max_pixels: u64) -> Option<String> {
+    if metric & lmdv_io::diagnostics::IMAGE_PIXELS_FLAG != 0 {
+        let pixels = metric & !lmdv_io::diagnostics::IMAGE_PIXELS_FLAG;
+        (pixels > max_pixels).then(|| format!("{destination} ({pixels} pixels)"))
+    } else {
+        (metric > max_bytes).then(|| format!("{destination} ({metric} bytes, unverified)"))
     }
 }
 
@@ -388,11 +370,9 @@ mod tests {
         let doc = lmdv_md::parse("![big](assets/big.png)\n");
         let files = inventory(&[("assets/big.png", MAX_IMAGE_BYTES + 1), ("assets/unused.png", 3)]);
         let findings = collect(&doc, Some(&files), MAX_IMAGE_BYTES);
-        assert!(
-            findings
-                .iter()
-                .any(|finding| finding.kind == FindingKind::OversizedImage && finding.detail == "assets/big.png")
-        );
+        assert!(findings.iter().any(|finding| finding.kind == FindingKind::OversizedImage
+            && finding.detail.starts_with("assets/big.png")
+            && finding.detail.contains("unverified")));
         assert!(
             findings
                 .iter()
@@ -418,3 +398,9 @@ mod tests {
         assert_eq!(normalize("https://example.com/x.md"), None);
     }
 }
+
+// OI-237 regressions live in their own file; wired here so no shared manifest
+// or crate root needs a new module declaration.
+#[cfg(test)]
+#[path = "diagnostics_tests.rs"]
+mod diagnostics_tests;

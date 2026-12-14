@@ -795,14 +795,17 @@ pub fn scene_settings_shortcuts(state: &mut WindowState) {
 }
 
 /// The `settings-theme` headless scene: the token editor with a derived edit so
-/// the preview and the derived badge are both visible.
+/// the preview and the derived badge are both visible. OI-232: one edit is a
+/// kit-level colour (`bg_accent`) so the chrome, not just the article, changes.
 pub fn scene_settings_theme(state: &mut WindowState) {
     scene_settings(state);
     state.set_settings_page(SettingsPage::Theme);
     state.select_theme_token("text".into());
     state.patch_prefs(|prefs| {
         prefs.theme_edit = Some(lmdv_core::ThemeEdit {
-            colors: [("text".to_owned(), "#c0392b".to_owned())].into_iter().collect(),
+            colors: [("text".to_owned(), "#c0392b".to_owned()), ("bg_accent".to_owned(), "#8e44ad".to_owned())]
+                .into_iter()
+                .collect(),
             spacing: [("block_gap".to_owned(), 18.0)].into_iter().collect(),
         });
     });
@@ -900,5 +903,21 @@ mod tests {
         assert!(node(&tree, SETTINGS_THEME_IMPORT).is_some());
         assert!(node(&tree, SETTINGS_THEME_RESET).is_some());
         assert!(node(&tree, "settings-theme-derived").is_some(), "the derived badge is shown");
+        assert!(node(&tree, &format!("{SETTINGS_THEME_TOKEN}bg_accent")).is_some(), "kit tokens are listed");
+    }
+
+    #[test]
+    fn oi232_the_scene_edit_reaches_the_window_kit() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        scene_settings_theme(&mut state);
+        let prefs = state.shared().prefs().clone();
+        let edit = prefs.theme_edit.as_ref().expect("the scene derives a theme");
+        assert_eq!(edit.colors.get("bg_accent").map(String::as_str), Some("#8e44ad"));
+        let kit = crate::appearance::palette_with_edit(prefs.theme, false, prefs.theme_edit.as_ref());
+        let plain = crate::appearance::palette(prefs.theme, false);
+        assert_eq!(kit.c.bg_accent.hex(), "#8e44adff", "the kit-level edit applies to chrome");
+        assert_ne!(kit.c.bg_accent, plain.c.bg_accent, "the built-in kit is untouched");
+        assert_eq!(plain.c.bg_accent, crate::appearance::palette(prefs.theme, false).c.bg_accent);
     }
 }

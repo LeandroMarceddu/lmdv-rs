@@ -1396,11 +1396,14 @@ impl WindowState {
         true
     }
 
-    /// OI-227: starts the one-shot "Diff against HEAD" read for a file.
+    /// OI-227/OI-233: starts the one-shot "Diff against HEAD" read for a file.
     ///
-    /// The path is computed against the worktree root when the last status
-    /// carried one, otherwise against the browser root. Without a file or a
-    /// git snapshot there is no HEAD to compare and the request is a no-op.
+    /// The worker resolves the worktree root from the document's own path at
+    /// diff time, so this no longer depends on a prior `git status` request or
+    /// on the browser root (which may be a subfolder of the worktree). Without
+    /// a file-backed document there is no HEAD to compare and the request is a
+    /// no-op; a refusal still reaches [`Self::finish_git_head`], which shows the
+    /// localized notice and opens no compare.
     pub(crate) fn diff_against_head(&mut self) {
         let Some(path) = self.active_path() else { return };
         self.diff_against_head_for(&path);
@@ -1410,19 +1413,8 @@ impl WindowState {
         if self.browser.git_head_pending.is_some() {
             return;
         }
-        let base =
-            self.browser.git.as_ref().and_then(|status| status.root.clone()).or_else(|| self.browser.root.clone());
-        let Some(base) = base else {
-            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
-            return;
-        };
-        let relative = PathBuf::from(relative_path(&base, path));
-        if relative.components().any(|component| matches!(component, Component::ParentDir)) {
-            self.notice(lmdv_i18n::t!("msg.gitNoRepo"));
-            return;
-        }
         let Some(document) = self.active_tab().and_then(|tab| tab.document()).cloned() else { return };
-        let job = self.shared().jobs().git_head(self.worker().clone(), document.id, base, relative);
+        let job = self.shared().jobs().git_head_from_path(self.worker().clone(), document.id, path.to_path_buf());
         self.browser.git_head_pending = Some((document.id, job));
     }
 
@@ -2520,6 +2512,7 @@ mod oi227_tests {
 
     use super::*;
     use crate::test_support;
+    use std::process::Command;
 
     fn window(temp: &TempDir) -> WindowState {
         WindowState::new(test_support::shared(temp))
@@ -2583,5 +2576,53 @@ mod oi227_tests {
         assert_eq!(panel.right_text.as_deref(), Some("# Note\n\nCurrent.\n"));
         assert!(panel.restore.is_none(), "a HEAD diff never offers to write the file");
         assert!(!state.finish_git_head(8, doc, Ok("stale".to_owned())), "late answers are ignored");
+    }
+
+    #[test]
+    fn oi233_a_nested_file_diffs_head_without_a_prior_status_request() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let temp = TempDir::new().unwrap();
+        let repo = temp.path();
+        let git = |args: &[&str]| {
+            let status = Command::new("git").args(args).current_dir(repo).status().expect("git runs");
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.invalid"]);
+        git(&["config", "user.name", "Test"]);
+        let nested = repo.join("sub").join("deep folder");
+        std::fs::create_dir_all(&nested).unwrap();
+        let file = nested.join("note.md");
+        std::fs::write(&file, "# Note\n\nEarlier.\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "nested"]);
+        std::fs::write(&file, "# Note\n\nCurrent.\n").unwrap();
+
+        let mut state = window(&temp);
+        state.open_synthetic_file(file.clone(), "# Note\n\nCurrent.\n");
+        // The browser is rooted at the subfolder and there is no git snapshot:
+        // neither may be needed to start the HEAD read (OI-233).
+        state.browser.root = Some(nested.clone());
+        state.browser.git = None;
+        assert_eq!(state.browser.git_head_pending, None);
+        state.diff_against_head();
+        let (doc, job) = state.browser.git_head_pending.expect("a HEAD read started without a status request");
+
+        let head = lmdv_io::git_head_file_from_path(&file).expect("the worker resolves the same root");
+        assert_eq!(head, "# Note\n\nEarlier.\n");
+        assert!(state.finish_git_head(job, doc, Ok(head)));
+        let panel = state.ui.compare.as_ref().expect("the compare view opened");
+        assert_eq!(panel.left_text.as_deref(), Some("# Note\n\nEarlier.\n"));
+        assert_eq!(panel.right_text.as_deref(), Some("# Note\n\nCurrent.\n"));
+
+        // A refusal is still a localized notice and opens no compare (OI-233).
+        state.ui.notice = None;
+        state.ui.compare = None;
+        state.browser.git_head_pending = Some((doc, 99));
+        assert!(state.finish_git_head(99, doc, Err(lmdv_io::GitError::NotARepo.to_string())));
+        assert!(state.ui.notice.is_some(), "a refusal cannot be silent");
+        assert!(state.ui.compare.is_none(), "and no compare view opens on a refusal");
     }
 }

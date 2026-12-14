@@ -722,18 +722,20 @@
   clean the document's `assets/` folder and repeated names are uniquified;
   presentation slides render Markdown blocks; link peek anchors at the hovered
   link box; content search indexes untitled documents and activates by tab id.
-- Minor accepted limits: a footnote defined in another slide does not resolve
-  inside the current slide; a first-frame hover with no Rune rect uses the
-  generic peek anchor; failed asset cleanup is silent.
 - Eight more features (OI-221–OI-228) are fixed: selection stats, modified-on
   badge, Markdown diagnostics, save snapshots, custom shortcuts, live theme
-  editor, git-aware badges against HEAD and offline EPUB export. Accepted
-  limits: selection popup has a fixed anchor and shows UTC time-of-day in the
-  modified badge; diagnostics link resolution is simplified and oversized-image
-  checks use file size only; shortcut conflicts are refused rather than stolen
-  and keycaps outside Settings show shipped defaults; theme editing covers
-  article tokens only; EPUB has one TOC entry per document; git diff against
-  HEAD needs a prior status when the browser root is a subfolder.
+  editor, git-aware badges against HEAD and offline EPUB export.
+- Nine polish items (OI-229–OI-237) are fixed: local time in the badge,
+  selection-anchored stats via `Cx::selection_rects`, effective chords in all
+  keycaps, full kit palette, git HEAD diff from nested folders, nested EPUB nav,
+  cross-slide footnotes via bounded full-model rendering, no-rect peek hovers,
+  and diagnostics sharing the real link resolver plus a bounded pixel check.
+- Remaining accepted limits: failed asset cleanup is silent; shortcut conflicts
+  are refused and unbinding exists only in the model; diagnostics may still
+  mis-report a link resolved through a symlink and uses a byte-size `unverified`
+  fallback when a header cannot be decoded; EPUB nav labels are plain text;
+  every slide shows the complete footnote list and the 24 KB slide cap bounds
+  whole blocks.
 
 ## Next up
 

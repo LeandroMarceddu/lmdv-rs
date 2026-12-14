@@ -28,6 +28,12 @@ pub struct Slide {
     pub source: std::ops::Range<usize>,
     /// The first heading's source byte range, for click-to-source.
     pub heading_source: Option<std::ops::Range<usize>>,
+    /// The half-open range of top-level block indices this slide displays.
+    ///
+    /// The renderer draws the slide from the whole document model limited to
+    /// this range (OI-235), so a footnote defined on another slide still
+    /// resolves. `source` stays the byte range used by "Go to source".
+    pub blocks: std::ops::Range<usize>,
 }
 
 /// Split `doc` into slides, preserving source order. Always returns at least
@@ -125,7 +131,7 @@ fn slide_for(doc: &MdDoc, group: std::ops::Range<usize>) -> Slide {
 
     let mut title = String::new();
     let mut heading_source = None;
-    for index in group {
+    for index in group.clone() {
         if let Block::Heading { heading, .. } = &doc.blocks[index]
             && let Some(found) = doc.headings.get(*heading)
         {
@@ -140,7 +146,7 @@ fn slide_for(doc: &MdDoc, group: std::ops::Range<usize>) -> Slide {
         }
     }
 
-    Slide { title, source, heading_source }
+    Slide { title, source, heading_source, blocks: group }
 }
 
 /// Clamp a source range to the document, keeping its ends ordered.

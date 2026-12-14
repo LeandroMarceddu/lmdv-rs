@@ -18,6 +18,8 @@
 //!   Unix, a named mutex + named pipe on Windows.
 //! * [`git`] — OI-227's read-only worktree status and HEAD text through the
 //!   local `git` binary, on explicit request only; no polling or network.
+//! * [`time`] — the process's local calendar date and time of day (X-14,
+//!   OI-104, OI-229), via `localtime_r` or Windows local time; no new crate.
 //! * [`update`] — ADR-029's single read-only latest-release `GET`; no download.
 //! * [`assoc`] — making lmdv the default Markdown handler: the Windows
 //!   registry registration with the Default apps hand-off, and the Linux XDG
@@ -36,13 +38,18 @@ pub mod path_policy;
 pub mod read;
 pub mod snapshots;
 pub mod store;
+pub mod time;
 pub mod tree;
 pub mod update;
 pub mod watch;
 pub mod write;
 
+pub use diagnostics::IMAGE_PIXELS_FLAG;
 pub use dirs::{AppDirs, DirsIssue, ResolvedDirs, documents_dir};
-pub use git::{GIT_TIMEOUT, GitError, GitFileStatus, GitStatus, git_head_file, git_status};
+pub use git::{
+    GIT_TIMEOUT, GitError, GitFileStatus, GitStatus, git_head_file, git_head_file_from_path, git_status,
+    git_worktree_root,
+};
 pub use launch::{Launch, absolute_lexical, parse_args};
 pub use path_policy::{
     LinkResolution, PathError, PathPolicy, ResolvedFile, network_share, on_document_share, reject_network_or_device,
@@ -53,6 +60,7 @@ pub use snapshots::{
     MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_TOTAL_BYTES, MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotMeta, key_for,
     list as list_snapshots, load as load_snapshot, record as record_snapshot, snapshot_dir,
 };
+pub use time::{LocalCivil, local_civil_date, local_time_of_day, time_of_day_at};
 pub use tree::{SearchHit, TreeEntry, TreeError, TreeListing, is_markdown_name, list_tree, search_tree};
 pub use write::{SaveOutcome, WriteError, save_document};
 
@@ -286,101 +294,6 @@ fn file_url(path: &std::path::Path) -> Option<String> {
     Some(url)
 }
 
-// ---- the process's local calendar date (X-14) ----------------------------
-
-/// The local calendar date `(year, month, day)` for `unix_secs` in the
-/// process's time zone.
-///
-/// The export header names the user's day, not UTC's: a print at 23:30 must
-/// not be dated tomorrow (X-14, OI-104). `None` when the platform has no
-/// time-zone data (the caller keeps the UTC date).
-#[cfg(unix)]
-pub fn local_civil_date(unix_secs: u64) -> Option<(i64, u32, u32)> {
-    let time = unix_secs.min(i64::MAX as u64) as libc::time_t;
-    // SAFETY: `time` and `tm` are valid for the call; `localtime_r` only writes
-    // through `tm`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let filled = unsafe { libc::localtime_r(&time, &mut tm) };
-    if filled.is_null() {
-        return None;
-    }
-    let month = u32::try_from(tm.tm_mon + 1).ok()?;
-    let day = u32::try_from(tm.tm_mday).ok()?;
-    Some((i64::from(tm.tm_year) + 1900, month, day))
-}
-
-/// The local calendar date `(year, month, day)` for `unix_secs` in the
-/// process's time zone (see the Unix implementation).
-///
-/// Windows converts the UTC instant through the current zone with
-/// `SystemTimeToTzSpecificLocalTime`, so daylight saving follows the zone's
-/// own rules rather than a fixed offset.
-#[cfg(windows)]
-pub fn local_civil_date(unix_secs: u64) -> Option<(i64, u32, u32)> {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct SystemTime {
-        year: u16,
-        month: u16,
-        day_of_week: u16,
-        day: u16,
-        hour: u16,
-        minute: u16,
-        second: u16,
-        milliseconds: u16,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn SystemTimeToTzSpecificLocalTime(
-            time_zone: *const std::ffi::c_void,
-            universal: *const SystemTime,
-            local: *mut SystemTime,
-        ) -> i32;
-    }
-
-    let (year, month, day) = civil_from_days((unix_secs / 86_400) as i64);
-    if !(1601..=30_827).contains(&year) {
-        return None;
-    }
-    let rest = unix_secs % 86_400;
-    let utc = SystemTime {
-        year: year as u16,
-        month: month as u16,
-        day: day as u16,
-        hour: (rest / 3_600) as u16,
-        minute: ((rest / 60) % 60) as u16,
-        second: (rest % 60) as u16,
-        ..SystemTime::default()
-    };
-    let mut local = SystemTime::default();
-    // SAFETY: both SYSTEMTIME values are initialized and live for the call;
-    // a null time-zone pointer means the current zone, as documented.
-    let converted = unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) };
-    (converted != 0).then(|| (i64::from(local.year), u32::from(local.month), u32::from(local.day)))
-}
-
-/// A proleptic Gregorian date from days since 1970-01-01 (Howard Hinnant's
-/// `civil_from_days`).
-#[cfg(windows)]
-fn civil_from_days(days: i64) -> (i64, usize, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as usize;
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
-/// No time-zone data on this target: the caller keeps the UTC date.
-#[cfg(not(any(unix, windows)))]
-pub fn local_civil_date(_unix_secs: u64) -> Option<(i64, u32, u32)> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,46 +372,5 @@ mod tests {
         std::fs::write(&path, b"%PDF-").unwrap();
         remove_file(&path).unwrap();
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn the_local_date_is_a_real_calendar_day_next_to_utc() {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-        let Some((year, month, day)) = local_civil_date(now) else {
-            // No time-zone data: the caller keeps the UTC date.
-            return;
-        };
-        assert!((2024..=2100).contains(&year), "{year}");
-        assert!((1..=12).contains(&month), "{month}");
-        assert!((1..=31).contains(&day), "{day}");
-        // A user's day is at most one day away from the UTC day.
-        let (utc_year, utc_month, utc_day) = civil_days((now / 86_400) as i64);
-        let delta = days_from_civil(year, month, day) - days_from_civil(utc_year, utc_month, utc_day);
-        assert!((-1..=1).contains(&delta), "the local day is within one day of UTC, got {delta}");
-    }
-
-    /// A test copy of the date arithmetic: the UTC day for `days` since the
-    /// epoch.
-    fn civil_days(days: i64) -> (i64, u32, u32) {
-        let z = days + 719_468;
-        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-        let year = yoe + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-        (if month <= 2 { year + 1 } else { year }, month, day)
-    }
-
-    /// A test copy of the inverse of `civil_days`.
-    fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-        let era = if year >= 0 { year } else { year - 399 } / 400;
-        let yoe = year - era * 400;
-        let month = i64::from(month);
-        let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
     }
 }

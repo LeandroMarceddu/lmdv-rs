@@ -2,8 +2,9 @@
 //!
 //! Everything here runs on a worker. The program has a fixed name, a fixed
 //! argument list and a fixed working directory: no shell parses anything and a
-//! file name can never become a switch. Only two commands are ever run —
-//! `git status --porcelain=v1 -z` and `git show HEAD:<path>` — and neither writes
+//! file name can never become a switch. Only three commands are ever run —
+//! `git status --porcelain=v1 -z`, `git rev-parse --show-toplevel` and
+//! `git show HEAD:<path>` — and neither writes
 //! to the repository, talks to a network or polls on its own. The caller decides
 //! when to ask; a refusal is returned as [`GitError`] and the UI leaves its
 //! badges alone.
@@ -141,13 +142,31 @@ fn git_status_with(program: &str, folder: &Path) -> Result<GitStatus, GitError> 
     let mut status = parse_porcelain_v1_z(&raw);
     // The second, optional read only resolves the folder for path matching; its
     // failure never discards a status we already have.
-    if let Ok(root) = run_git(program, folder, &["rev-parse", "--show-toplevel"]) {
-        let text = String::from_utf8_lossy(&root).trim().to_owned();
-        if !text.is_empty() {
-            status.root = Some(PathBuf::from(text));
-        }
+    if let Ok(root) = git_worktree_root_with(program, folder) {
+        status.root = Some(root);
     }
     Ok(status)
+}
+
+/// The worktree root that contains `folder`, as `git` reports it (OI-233).
+///
+/// One fixed-argv `git rev-parse --show-toplevel` with `folder` as the child's
+/// working directory — the folder is never an argument. This is deliberately a
+/// separate read so "Diff against HEAD" can resolve its root from the current
+/// document without depending on a prior status request or on the browser's
+/// (possibly subfolder) root.
+pub fn git_worktree_root(folder: &Path) -> Result<PathBuf, GitError> {
+    git_worktree_root_with(GIT_PROGRAM, folder)
+}
+
+fn git_worktree_root_with(program: &str, folder: &Path) -> Result<PathBuf, GitError> {
+    let raw = run_git(program, folder, &["rev-parse", "--show-toplevel"])?;
+    let decoded = String::from_utf8_lossy(&raw);
+    let text = decoded.trim();
+    if text.is_empty() {
+        return Err(GitError::NotARepo);
+    }
+    Ok(PathBuf::from(text))
 }
 
 /// Reads the committed version of one tracked file: `git show HEAD:<path>`.
@@ -166,6 +185,39 @@ fn git_head_file_with(program: &str, folder: &Path, relative: &Path) -> Result<S
     let args = ["show", spec.as_str()];
     let raw = run_git(program, folder, &args)?;
     Ok(String::from_utf8_lossy(&raw).into_owned())
+}
+
+/// Reads `HEAD:<path>` for one document, resolving its worktree root at call
+/// time from the document's own folder (OI-233).
+///
+/// `git show HEAD:…` always names a path relative to the repository root, not
+/// to the child's working directory. A browser rooted in a subfolder therefore
+/// cannot build that path from its own root; here `git rev-parse
+/// --show-toplevel` runs in the document's folder and the relative path is
+/// measured from the returned root. No prior status request is needed. A
+/// refusal is the usual [`GitError`], which the caller turns into a notice.
+pub fn git_head_file_from_path(file: &Path) -> Result<String, GitError> {
+    git_head_file_from_path_with(GIT_PROGRAM, file)
+}
+
+fn git_head_file_from_path_with(program: &str, file: &Path) -> Result<String, GitError> {
+    let folder = file.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let root = git_worktree_root_with(program, folder)?;
+    let relative = relative_to_root(file, &root).ok_or(GitError::NotARepo)?;
+    git_head_file_with(program, &root, &relative)
+}
+
+/// `file` relative to the worktree root its folder reported.
+///
+/// The document's spelling and git's root are usually both canonical; when
+/// they are not, canonicalize both to recover the same relative path.
+fn relative_to_root(file: &Path, root: &Path) -> Option<PathBuf> {
+    if let Ok(relative) = file.strip_prefix(root) {
+        return Some(relative.to_path_buf());
+    }
+    let canonical_file = std::fs::canonicalize(file).ok()?;
+    let canonical_root = std::fs::canonicalize(root).ok()?;
+    canonical_file.strip_prefix(&canonical_root).ok().map(Path::to_path_buf)
 }
 
 /// Runs one `git` command with fixed arguments and a bounded lifetime.
@@ -359,5 +411,46 @@ mod tests {
         let raw = b"?? - odd name.md\0";
         let status = parse_porcelain_v1_z(raw);
         assert_eq!(status.get(Path::new("- odd name.md")), Some(GitFileStatus::Untracked));
+    }
+
+    #[test]
+    fn a_nested_document_resolves_its_root_without_a_prior_status_request() {
+        if git_or_skip().is_none() {
+            return;
+        }
+        let dir = temp_dir();
+        let root = dir.path();
+        git(root, &["init", "-q"]);
+        git(root, &["config", "user.email", "test@example.invalid"]);
+        git(root, &["config", "user.name", "Test"]);
+
+        let nested = root.join("sub").join("deep folder");
+        std::fs::create_dir_all(&nested).unwrap();
+        let file = nested.join("- note.md");
+        std::fs::write(&file, "committed\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "-m", "nested"]);
+        std::fs::write(&file, "worktree edit\n").unwrap();
+
+        // No `git_status` call anywhere: the root comes from the document.
+        assert_eq!(git_worktree_root(&nested).unwrap(), std::fs::canonicalize(root).unwrap());
+        assert_eq!(git_head_file_from_path(&file).unwrap(), "committed\n");
+        // A name beginning with a dash is still one path, not a switch.
+        assert!(git_head_file_from_path(&nested.join("missing.md")).is_err());
+    }
+
+    #[test]
+    fn a_document_outside_a_worktree_is_a_clear_refusal() {
+        if git_or_skip().is_none() {
+            return;
+        }
+        let path = std::path::PathBuf::from(format!("/tmp/lmdv-git-norepo-head-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let file = path.join("note.md");
+        std::fs::write(&file, "no repo\n").unwrap();
+        let error = git_head_file_from_path(&file).unwrap_err();
+        std::fs::remove_dir_all(&path).ok();
+        assert_eq!(error, GitError::NotARepo);
     }
 }

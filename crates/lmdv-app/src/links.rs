@@ -190,7 +190,17 @@ impl WindowState {
     /// local Markdown link whose target is already open (and parsed) produces a
     /// card: no tab is opened and no file is read here. Activation still
     /// travels through [`Self::open_link`].
+    ///
+    /// OI-236: Rune can report a hover before the link's box has been measured
+    /// (the first frame of a hover). Without a box the view would anchor the
+    /// card at a generic `(0, 0)` point, so the peek stays hidden until a real
+    /// rect arrives, then follows it. A `None` dest (the pointer left the
+    /// link) clears it as before.
     pub(crate) fn show_link_peek(&mut self, dest: Option<&str>, rect: Option<[f32; 4]>) {
+        let Some(rect) = rect else {
+            self.ui.link_peek = None;
+            return;
+        };
         self.ui.link_peek = dest.and_then(|dest| self.link_peek_for(dest, rect));
     }
 
@@ -199,8 +209,9 @@ impl WindowState {
         self.ui.link_peek = None;
     }
 
-    /// Builds a peek from the in-memory registry and parse cache.
-    fn link_peek_for(&self, dest: &str, rect: Option<[f32; 4]>) -> Option<crate::window::LinkPeek> {
+    /// Builds a peek from the in-memory registry and parse cache, anchored at
+    /// the hovered link's measured box.
+    fn link_peek_for(&self, dest: &str, rect: [f32; 4]) -> Option<crate::window::LinkPeek> {
         let LinkTarget::Local { path, markdown: true, .. } = self.classify_link(dest) else { return None };
         let doc = {
             let docs = self.shared.docs();
@@ -213,8 +224,8 @@ impl WindowState {
             title: preview.title,
             summary: preview.summary,
             line: preview.line,
-            anchor_key: crate::peek::anchor_key(rect),
-            rect,
+            anchor_key: crate::peek::anchor_key(Some(rect)),
+            rect: Some(rect),
         })
     }
 
@@ -739,6 +750,103 @@ pub fn is_markdown(path: &Path) -> bool {
         .is_some_and(|extension| MARKDOWN_EXTENSIONS.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
+// ---- OI-237: pure spelling rules shared with the diagnostics engine --------
+
+/// A Markdown destination resolved to the relative spelling the real resolver
+/// probes in the document folder, plus its `#fragment` (OI-237).
+///
+/// This is the spelling half of [`WindowState::local_target`] factored into a
+/// pure function: split the fragment first, then the query (M-24/L-15), decode
+/// one layer of percent escapes with [`lmdv_md::decode_url_path`], use `/` on
+/// every platform and resolve `.`/`..` lexically. `None` for anything
+/// [`WindowState::classify_link`] does not look up as a local file: in-page,
+/// footnote and action targets, any `scheme:` (external, refused or ignored),
+/// a network/device spelling, an absolute path or an empty destination.
+///
+/// No filesystem, Rune or window state is touched, so the diagnostics engine
+/// can apply exactly the same spelling rules as navigation without probing
+/// the disk itself. Candidate probing stays in [`local_spelling_candidates`].
+pub(crate) fn local_destination_spelling(dest: &str) -> Option<(String, Option<String>)> {
+    let dest = dest.trim();
+    if dest.is_empty() || dest.starts_with('#') {
+        return None;
+    }
+    // Renderer pseudo-targets: none of them names a file in the folder.
+    for prefix in ["fn:", "fnref:", "copy-code:", "details:", "media:", "image:"] {
+        if dest.starts_with(prefix) {
+            return None;
+        }
+    }
+    // classify_link treats every `scheme:` as external, refused or silently
+    // ignored (L-02); a lone letter is a refused drive-relative spelling
+    // (M-31). Neither is a local-file lookup.
+    if let Some((scheme, _)) = dest.split_once(':')
+        && (scheme.is_empty() || scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
+    {
+        return None;
+    }
+    if is_network_spelling(dest) {
+        return None;
+    }
+    let (path, fragment) = match dest.split_once('#') {
+        Some((path, fragment)) if !fragment.is_empty() => (path, Some(fragment.to_owned())),
+        Some((path, _)) => (path, None),
+        None => (dest, None),
+    };
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    if path.is_empty() {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(path);
+    let slash = decoded.replace('\\', "/");
+    // An absolute spelling is resolved against the filesystem root, never
+    // found in a relative document-folder inventory.
+    if slash.starts_with('/') {
+        return None;
+    }
+    Some((lexical_relative(&slash)?, fragment))
+}
+
+/// Lexically resolves `.`/`..` in a slash-separated relative spelling.
+///
+/// A `..` that would leave the document folder yields `None`: such a target is
+/// outside the inventory a diagnostics scan can see.
+fn lexical_relative(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// The relative spellings [`lmdv_io::resolve_document_link`] probes, in order
+/// (OI-237): the spelling itself, the spelling with each Markdown extension
+/// appended, then `index`, `README` and `readme` with each extension inside
+/// the spelling. Case follows the filesystem; names are never lowercased.
+///
+/// This mirrors `path_policy::link_candidates` exactly so a diagnostics
+/// "broken link" finding uses the same four families of spelling as a real
+/// click, rather than the old hand-written exact/`.md`/`index`/`README` list.
+pub(crate) fn local_spelling_candidates(relative: &str) -> Vec<String> {
+    let mut candidates = Vec::with_capacity(1 + lmdv_io::tree::MARKDOWN_EXTENSIONS.len() * 4);
+    candidates.push(relative.to_owned());
+    for extension in lmdv_io::tree::MARKDOWN_EXTENSIONS {
+        candidates.push(format!("{relative}.{extension}"));
+    }
+    for name in ["index", "README", "readme"] {
+        for extension in lmdv_io::tree::MARKDOWN_EXTENSIONS {
+            candidates.push(format!("{relative}/{name}.{extension}"));
+        }
+    }
+    candidates
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -786,6 +894,78 @@ mod tests {
 
     fn canonical(path: &Path) -> PathBuf {
         std::fs::canonicalize(path).unwrap()
+    }
+
+    #[test]
+    fn pure_local_spelling_applies_the_navigation_rules() {
+        assert_eq!(local_destination_spelling("note"), Some(("note".to_owned(), None)));
+        assert_eq!(local_destination_spelling("guide/"), Some(("guide".to_owned(), None)));
+        assert_eq!(
+            local_destination_spelling("./a/b%20c.md#top"),
+            Some(("a/b c.md".to_owned(), Some("top".to_owned())))
+        );
+        assert_eq!(
+            local_destination_spelling("next.md?plain=1#part"),
+            Some(("next.md".to_owned(), Some("part".to_owned())))
+        );
+        assert_eq!(local_destination_spelling("a/../b.md"), Some(("b.md".to_owned(), None)));
+        assert_eq!(local_destination_spelling("sub\\dir\\pic.png"), Some(("sub/dir/pic.png".to_owned(), None)));
+        assert_eq!(local_destination_spelling("100% done.md"), Some(("100% done.md".to_owned(), None)));
+
+        for refused in [
+            "",
+            "#top",
+            "fn:1",
+            "fnref:1",
+            "copy-code:0",
+            "details:x",
+            "media:x",
+            "image:b:1",
+            "https://example.com/x.md",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:x",
+            "C:x",
+            "//host/share/a.md",
+            r"\\host\share\a.md",
+            "/abs/path.md",
+            "../escape.md",
+        ] {
+            assert_eq!(local_destination_spelling(refused), None, "{refused} must not be a local lookup");
+        }
+    }
+
+    #[test]
+    fn pure_spelling_agrees_with_the_real_link_classifier() {
+        let temp = TempDir::new().unwrap();
+        let index = write(&temp, "index.md");
+        let mut state = window(&temp);
+        open_file(&mut state, index.clone());
+        let root = canonical(&index).parent().unwrap().to_path_buf();
+
+        for dest in ["note", "next.markdown", "drawing.png", "./a/b%20c.md#part", "guide/", "a/../b.md"] {
+            let (relative, fragment) = local_destination_spelling(dest).unwrap_or_else(|| panic!("{dest}"));
+            let expected = lmdv_io::absolute_lexical(&root.join(&relative));
+            match state.classify_link(dest) {
+                LinkTarget::Local { path, fragment: actual, .. } => {
+                    assert_eq!(path, expected, "{dest}: the pure helper must name the real path");
+                    assert_eq!(actual, fragment, "{dest}: the pure helper must carry the real fragment");
+                }
+                other => panic!("{dest} classified as {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn candidate_spellings_cover_every_resolver_family() {
+        let candidates = local_spelling_candidates("note");
+        assert_eq!(candidates.len(), 1 + 8 + 3 * 8);
+        assert!(candidates.iter().any(|candidate| candidate == "note"));
+        assert!(candidates.iter().any(|candidate| candidate == "note.markdown"));
+        assert!(candidates.iter().any(|candidate| candidate == "note.mdtxt"));
+        for name in ["index", "README", "readme"] {
+            assert!(candidates.iter().any(|candidate| candidate.as_str() == format!("note/{name}.md")));
+        }
     }
 
     /// A valid 1x1 PNG, for L-06's decode test.
@@ -1927,6 +2107,59 @@ mod tests {
             anchor_rect(&runtime, &second_key),
             [second_rect[0], second_rect[1] + second_rect[3], 0.0, 0.0],
             "the popover is anchored to the new link's position"
+        );
+    }
+
+    /// OI-236: a first-frame hover Rune reports before the link box was
+    /// measured must not draw a generic anchor at `(0, 0)`. The card waits for
+    /// the real rect, follows it, and clears when the hover ends.
+    #[test]
+    fn the_peek_waits_for_a_real_rect_before_drawing_an_anchor() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("index.md"), "See [the target](./target.md) here.\n");
+        state.open_synthetic_file(temp.path().join("target.md"), "# Target\n\nA short preview paragraph.\n");
+
+        // First frame: a hover with no measured box. No peek, so no popover and
+        // no generic anchor element anywhere in the tree.
+        state.show_link_peek(Some("./target.md"), None);
+        assert!(state.link_peek().is_none(), "a hover with no rect stays hidden");
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 2.0));
+        // Build the frames before checking the tree, mirroring the real loop.
+        runtime.frame(0.0);
+        assert!(
+            runtime.elements().iter().all(|element| {
+                element.key.as_deref() != Some("link-peek")
+                    && !element.key.as_deref().unwrap_or_default().starts_with("link-peek-anchor")
+            }),
+            "no generic (0,0) anchor is drawn before a rect arrives: {:?}",
+            runtime.elements()
+        );
+
+        // Next frame: the real box arrives, and the card anchors at it.
+        let rect = [140.0, 220.0, 120.0, 18.0];
+        runtime.update(|state, _| state.show_link_peek(Some("./target.md"), Some(rect)));
+        runtime.frame(1.0 / 60.0);
+        let peek = runtime.state.link_peek().expect("the peek now shows");
+        assert_eq!(peek.rect, Some(rect));
+        let anchor = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(peek.anchor_key.as_str()))
+            .expect("the hidden anchor is in the tree");
+        assert_eq!(anchor.rect, [rect[0], rect[1] + rect[3], 0.0, 0.0]);
+
+        // Hover ends: the card and its anchor leave.
+        runtime.update(|state, _| state.show_link_peek(None, None));
+        runtime.frame(1.0 / 60.0);
+        assert!(runtime.state.link_peek().is_none(), "leaving the link clears the peek");
+        assert!(
+            runtime.elements().iter().all(|element| {
+                element.exiting
+                    || (element.key.as_deref() != Some("link-peek")
+                        && !element.key.as_deref().unwrap_or_default().starts_with("link-peek-anchor"))
+            }),
+            "the anchor leaves with the peek (a fading exit is allowed)"
         );
     }
 }

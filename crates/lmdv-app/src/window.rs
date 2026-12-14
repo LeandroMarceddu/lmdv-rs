@@ -481,8 +481,10 @@ pub struct LinkPeek {
     pub summary: String,
     pub line: usize,
     /// The hovered link's hit line box in window points, as Rune reported it
-    /// (OI-219). The view puts a zero-size anchor there; `None` is the first
-    /// frame before a box has been measured.
+    /// (OI-219). The view puts a zero-size anchor there. OI-236: a peek is only
+    /// stored once a box has been measured, so a shown peek always carries
+    /// `Some(rect)`; a hover with no box stays hidden rather than anchoring at
+    /// a generic `(0, 0)` point.
     pub rect: Option<[f32; 4]>,
     /// The element key of that hidden anchor. It changes when the pointer
     /// moves to another link, so the card follows the link instead of the
@@ -857,6 +859,18 @@ pub struct WindowState {
     /// OI-221: the active tab's non-empty text selection and its stats. `None`
     /// as soon as the selection clears, so the popup leaves with it.
     pub(crate) selection_stats: Option<(lmdv_core::TabId, crate::reading_meta::SelectionStats)>,
+    /// OI-230: whether a press is still making the selection (a drag, or the
+    /// press of a double-click). The popup waits for the release; the
+    /// `on_selection_change` handler on the content pane records it.
+    pub(crate) selection_stats_dragging: bool,
+    /// OI-230: `TextSelection::backward` from the last change. The focus (where
+    /// the pointer is) comes before the anchor for a backward selection, so
+    /// the popup anchors at the first selection box; otherwise the last.
+    pub(crate) selection_stats_backward: bool,
+    /// OI-230: the content pane's drawn rect (`on_drawn_layout`). Compared with
+    /// its unscaled `Cx::layout` rect, it yields any ancestor scale to map
+    /// selection layout boxes into root-layer window points.
+    pub(crate) selection_surface_drawn: std::cell::Cell<Option<[f32; 4]>>,
     /// Debug-only: `--scene selection-stats` injects a selection that no `Tx`
     /// can hold in headless mode, so `poll` must not clear it.
     pub(crate) selection_stats_scene: bool,
@@ -1007,6 +1021,9 @@ impl WindowState {
             tab_list: crate::tab_list::TabListState::default(),
             tab_card: crate::tab_card::TabCardState::default(),
             selection_stats: None,
+            selection_stats_dragging: false,
+            selection_stats_backward: false,
+            selection_surface_drawn: std::cell::Cell::new(None),
             selection_stats_scene: false,
             navigation: crate::nav::NavigationState::default(),
             tab_recent: Vec::new(),
@@ -3486,12 +3503,22 @@ impl WindowState {
         if self.selection_stats_scene {
             return false;
         }
+        // OI-230: a toolbar over a selection waits for the press to be
+        // released. While a drag is making the selection, keep the popup
+        // hidden; the `on_selection_change` handler calls us again on release.
+        if self.selection_stats_dragging {
+            return self.selection_stats.take().is_some();
+        }
         let Some(tab) = self.active_tab() else {
             return self.selection_stats.take().is_some();
         };
         let (id, mode) = (tab.id, tab.view.mode);
+        let mut backward = false;
         let text = match mode {
             Mode::Viewer => tx.text_selection().and_then(|selection| {
+                // `backward` is the focus end: first box for a selection made
+                // up/left, last otherwise (OI-230).
+                backward = selection.backward();
                 if selection.text().is_empty()
                     || !selection.texts().iter().any(|text| crate::reader_find::selection_in_article(text.path()))
                 {
@@ -3500,10 +3527,23 @@ impl WindowState {
                 Some(selection.text().to_owned())
             }),
             Mode::Editor => tab.view.editor.as_ref().and_then(|editor| {
+                // The focused field's own direction is the editor's focus end.
+                // `on_selection_change` does not always fire for a text field,
+                // so read it from the session here (OI-230).
+                let edit = if editor.block_mode_active() {
+                    editor
+                        .block_editor()
+                        .and_then(|blocks| blocks.block(editor.active_block().unwrap_or(0)).or_else(|| blocks.block(0)))
+                        .map(|block| &block.edit)
+                } else {
+                    Some(&editor.edit)
+                };
+                backward = edit.is_some_and(|edit| edit.focus < edit.anchor);
                 let range = editor.selection();
                 (!range.is_empty()).then(|| editor.text().get(range)).flatten().map(str::to_owned)
             }),
         };
+        self.selection_stats_backward = backward;
         let next = text
             .map(|text| crate::reading_meta::SelectionStats::from_text(&text))
             .filter(|stats| !stats.is_empty())
