@@ -781,11 +781,21 @@
   intercept pointer picks. `RUNE_LINUX_FRAME=0` stays opaque/native. Recorded
   as OI-253 that X11 corners need a compositing manager and Windows 11 rounding
   is unverified. Goldens regenerated again (rounded RGBA corners + border).
+- Drag regions: only the 32 pt titlebar moves the window now. The toolbar's
+  trailing controls sit in a `no_window_drag` rail, layer shields cover the
+  toolbar's blank band and the 8 pt strip above the main card, the browser pane
+  shifts up over SplitView's empty 56 pt sidebar band (no gap above the folder
+  header; its `no_window_drag` root covers the band) and tab slots no longer
+  drag. `titlebar_tests::only_the_titlebar_drags_the_window` presses the
+  titlebar, toolbar blank, toolbar gap, strip, sidebar band and a tab slot and
+  asserts the emitted titlebar action. Recorded as OI-254 that this relies on
+  SplitView/Toolbar internals until upstream exposes a drag opt-out.
 - Open follow-ups: OI-251 (Linux captions use Rune's internal
   `rune-frame`/`rune-caption` modal-exemption keys), OI-252 (Windows caption
-  glyph polarity not wired to the sepia/black palette yet) and OI-253 (Linux
+  glyph polarity not wired to the sepia/black palette yet), OI-253 (Linux
   rounded corners need a compositing manager on X11; Windows 11 rounding
-  unverified). Windows/macOS runtime
+  unverified) and OI-254 (drag-region suppression relies on SplitView/Toolbar
+  internals). Windows/macOS runtime
   checks remain manual; CI compiles Windows. The window-frame parity rows need a
   re-audit against the new chrome.
 

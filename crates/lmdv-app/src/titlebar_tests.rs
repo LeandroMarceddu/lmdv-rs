@@ -433,3 +433,73 @@ fn the_titlebar_buttons_stay_live_while_a_modal_is_open() {
     click(&mut runtime, "window-caption-close");
     assert!(runtime.state.ui.close_requested, "the window control works above the modal");
 }
+
+#[test]
+fn only_the_titlebar_drags_the_window() {
+    lmdv_i18n::with_locale("en", || {
+        use rune::TitlebarAction;
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_reader(&mut state);
+        state.left.set_open(true);
+        state.right.set_open(true);
+        let mut runtime = runtime_for(state);
+        for _ in 0..90 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let elements = runtime.elements();
+        let rect = |key: &str| element(&elements, key).rect;
+        let browser = rect("browser-pane");
+        assert!(
+            browser[1].abs() <= TITLEBAR_HEIGHT + 0.5,
+            "the sidebar content starts under the titlebar: {browser:?}"
+        );
+        assert!((browser[1] + browser[3] - 760.0).abs() < 1.5, "the sidebar content reaches the bottom: {browser:?}");
+        let toolbar = rect("toolbar");
+        let rail = rect("toolbar-rail");
+        let strip = rect("titlebar-strip");
+        assert!(has_key(&elements, "toolbar-drag-shield-leading"));
+        assert!(has_key(&elements, "toolbar-drag-shield-trailing"));
+        assert!(has_key(&elements, "titlebar-strip-drag-shield"));
+
+        // Linux defers a drag press until the pointer moves past its threshold;
+        // move 12 pt after the press and read the emitted titlebar action.
+        let press = |runtime: &mut Runtime<WindowState>, x: f32, y: f32| -> Option<TitlebarAction> {
+            runtime.pointer_move(x, y);
+            runtime.pointer_down(x, y);
+            runtime.pointer_move(x + 12.0, y);
+            runtime.frame(1.0 / 60.0);
+            let action = runtime.take_titlebar_action();
+            runtime.pointer_up(x + 12.0, y);
+            runtime.frame(1.0 / 60.0);
+            action
+        };
+
+        // The title row is the only drag region.
+        assert_eq!(press(&mut runtime, 500.0, TITLEBAR_HEIGHT / 2.0), Some(TitlebarAction::Drag), "titlebar drags");
+        // The toolbar's blank middle (covered by the leading shield).
+        let blank = ((toolbar[0] + 40.0 + rail[0]) / 2.0, toolbar[1] + toolbar[3] / 2.0);
+        assert!(blank.0 > toolbar[0] && blank.0 < rail[0]);
+        assert_eq!(press(&mut runtime, blank.0, blank.1), None, "toolbar blank must not drag");
+        // The gap between two toolbar controls lives in the no-drag rail.
+        let save = rect("save-toolbar");
+        let reading = rect("reading-settings-toolbar");
+        let gap_x = (save[0] + save[2] + reading[0]) / 2.0;
+        let gap_y = save[1] + save[3] / 2.0;
+        assert_eq!(press(&mut runtime, gap_x, gap_y), None, "a toolbar gap must not drag");
+        // The strip above the main pane and the sidebar's top band must not drag.
+        assert_eq!(press(&mut runtime, strip[0] + strip[2] / 2.0, strip[1] + strip[3] / 2.0), None, "strip");
+        assert_eq!(press(&mut runtime, 150.0, TITLEBAR_HEIGHT + 8.0), None, "sidebar band");
+        // A single tab's slot no longer drags the window either.
+        let tab = elements
+            .iter()
+            .find(|element| element.path.contains("/t-tab-") && element.path.ends_with("/pill"))
+            .or_else(|| {
+                elements.iter().find(|element| element.key.as_deref().is_some_and(|k| k.starts_with("t-tab-")))
+            });
+        if let Some(tab) = tab {
+            let (x, y) = (tab.rect[0] + tab.rect[2] / 2.0, tab.rect[1] + tab.rect[3] / 2.0);
+            assert_eq!(press(&mut runtime, x, y), None, "a tab slot must not drag");
+        }
+    });
+}

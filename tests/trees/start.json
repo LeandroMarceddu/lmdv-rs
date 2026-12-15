@@ -131,88 +131,88 @@
                                                 ],
                                                 "children": [
                                                   {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus",
-                                                      "expand"
-                                                    ],
                                                     "bounds": [
                                                       925.2,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Toggle file browser",
-                                                    "key": "toggle-browser",
-                                                    "name": "Toggle file browser",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+B",
-                                                    "states": [
-                                                      "collapsed"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus"
-                                                    ],
-                                                    "bounds": [
-                                                      953.2,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Open file…",
-                                                    "key": "open-file-toolbar",
-                                                    "name": "Open file…",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+O"
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus",
-                                                      "expand"
-                                                    ],
-                                                    "bounds": [
-                                                      981.2,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Edit",
-                                                    "key": "edit-toggle",
-                                                    "name": "Edit",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+E",
-                                                    "states": [
-                                                      "collapsed"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "bounds": [
-                                                      1009.2,
-                                                      52.0,
-                                                      55.9,
-                                                      24.0
-                                                    ],
-                                                    "description": "Save",
-                                                    "key": "save-toolbar",
-                                                    "name": "Save",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+S",
-                                                    "states": [
-                                                      "disabled"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "bounds": [
-                                                      1074.1,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
+                                                      40.0,
+                                                      334.8,
+                                                      48.0
                                                     ],
                                                     "children": [
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus",
+                                                          "expand"
+                                                        ],
+                                                        "bounds": [
+                                                          925.2,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Toggle file browser",
+                                                        "key": "toggle-browser",
+                                                        "name": "Toggle file browser",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+B",
+                                                        "states": [
+                                                          "collapsed"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus"
+                                                        ],
+                                                        "bounds": [
+                                                          953.2,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Open file…",
+                                                        "key": "open-file-toolbar",
+                                                        "name": "Open file…",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+O"
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus",
+                                                          "expand"
+                                                        ],
+                                                        "bounds": [
+                                                          981.2,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Edit",
+                                                        "key": "edit-toggle",
+                                                        "name": "Edit",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+E",
+                                                        "states": [
+                                                          "collapsed"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "bounds": [
+                                                          1009.2,
+                                                          52.0,
+                                                          55.9,
+                                                          24.0
+                                                        ],
+                                                        "description": "Save",
+                                                        "key": "save-toolbar",
+                                                        "name": "Save",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+S",
+                                                        "states": [
+                                                          "disabled"
+                                                        ]
+                                                      },
                                                       {
                                                         "bounds": [
                                                           1074.1,
@@ -220,115 +220,127 @@
                                                           24.0,
                                                           24.0
                                                         ],
-                                                        "description": "Share menu",
-                                                        "hasPopup": "menu",
-                                                        "key": "share",
-                                                        "name": "Share… (Ctrl+Shift+E)",
+                                                        "children": [
+                                                          {
+                                                            "bounds": [
+                                                              1074.1,
+                                                              52.0,
+                                                              24.0,
+                                                              24.0
+                                                            ],
+                                                            "description": "Share menu",
+                                                            "hasPopup": "menu",
+                                                            "key": "share",
+                                                            "name": "Share… (Ctrl+Shift+E)",
+                                                            "role": "button",
+                                                            "shortcut": "Ctrl+Shift+E",
+                                                            "states": [
+                                                              "disabled",
+                                                              "collapsed"
+                                                            ]
+                                                          }
+                                                        ],
+                                                        "key": "share-trigger",
+                                                        "role": "group"
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus"
+                                                        ],
+                                                        "bounds": [
+                                                          1102.1,
+                                                          52.0,
+                                                          40.9,
+                                                          24.0
+                                                        ],
+                                                        "description": "Reading settings",
+                                                        "key": "reading-settings-toolbar",
+                                                        "name": "Reading settings",
+                                                        "role": "button"
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus",
+                                                          "expand"
+                                                        ],
+                                                        "bounds": [
+                                                          1147.0,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Keep on top of other windows",
+                                                        "key": "pin-toggle",
+                                                        "name": "Keep on top of other windows",
                                                         "role": "button",
-                                                        "shortcut": "Ctrl+Shift+E",
                                                         "states": [
-                                                          "disabled",
+                                                          "collapsed"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus"
+                                                        ],
+                                                        "bounds": [
+                                                          1180.0,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Keyboard shortcuts",
+                                                        "key": "help",
+                                                        "name": "Help",
+                                                        "role": "button",
+                                                        "shortcut": "F1"
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus",
+                                                          "expand"
+                                                        ],
+                                                        "bounds": [
+                                                          1208.0,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Toggle outline",
+                                                        "key": "toggle-outline",
+                                                        "name": "Toggle outline",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+I",
+                                                        "states": [
+                                                          "collapsed"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "actions": [
+                                                          "click",
+                                                          "focus",
+                                                          "expand"
+                                                        ],
+                                                        "bounds": [
+                                                          1236.0,
+                                                          52.0,
+                                                          24.0,
+                                                          24.0
+                                                        ],
+                                                        "description": "Settings",
+                                                        "key": "settings-toolbar",
+                                                        "name": "Settings",
+                                                        "role": "button",
+                                                        "shortcut": "Ctrl+,",
+                                                        "states": [
                                                           "collapsed"
                                                         ]
                                                       }
                                                     ],
-                                                    "key": "share-trigger",
+                                                    "key": "toolbar-rail",
                                                     "role": "group"
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus"
-                                                    ],
-                                                    "bounds": [
-                                                      1102.1,
-                                                      52.0,
-                                                      40.9,
-                                                      24.0
-                                                    ],
-                                                    "description": "Reading settings",
-                                                    "key": "reading-settings-toolbar",
-                                                    "name": "Reading settings",
-                                                    "role": "button"
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus",
-                                                      "expand"
-                                                    ],
-                                                    "bounds": [
-                                                      1147.0,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Keep on top of other windows",
-                                                    "key": "pin-toggle",
-                                                    "name": "Keep on top of other windows",
-                                                    "role": "button",
-                                                    "states": [
-                                                      "collapsed"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus"
-                                                    ],
-                                                    "bounds": [
-                                                      1180.0,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Keyboard shortcuts",
-                                                    "key": "help",
-                                                    "name": "Help",
-                                                    "role": "button",
-                                                    "shortcut": "F1"
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus",
-                                                      "expand"
-                                                    ],
-                                                    "bounds": [
-                                                      1208.0,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Toggle outline",
-                                                    "key": "toggle-outline",
-                                                    "name": "Toggle outline",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+I",
-                                                    "states": [
-                                                      "collapsed"
-                                                    ]
-                                                  },
-                                                  {
-                                                    "actions": [
-                                                      "click",
-                                                      "focus",
-                                                      "expand"
-                                                    ],
-                                                    "bounds": [
-                                                      1236.0,
-                                                      52.0,
-                                                      24.0,
-                                                      24.0
-                                                    ],
-                                                    "description": "Settings",
-                                                    "key": "settings-toolbar",
-                                                    "name": "Settings",
-                                                    "role": "button",
-                                                    "shortcut": "Ctrl+,",
-                                                    "states": [
-                                                      "collapsed"
-                                                    ]
                                                   }
                                                 ],
                                                 "key": "trailing",
@@ -397,6 +409,7 @@
                                                                 "children": [
                                                                   {
                                                                     "actions": [
+                                                                      "click",
                                                                       "focus",
                                                                       "context-menu",
                                                                       "scroll-into-view"
@@ -1416,7 +1429,7 @@
     },
     {
       "backdropBlur": 0.0,
-      "baseline": 96.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1440,7 +1453,7 @@
     },
     {
       "backdropBlur": 0.0,
-      "baseline": 96.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1455,16 +1468,16 @@
       "radius": 0.0,
       "rect": [
         -260.0,
-        88.0,
+        32.0,
         260.0,
-        812.0
+        868.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
-      "baseline": 96.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "clips": true,
       "fill": "#00000000",
@@ -1480,9 +1493,9 @@
       "radius": 0.0,
       "rect": [
         -260.0,
-        88.0,
+        32.0,
         260.0,
-        812.0
+        868.0
       ],
       "role": "group",
       "scale": 1.0
@@ -1504,7 +1517,7 @@
       "radius": 0.0,
       "rect": [
         -260.0,
-        88.0,
+        32.0,
         260.0,
         8.0
       ],
@@ -1792,6 +1805,30 @@
       "backdropBlur": 0.0,
       "baseline": 72.0,
       "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "toolbar-rail",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail",
+      "radius": 0.0,
+      "rect": [
+        925.23,
+        40.0,
+        334.77,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 72.0,
+      "blur": 0.0,
       "description": "Toggle file browser",
       "expanded": false,
       "fill": "#00000000",
@@ -1805,7 +1842,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toggle-browser",
       "radius": 6.0,
       "rect": [
         925.23,
@@ -1829,7 +1866,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toggle-browser/icon",
       "radius": 0.0,
       "rect": [
         929.23,
@@ -1856,7 +1893,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/open-file-toolbar",
       "radius": 6.0,
       "rect": [
         953.23,
@@ -1880,7 +1917,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/open-file-toolbar/icon",
       "radius": 0.0,
       "rect": [
         957.23,
@@ -1908,7 +1945,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/edit-toggle",
       "radius": 6.0,
       "rect": [
         981.23,
@@ -1932,7 +1969,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/edit-toggle/icon",
       "radius": 0.0,
       "rect": [
         985.23,
@@ -1960,7 +1997,7 @@
       "layerOpacity": 0.5,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/save-toolbar",
       "radius": 6.0,
       "rect": [
         1009.23,
@@ -1986,7 +2023,7 @@
       "layerOpacity": 0.5,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar/label",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/save-toolbar/label",
       "radius": 0.0,
       "rect": [
         1021.23,
@@ -2022,7 +2059,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-1",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toolbar-separator-1",
       "radius": 0.0,
       "rect": [
         1069.14,
@@ -2046,7 +2083,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/share-trigger",
       "radius": 0.0,
       "rect": [
         1074.14,
@@ -2075,7 +2112,7 @@
       "layerOpacity": 0.5,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/share-trigger/share",
       "radius": 6.0,
       "rect": [
         1074.14,
@@ -2100,7 +2137,7 @@
       "layerOpacity": 0.5,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/share-trigger/share/icon",
       "radius": 0.0,
       "rect": [
         1078.14,
@@ -2127,7 +2164,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/reading-settings-toolbar",
       "radius": 6.0,
       "rect": [
         1102.14,
@@ -2151,7 +2188,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar/#0",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/reading-settings-toolbar/#0",
       "radius": 0.0,
       "rect": [
         1114.14,
@@ -2192,7 +2229,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/pin-toggle",
       "radius": 6.0,
       "rect": [
         1147.0,
@@ -2216,7 +2253,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/pin-toggle/icon",
       "radius": 0.0,
       "rect": [
         1151.0,
@@ -2239,7 +2276,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-2",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toolbar-separator-2",
       "radius": 0.0,
       "rect": [
         1175.0,
@@ -2266,7 +2303,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/help",
       "radius": 6.0,
       "rect": [
         1180.0,
@@ -2290,7 +2327,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/help/icon",
       "radius": 0.0,
       "rect": [
         1184.0,
@@ -2318,7 +2355,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toggle-outline",
       "radius": 6.0,
       "rect": [
         1208.0,
@@ -2342,7 +2379,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/toggle-outline/icon",
       "radius": 0.0,
       "rect": [
         1212.0,
@@ -2370,7 +2407,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/settings-toolbar",
       "radius": 6.0,
       "rect": [
         1236.0,
@@ -2394,7 +2431,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar/icon",
+      "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-rail/settings-toolbar/icon",
       "radius": 0.0,
       "rect": [
         1240.0,
@@ -4765,6 +4802,75 @@
         88.0,
         24.0,
         812.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "toolbar-drag-shield-leading",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "window-frame/window-surface/kit-root/toolbar-drag-shield-leading",
+      "radius": 0.0,
+      "rect": [
+        8.0,
+        40.0,
+        917.23,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "toolbar-drag-shield-trailing",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "window-frame/window-surface/kit-root/toolbar-drag-shield-trailing",
+      "radius": 0.0,
+      "rect": [
+        1260.0,
+        40.0,
+        12.0,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "titlebar-strip-drag-shield",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "window-frame/window-surface/kit-root/titlebar-strip-drag-shield",
+      "radius": 0.0,
+      "rect": [
+        0.0,
+        32.0,
+        1280.0,
+        8.0
       ],
       "role": "group",
       "scale": 1.0

@@ -125,7 +125,13 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     let share = share_menu(state, &kit, &mut layer);
     // The panes read the previous frame's layout (the browser's keyboard menu
     // follows its row), so build them before the split mounts them.
-    let sidebar = crate::browser::pane(state, cx, &pane_kit);
+    // SplitView reserves an empty `sidebar-titlebar` drag band above the sidebar
+    // content (it is for apps whose toolbar is the titlebar). With the dedicated
+    // titlebar above, fold that band away: shift the browser pane up over it and
+    // grow it by the same amount so it still reaches the bottom. Its root is a
+    // `no_window_drag` hit target, so the covered band cannot move the window.
+    let sidebar_band = 8.0 + rune_kit::shell::toolbar_height(&kit);
+    let sidebar = crate::browser::pane(state, cx, &pane_kit).no_window_drag().grow(1.0).mt(-sidebar_band);
     let inspector = outline::pane(state, cx, &pane_kit)
         .on_magnify(|state: &mut WindowState, event, _: &mut Tx| state.pane_magnify(event.delta));
     let shell = SplitView::new(main)
@@ -216,6 +222,17 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     let content = content.child(shell.grow(1.0).min_h(0.0));
     if let Some(titlebar) = titlebar {
         layer.push(titlebar);
+    }
+    // The kit's SplitView and Toolbar bands are window drag regions (they used
+    // to be the titlebar). With the dedicated 32 pt titlebar above, only that
+    // row may drag the window: transparent NoDrag hit shields cover the rest
+    // of the toolbar band, the empty sidebar band and the strip above the main
+    // card. They sit below every modal/menu layer and the titlebar, and touch
+    // no interactive control (the toolbar's controls live in its own rail).
+    let mut shields = drag_shields(cx);
+    if !shields.is_empty() {
+        shields.append(&mut layer);
+        layer = shields;
     }
     let app = rune_kit::root(content, layer)
         // D-01/D-02: the window root takes Markdown files from another app. A
@@ -951,35 +968,79 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     // W-10's order, tabs in their own band (OI-003): tree, Open, Edit, Save,
     // separator, Share, Aa, Pin, separator, Help, Outline. Settings keeps its
     // Ctrl+, place after the outline. The band keeps its a11y name.
-    let bar = Toolbar::new().label(label).leading(text("lmdv").font(TextStyle::new(14.0, 600.0)).color(c.text_muted));
-    let mut bar = bar.trailing(browser);
+    //
+    // The trailing controls live in one `no_window_drag` rail: the kit Toolbar
+    // band is a window drag region (it used to be the titlebar), but with the
+    // dedicated 32 pt titlebar above only that row moves the window. The rail
+    // covers the gaps between its controls so a bare press there stays put;
+    // transparent layer shields cover the rest of the band, the empty sidebar
+    // band and the 8 pt strip above the main card (see `drag_shields`).
+    let mut rail = row().key("toolbar-rail").no_window_drag().h_full().center_y().gap(4.0).child(browser);
     if core {
-        bar = bar.trailing(open);
+        rail = rail.child(open);
     }
-    bar = bar.trailing(edit).trailing(save);
+    rail = rail.child(edit).child(save);
     if separators {
-        bar = bar.trailing(toolbar_separator(kit, "toolbar-separator-1"));
+        rail = rail.child(toolbar_separator(kit, "toolbar-separator-1"));
     }
-    bar = bar.trailing(share).trailing(reading_settings).trailing(pin);
+    rail = rail.child(share).child(reading_settings).child(pin);
     if separators {
-        bar = bar.trailing(toolbar_separator(kit, "toolbar-separator-2"));
+        rail = rail.child(toolbar_separator(kit, "toolbar-separator-2"));
     }
     if core {
-        bar = bar.trailing(help);
+        rail = rail.child(help);
     }
-    bar = bar.trailing(outline).trailing(settings);
+    rail = rail.child(outline).child(settings);
     if editing {
-        bar = bar.trailing(preview);
+        rail = rail.child(preview);
     }
     if state.saved_flash() {
-        bar = bar.trailing(text(lmdv_i18n::t!("msg.saved")).font(kit.ty.small).color(c.success.fg).key("saved-flash"));
+        rail = rail.child(text(lmdv_i18n::t!("msg.saved")).font(kit.ty.small).color(c.success.fg).key("saved-flash"));
     }
-    bar
+    Toolbar::new()
+        .label(label)
+        .leading(text("lmdv").font(TextStyle::new(14.0, 600.0)).color(c.text_muted))
+        .trailing(rail)
 }
 
 /// A toolbar group's vertical rule (W-10); T-34 hides both under 720 points.
 fn toolbar_separator(kit: &Kit, key: &'static str) -> El {
     el().key(key).w(1.0).h(16.0).fill(kit.c.border_muted).a11y_hidden()
+}
+
+/// Transparent `no_window_drag` shields over the kit bands that remain window
+/// drag regions below the dedicated titlebar: the toolbar minus its trailing
+/// control rail and the 8 pt strip above the main card. (The sidebar content
+/// covers and no-drags its own band; see `sidebar_band`.) Placed as the first
+/// overlay layer, so they sit above the shell and below menus, modals and the
+/// titlebar. Geometry comes from the previous frame's layout, clipped to the
+/// window (none on the first frame, when nothing can be dragged yet).
+fn drag_shields(cx: &Cx<WindowState>) -> Vec<El> {
+    let (win_w, win_h) = (cx.window_width(), cx.window_height());
+    let mut shields = Vec::new();
+    let mut shield = |key: &'static str, rect: [f32; 4]| {
+        if !rect.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let x0 = rect[0].max(0.0);
+        let y0 = rect[1].max(0.0);
+        let x1 = (rect[0] + rect[2]).min(win_w);
+        let y1 = (rect[1] + rect[3]).min(win_h);
+        if x1 - x0 > 0.25 && y1 - y0 > 0.25 {
+            shields.push(el().key(key).absolute(x0, y0).w(x1 - x0).h(y1 - y0).no_window_drag().a11y_hidden());
+        }
+    };
+    if let (Some(toolbar), Some(rail)) = (cx.layout("toolbar"), cx.layout("toolbar-rail")) {
+        let leading_w = (rail[0] - toolbar[0]).max(0.0);
+        shield("toolbar-drag-shield-leading", [toolbar[0], toolbar[1], leading_w, toolbar[3]]);
+        let trailing_x = rail[0] + rail[2];
+        let trailing_w = (toolbar[0] + toolbar[2] - trailing_x).max(0.0);
+        shield("toolbar-drag-shield-trailing", [trailing_x, toolbar[1], trailing_w, toolbar[3]]);
+    }
+    if let Some(strip) = cx.layout("titlebar-strip") {
+        shield("titlebar-strip-drag-shield", strip);
+    }
+    shields
 }
 
 fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) -> El {
@@ -1099,13 +1160,9 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             } else {
                 None
             });
-            // W-05 (ADR-028): with one reading tab the strip's slot is part of
-            // the window's drag region, so pressing it moves the window and a
-            // double click zooms. The kit keeps the close button, hover, focus
-            // and context menu; an editor, several tabs and a pinned export
-            // keep the tab's own click/reorder/tear handlers instead.
-            let item =
-                item.window_drag(one_tab && tab.view.mode == Mode::Viewer && state.export_pinned_document().is_none());
+            // Only the titlebar row moves the window (ADR-030): the tab keeps
+            // its own click/reorder/tear handlers even when it is the only tab
+            // (the close button, hover, focus and context menu are the kit's).
             let item = if let Some(pulse) = pulse { item.pulse(pulse.seq) } else { item };
             // T-03: the flash check is the tab's Saved status above, drawn by
             // the kit in the close slot; the leading mark stays the tab's kind
@@ -7803,7 +7860,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_reading_tab_drags_the_window_but_multiple_tabs_keep_selecting() {
+    fn a_lone_reading_tab_no_longer_drags_the_window_and_multiple_tabs_keep_selecting() {
         let temp = TempDir::new().unwrap();
 
         let mut state = window(&temp);
@@ -7820,8 +7877,8 @@ mod tests {
         runtime.frame(0.0);
         assert_eq!(
             runtime.take_titlebar_action(),
-            Some(rune::TitlebarAction::Drag),
-            "the only reading tab moves the window"
+            None,
+            "ADR-030: only the titlebar moves the window; the lone tab no longer drags it"
         );
         runtime.pointer_up(x + 12.0, y);
         runtime.frame(0.0);

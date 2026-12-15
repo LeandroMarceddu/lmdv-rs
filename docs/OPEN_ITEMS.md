@@ -297,6 +297,7 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-251 | P10 CSD | Linux flat caption buttons rely on Rune's internal `rune-frame`/`rune-caption` element keys for whole-window modal isolation | Works at pin `f968704` (the titlebar stays live under modals, pinned by `titlebar_tests::the_titlebar_buttons_stay_live_while_a_modal_is_open`). Replace the key convention with a public chrome exemption when upstream exposes one; re-check on every Rune bump. | P10 | open |
 | OI-252 | P10 CSD | Windows custom-frame caption glyph polarity follows Rune's resolved colour scheme, not lmdv's sepia/black palette | Wire the caption ink and close colours from the kit palette (or Rune's `caption_color`) when Windows runtime verification starts. | P10 | open |
 | OI-253 | P10 CSD | Linux rounded window corners rely on a transparent window surface; X11 needs a compositing manager, and Windows 11 rounding of Rune's custom frame is unverified | Corners fall back to the surface clear on bare X11; verify Windows 11 DWM rounding via `DWMWA_WINDOW_CORNER_PREFERENCE` when Windows runtime checks start, or add a square fallback when no compositor is detected. | P10 | open |
+| OI-254 | P10 CSD | Only-titlebar drag suppression is an app-side workaround over SplitView/Toolbar internals (`toolbar-rail`/`toolbar`/`titlebar-strip` layout keys, `toolbar_height` + 8 pt frame band shift, transparent layer shields) | Works at pin `f968704`, pinned by `titlebar_tests::only_the_titlebar_drags_the_window`. Replace with a Rune drag opt-out / band option when upstream exposes one; re-check the geometry on every Rune bump. | P10 | open |
 
 
 ## 2. Resolved actions (examples)
@@ -326,7 +327,7 @@ These came directly from worker “known limitations” and were acted on:
 
 Derived from the register rows above. Behavior-level status is in `docs/PARITY_AUDIT.md`.
 
-- **Open (4):** 201, 251, 252, 253
+- **Open (5):** 201, 251, 252, 253, 254
 - **Scheduled (4):** OI-003, 023, 027, 050
 - **Accepted (27):** OI-022, 029, 038, 039, 040, 046, 062, 063, 065, 066, 070, 072, 107, 131, 133, 134, 136, 139, 141, 154, 157, 161, 163, 166, 175, 177, 200
 - **Fixed (104):** kept for history.

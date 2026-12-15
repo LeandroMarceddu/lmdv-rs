@@ -17,7 +17,10 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   (`RUNE_LINUX_FRAME=0` keeps the native frame), with centered caption glyphs,
   10 pt rounded window corners while floating, and a slightly darker 0.5 pt
   hairline border around the outer edges (square, borderless when maximized or
-  full screen).
+  full screen). Only the title row moves the window: the toolbar, the 8 pt
+  strip above the main card, the left sidebar's former empty title band (now
+  folded away so the folder header sits directly under the titlebar) and single
+  tab slots no longer drag it.
 - Rune pin moved from `6ddd9948` to `f968704` (448 commits, including rune#7579):
   the reusable `EditableGrid`/`GridEditState` and 2D TSV codec are now available,
   `TextInput::on_key_preview` and 1-based table ARIA coordinates are built in,

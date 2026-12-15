@@ -435,6 +435,14 @@ Windows-style on Windows and Linux, native traffic lights on macOS.
   square with no border. Windows and macOS keep their native window shape.
 - Caption symbols are centred in their 46 x 32 hit targets (they had defaulted
   to the top-left corner of each button).
+- Only the 32 pt title row moves the window. The kit Toolbar and SplitView
+  bands are still window drag regions, so the app suppresses them: the
+  toolbar's trailing controls live in one `no_window_drag` rail; transparent
+  `no_window_drag` layer shields cover the rest of the toolbar band and the
+  8 pt strip above the main card; the browser pane is shifted up over
+  SplitView's empty sidebar title band (with a `no_window_drag` root) and
+  grown to reach the bottom, so that band is gone; and tab slots keep their
+  normal click/reorder handlers instead of dragging the window.
 
 **Consequences:** One consistent lmdv titlebar on all three platforms. Windows
 keeps Aero Snap, snap layouts, the window menu and native animations through
@@ -447,7 +455,10 @@ isolation until upstream exposes a public chrome exemption. The Linux rounded
 frame depends on a transparent window surface, so X11 needs a compositing
 manager to show the corners over the desktop; without one the corners fall back
 to the surface clear, and Windows 11 rounding of Rune's custom frame is
-unverified. Windows and macOS runtime behavior still needs manual verification;
+unverified. The drag-region suppression is an app-side workaround around
+SplitView/Toolbar internals (their band geometry, keys and previous-frame
+layout); replace it with a Rune opt-out when upstream exposes one (OI-254).
+Windows and macOS runtime behavior still needs manual verification;
 CI compiles both. Headless captures grow the title row and include the
 transparent rounded corners and hairline border. The window-frame behavior rows
 in `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
