@@ -1,7 +1,7 @@
 # Status
 
 **Updated:** 2026-12-15
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.15.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it.
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.15.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
@@ -746,6 +746,31 @@
   selected range. 16 grid tests and 37 table tests pass; full gate green.
 - Checks: `check-vendor.sh` OK; `apply-rune-patches.sh --check` clean; full gate
   green.
+
+## Own CSD titlebar on all three platforms (2026-12-15)
+
+- ADR-030: every window declares `App::titlebar(Titlebar::new(32))`; the view
+  draws a 32 pt title row above the shell as chrome above modal layers (root
+  coordinates stay at `[0,0]`; content is padded down 32 pt). Windows/Linux:
+  app mark + localized window title left; Linux draws flat 46 pt Windows-style
+  caption buttons (red close hover, restore glyph, enabled state from
+  `Cx::window_actions()`, close through the dirty guard) because Linux asks Rune
+  for its own frame with `controls(false)`; Windows keeps Rune's 46 pt caption
+  buttons and Aero Snap/snap layouts. macOS: native traffic lights and the
+  centred active-tab title. `RUNE_LINUX_FRAME=0` keeps the native Linux frame
+  and hides the app row.
+- The toolbar drops the duplicated centred document title and caption spacers;
+  `SplitView::titlebar_inset` is 0. Presentation mode and OS full screen hide
+  the row. File-drop handling moved to `rune_kit::root`.
+- Shared follow-ups fixed: i18n key count 910 -> 914; four backdrop-click tests
+  moved below the new 32 pt chrome.
+- Checks: titlebar 10, toolbar 8, view 60, window 82 tests; full gate green.
+  Goldens regenerated (new row, flat captions, toolbar without centre title).
+- Open follow-ups: OI-251 (Linux captions use Rune's internal
+  `rune-frame`/`rune-caption` modal-exemption keys) and OI-252 (Windows caption
+  glyph polarity not wired to the sepia/black palette yet). Windows/macOS runtime
+  checks remain manual; CI compiles Windows. The window-frame parity rows need a
+  re-audit against the new chrome.
 
 ## 15-item feature wave — complete
 

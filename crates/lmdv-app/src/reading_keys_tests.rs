@@ -804,9 +804,9 @@ fn the_keys_overlay_closes_on_a_backdrop_click_and_returns_focus() {
     settle(&mut runtime, 4);
     runtime.key(shifted("?"));
     settle(&mut runtime, 2);
-    runtime.pointer_move(5.0, 5.0);
-    runtime.pointer_down(5.0, 5.0);
-    runtime.pointer_up(5.0, 5.0);
+    runtime.pointer_move(5.0, 45.0);
+    runtime.pointer_down(5.0, 45.0);
+    runtime.pointer_up(5.0, 45.0);
     settle(&mut runtime, 2);
     assert!(runtime.state.help_view().is_none(), "a click outside the dialog closes it");
 

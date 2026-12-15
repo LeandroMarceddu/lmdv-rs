@@ -397,9 +397,9 @@ fn escape_question_mark_and_the_scrim_close_the_full_guide() {
 
     runtime.update(|state, _| state.open_help(HelpView::Full));
     settle(&mut runtime, 3);
-    runtime.pointer_move(4.0, 4.0);
-    runtime.pointer_down(4.0, 4.0);
-    runtime.pointer_up(4.0, 4.0);
+    runtime.pointer_move(4.0, 40.0);
+    runtime.pointer_down(4.0, 40.0);
+    runtime.pointer_up(4.0, 40.0);
     settle(&mut runtime, 2);
     assert_eq!(runtime.state.help_view(), None, "the scrim closes the modal");
 }

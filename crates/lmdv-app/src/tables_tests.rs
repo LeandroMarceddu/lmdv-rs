@@ -555,9 +555,9 @@ fn clicking_outside_the_panel_closes_the_preview() {
     runtime.frame(0.0);
     assert!(runtime.state.table_preview().is_some());
 
-    runtime.pointer_move(5.0, 5.0);
-    runtime.pointer_down(5.0, 5.0);
-    runtime.pointer_up(5.0, 5.0);
+    runtime.pointer_move(5.0, 45.0);
+    runtime.pointer_down(5.0, 45.0);
+    runtime.pointer_up(5.0, 45.0);
     runtime.frame(0.0);
     assert!(runtime.state.table_preview().is_none(), "the backdrop closes the preview");
 }

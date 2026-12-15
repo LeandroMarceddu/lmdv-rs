@@ -194,3 +194,24 @@ pub static CHEVRON_DOWN: Icon = Icon {
     view: 16.0,
     body: r#"<path d="m3.6 6.1 4.4 4.4 4.4-4.4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+
+/// The Linux titlebar's maximize caption glyph: a square outline (10 pt).
+pub static WINDOW_MAXIMIZE: Icon = Icon {
+    name: "lmdv-window-maximize",
+    view: 16.0,
+    body: r#"<rect x="3.4" y="3.4" width="9.2" height="9.2" stroke="currentColor" stroke-width="1.3" fill="none"/>"#,
+};
+
+/// The Linux titlebar's restore-down caption glyph: two overlapping squares (10 pt).
+pub static WINDOW_RESTORE: Icon = Icon {
+    name: "lmdv-window-restore",
+    view: 16.0,
+    body: r#"<rect x="3.2" y="5.6" width="7.2" height="7.2" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5.6 5.6V4.3a.7.7 0 0 1 .7-.7h6.2a.7.7 0 0 1 .7.7v5.4a.7.7 0 0 1-.7.7h-1.8" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+/// The Linux titlebar's close caption glyph: a diagonal cross (10 pt).
+pub static WINDOW_CLOSE: Icon = Icon {
+    name: "lmdv-window-close",
+    view: 16.0,
+    body: r#"<path d="m3.6 3.6 8.8 8.8M12.4 3.6l-8.8 8.8" stroke="currentColor" stroke-width="1.3" fill="none"/>"#,
+};

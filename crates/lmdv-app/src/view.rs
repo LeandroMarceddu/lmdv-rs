@@ -132,7 +132,9 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
         .sidebar(&state.left, |state: &mut WindowState| &mut state.left, sidebar)
         .inspector(&state.right, |state: &mut WindowState| &mut state.right, inspector)
         .toolbar(toolbar(state, cx, share, &kit))
-        .titlebar_inset(cx.titlebar_inset())
+        // The app titlebar above clears the macOS traffic lights; the shell below
+        // needs no inset of its own.
+        .titlebar_inset(0.0)
         .frame_inset(8.0)
         .toolbar_in_panel()
         // F-20/OI-179: the current kit grips are real Tab stops with a visible
@@ -198,7 +200,24 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     crate::palette_ui::overlay(state, cx, &kit, &mut layer);
     crate::settings_ui::overlay(state, cx, &kit, &mut layer);
     drop_overlay(state, &kit, &mut layer);
-    rune_kit::root(shell, layer)
+    // The app titlebar is top chrome, not the base descendant: the base is a
+    // column that reserves its 32 pt with a leading spacer when it shows, while
+    // `rune_kit::root` keeps its [0, 0] full-window origin so every overlay's
+    // window-space coordinates stay unchanged. The titlebar itself is the last
+    // layer element, above modal scrims, menus and popovers, so the window
+    // buttons keep working while a modal is open. It is absent in full screen,
+    // presentation and with the native Linux frame (no spacer then either).
+    let titlebar = crate::titlebar::window_titlebar(state, cx, &kit);
+    let mut content = col().key("window-content").w_full().h_full();
+    if titlebar.is_some() {
+        content = content
+            .child(el().key("window-titlebar-spacer").w_full().h(crate::titlebar::TITLEBAR_HEIGHT).a11y_hidden());
+    }
+    let content = content.child(shell.grow(1.0).min_h(0.0));
+    if let Some(titlebar) = titlebar {
+        layer.push(titlebar);
+    }
+    rune_kit::root(content, layer)
         // D-01/D-02: the window root takes Markdown files from another app. A
         // drag carrying none of them is stopped here rather than passed on, and
         // its drop says why. Wayland reports no external file drags (winit
@@ -784,14 +803,9 @@ fn toolbar_control_size(size: ToolbarButtonSize) -> ControlSize {
 fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> Toolbar {
     let c = &kit.c;
     let button_size = toolbar_control_size(state.shared().prefs().toolbar_buttons);
-    // CSD (ADR-028): Rune draws the caption buttons over this band on
-    // GNOME/Wayland. Both fields are zero where the native frame stays and in
-    // headless Linux, so this reserves nothing there and keeps today's content
-    // geometry intact. `titlebar_inset()` clears macOS' traffic lights, which
-    // SplitView already handles, so only the difference is ours to reserve.
-    let insets = cx.chrome_insets();
-    let lights = cx.titlebar_inset();
-    let title = state.active_tab().map(Tab::full_title).unwrap_or_else(|| "lmdv".to_owned());
+    // The document title lives in the window titlebar above; the toolbar keeps
+    // its landmark label and the `lmdv` wordmark at the leading edge.
+    let label = state.active_tab().map(Tab::full_title).unwrap_or_else(|| "lmdv".to_owned());
     let open = IconButton::new(&icons::FOLDER)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(button_size)
@@ -935,26 +949,8 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
 
     // W-10's order, tabs in their own band (OI-003): tree, Open, Edit, Save,
     // separator, Share, Aa, Pin, separator, Help, Outline. Settings keeps its
-    // Ctrl+, place after the outline. T-01: the kit's centre slot flexes between
-    // the sides, so the document title stays in the band at every width and
-    // truncates instead of running under a control; the band keeps its a11y name.
-    let center_title = text(title.clone())
-        .key("title")
-        .label(title.clone())
-        .font(TextStyle::new(14.0, 600.0))
-        .color(c.text_base)
-        .truncate()
-        .shrink()
-        .min_w(0.0);
-    let mut bar = Toolbar::new().label(title.clone()).center(center_title);
-    // A desktop `button-layout` that puts Close/Max/Min on the left needs room
-    // at the band's leading edge, keeping the tree button and centred title
-    // clear of the caption cluster. 4 pt is the leading row's gap.
-    if insets.leading > lights {
-        bar =
-            bar.leading(el().key("csd-leading-inset").w((insets.leading - lights - 4.0).max(0.0)).h(1.0).a11y_hidden());
-    }
-    bar = bar.leading(text("lmdv").font(TextStyle::new(14.0, 600.0)).color(c.text_muted));
+    // Ctrl+, place after the outline. The band keeps its a11y name.
+    let bar = Toolbar::new().label(label).leading(text("lmdv").font(TextStyle::new(14.0, 600.0)).color(c.text_muted));
     let mut bar = bar.trailing(browser);
     if core {
         bar = bar.trailing(open);
@@ -976,14 +972,6 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     }
     if state.saved_flash() {
         bar = bar.trailing(text(lmdv_i18n::t!("msg.saved")).font(kit.ty.small).color(c.success.fg).key("saved-flash"));
-    }
-    // CSD: Rune's caption buttons are drawn over the window's trailing edge.
-    // The kit's Toolbar reserves only its 12 pt PAD; reserve the rest so
-    // Settings, Outline, Help, Aa, Save, Share and Open keep their own presses
-    // and never sit under a caption button. 16 = PAD (12) + the row's gap (4).
-    // The bare spacer stays part of the `.window_drag()` band.
-    if insets.trailing > 16.0 {
-        bar = bar.trailing(el().key("csd-trailing-inset").w(insets.trailing - 16.0).h(1.0).a11y_hidden());
     }
     bar
 }
@@ -7552,9 +7540,14 @@ mod tests {
         let wide = toolbar_elements(&temp, scene_reader, 1100.0);
         assert!(has_key(&wide, "toolbar-separator-1") && has_key(&wide, "toolbar-separator-2"));
         assert!(
-            wide.iter().any(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title")),
-            "the centred title has room"
+            !wide.iter().any(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title")),
+            "the toolbar no longer repeats the document title"
         );
+        assert!(
+            wide.iter().any(|element| element.path.contains("/toolbar/") && element.text.as_deref() == Some("lmdv")),
+            "the toolbar keeps the lmdv wordmark"
+        );
+        assert!(has_key(&wide, "window-title"), "the document title lives in the titlebar");
 
         // Under 720 points the separators go; Open and Help stay until 640.
         let mid = toolbar_elements(&temp, scene_reader, 700.0);
@@ -7562,16 +7555,9 @@ mod tests {
         assert!(!has_key(&mid, "toolbar-separator-2"));
         assert!(has_key(&mid, "open-file-toolbar"), "Open stays above 640");
         assert!(has_key(&mid, "help"));
-        let title = mid
-            .iter()
-            .find(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title"))
-            .expect("the flexing centre keeps the title at 700 pt");
-        let trailing = by_key(&mid, "toggle-browser").rect[0];
-        assert!(title.rect[0] >= 0.0, "the title stays inside the band: {:?}", title.rect);
         assert!(
-            title.rect[0] + title.rect[2] <= trailing + 1.0,
-            "it flexes clear of the trailing controls: {:?} before {trailing}",
-            title.rect
+            !mid.iter().any(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title")),
+            "no centred title at 700 pt either"
         );
 
         // Under 640 Open and Help go; Save and Aa stay.
@@ -7592,9 +7578,10 @@ mod tests {
         assert_eq!(state.tabs().len(), before + 1);
     }
 
-    /// Headless proof for T-01/T-03/D-04: the toolbar title flexes between the
-    /// sides, tab widths follow their names, and the saved check occupies the
-    /// front tab's close slot. The JSON carries the drawn rects and a11y tree.
+    /// Headless proof for T-01/T-03/D-04: the titlebar title stays left of the
+    /// caption buttons, tab widths follow their names, and the saved check
+    /// occupies the front tab's close slot. The JSON carries the drawn rects
+    /// and a11y tree.
     #[test]
     fn the_kit_parity_proof_records_the_title_measured_widths_and_saved_check() {
         let temp = TempDir::new().unwrap();
@@ -7612,7 +7599,14 @@ mod tests {
         let pick = |key: &str| {
             elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key}"))
         };
-        let (title, leading, trailing, saved) = (pick("title"), pick("leading"), pick("trailing"), pick(&saved_key));
+        let (title, titlebar, captions, leading, trailing, saved) = (
+            pick("window-title"),
+            pick("window-titlebar"),
+            pick("window-caption-minimize"),
+            pick("leading"),
+            pick("trailing"),
+            pick(&saved_key),
+        );
         let tabs: Vec<serde_json::Value> = elements
             .iter()
             .filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("t-tab-")))
@@ -7623,12 +7617,22 @@ mod tests {
             widths.iter().copied().fold(0.0, f32::max) - widths.iter().copied().fold(f32::INFINITY, f32::min) > 10.0,
             "the names give different widths: {widths:?}"
         );
-        assert!(title.rect[0] >= leading.rect[0] + leading.rect[2], "the title starts after the leading controls");
         assert!(
-            title.rect[0] + title.rect[2] <= trailing.rect[0] + 1.0,
-            "the title ends before the trailing controls: {:?} / {:?}",
+            (titlebar.rect[1]).abs() < 0.5 && (titlebar.rect[3] - crate::titlebar::TITLEBAR_HEIGHT).abs() < 0.5,
+            "the title row is at the top and 32 pt tall: {:?}",
+            titlebar.rect
+        );
+        assert!(
+            title.rect[0] >= titlebar.rect[0] && title.rect[0] < captions.rect[0],
+            "the title sits in the title row left of the captions: {:?} before {:?}",
             title.rect,
-            trailing.rect
+            captions.rect
+        );
+        assert!(
+            title.rect[0] + title.rect[2] <= captions.rect[0] + 1.0,
+            "the title ends before the trailing caption controls: {:?} / {:?}",
+            title.rect,
+            captions.rect
         );
         let front_key = format!("t-{}", tab_key(runtime.state.active_tab().expect("a front tab").id));
         let front = pick(&front_key).rect;
@@ -7637,6 +7641,8 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         let proof = serde_json::json!({
             "title": describe(title),
+            "titlebar": describe(titlebar),
+            "captions": describe(captions),
             "leading": describe(leading),
             "trailing": describe(trailing),
             "tabs": tabs,
@@ -7649,7 +7655,7 @@ mod tests {
         let _ = file.flush();
         let mut note = std::fs::File::create(dir.join("PROOF.md")).unwrap();
         writeln!(note, "# rune-kit parity proof").unwrap();
-        writeln!(note, "- title: {:?}", title.rect).unwrap();
+        writeln!(note, "- title: {:?} in titlebar {:?}", title.rect, titlebar.rect).unwrap();
         writeln!(note, "- measured tab widths: {widths:?}").unwrap();
         writeln!(note, "- saved check: {:?} inside {:?}", saved.rect, front).unwrap();
         note.flush().unwrap();

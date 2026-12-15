@@ -368,6 +368,8 @@ compatibility features, so the app's `App::titlebar(Titlebar::new(...))`
 wiring and `chrome_insets` reservation are unchanged. The old frame crate is
 gone from the vendor tree and the root patch list.
 
+**Update 2026-12-15:** the titlebar layout and the Linux native-frame default are superseded by ADR-030 (a separate 32 pt title row on all three platforms). `RUNE_LINUX_FRAME=0` remains the native-frame fallback.
+
 **Consequences:** W-01/W-02/W-04 become done on GNOME/Wayland once implemented;
 X11, KDE, Sway, Hyprland and `RUNE_LINUX_FRAME=0` keep the native frame as a
 documented substitute. Headless Linux reports zero insets and needs a one-time
@@ -394,3 +396,48 @@ network calls are added. Offline or failed checks are silent.
 off the UI thread, use a short timeout and be cached so a daily launch costs one
 request. The link is opened only when the user activates it. Windows and macOS
 builds get the same behaviour.
+
+## ADR-030 — lmdv draws its own titlebar on Linux, Windows and macOS
+
+**Status:** Accepted · 2026-12-15 · supersedes ADR-028's titlebar layout and
+Linux native-frame default
+
+**Context:** The native frame differed on every platform, and the toolbar was the
+titlebar only on Linux compositors without server decorations. The user chose
+one lmdv chrome for all three: a separate slim title row above the app shell,
+Windows-style on Windows and Linux, native traffic lights on macOS.
+
+**Decision:**
+- Every lmdv window declares `App::titlebar(Titlebar::new(32))`, independent of
+  the platform.
+- The view draws a 32 pt title row above the shell as chrome above modal layers:
+  the 16 pt app mark and the localized window title at the leading edge on
+  Windows and Linux; Rune's 46 pt Windows caption buttons at the trailing edge
+  on Windows; app-drawn flat 46 pt minimize/maximize/close buttons at the
+  trailing edge on Linux; native traffic lights at the leading edge and the
+  centred active-tab title on macOS.
+- Linux asks for Rune's own frame (`own_frame(true)`) and hides Rune's round
+  controls (`controls(false)`) because the app draws the flat cluster. The
+  cluster uses Windows 11 metrics, washes and close red, `Cx::window_actions()`
+  for enabled states, `Tx::minimize`/`toggle_maximized`, and
+  `WindowState::request_close_window()` so the dirty guard still asks.
+  `RUNE_LINUX_FRAME=0` keeps the native Linux frame and hides the app row.
+- The toolbar below loses its duplicated centred document title and its
+  caption-inset spacers; `SplitView::titlebar_inset` becomes 0 because the title
+  row above clears the macOS lights. The tab strip and panes are unchanged.
+- OS full screen and presentation mode hide the title row and give the height
+  back to the content. The title row stays above modal scrims so the window
+  controls remain usable while a modal is open.
+
+**Consequences:** One consistent lmdv titlebar on all three platforms. Windows
+keeps Aero Snap, snap layouts, the window menu and native animations through
+Rune's custom frame; macOS keeps its native traffic lights. Linux ignores the
+desktop button layout and always puts min/max/close at the trailing edge, as
+Windows does. The row costs 32 pt above the 48 pt toolbar (the height a native
+titlebar takes); presentation and full screen reclaim it. The Linux custom
+captions rely on Rune's internal `rune-frame`/`rune-caption` keys for modal
+isolation until upstream exposes a public chrome exemption. Windows and macOS
+runtime behavior still needs manual verification; CI compiles both. Headless
+captures grow the title row and need a one-time golden update. The window-frame
+behavior rows in `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against
+this chrome before any parity claim changes.

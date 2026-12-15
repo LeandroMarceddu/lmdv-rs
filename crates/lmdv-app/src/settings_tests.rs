@@ -157,9 +157,9 @@ fn clicking_the_scrim_outside_the_panel_closes_it() {
     runtime.frame(0.0);
     assert!(runtime.state.settings_is_open());
 
-    runtime.pointer_move(4.0, 4.0);
-    runtime.pointer_down(4.0, 4.0);
-    runtime.pointer_up(4.0, 4.0);
+    runtime.pointer_move(4.0, 40.0);
+    runtime.pointer_down(4.0, 40.0);
+    runtime.pointer_up(4.0, 40.0);
     runtime.frame(1.0 / 60.0);
     assert!(!runtime.state.settings_is_open(), "the scrim closes the modal");
 }

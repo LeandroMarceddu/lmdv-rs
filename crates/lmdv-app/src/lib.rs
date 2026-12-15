@@ -167,6 +167,9 @@ mod templates;
 mod templates_tests;
 #[cfg(test)]
 mod test_support;
+mod titlebar;
+#[cfg(test)]
+mod titlebar_tests;
 mod transfer;
 #[cfg(test)]
 mod transfer_tests;

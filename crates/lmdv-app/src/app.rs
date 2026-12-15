@@ -21,19 +21,19 @@ pub const WINDOW_SIZE: (f32, f32) = (1200.0, 860.0);
 /// The smallest content size a window can be resized to (S-12).
 pub const WINDOW_MIN_SIZE: (f32, f32) = (480.0, 480.0);
 
-/// Linux CSD (ADR-028): the rune-kit toolbar band is the window's title bar.
-/// The helper is cfg-gated so Windows and macOS keep exactly the chrome they
-/// have today; every window goes through [`window_spec`], so the choice is
-/// applied consistently to the launch window and to later factory windows.
-fn linux_csd<S: 'static>(app: rune::App<S>) -> rune::App<S> {
+/// The app's own 32 pt titlebar on every platform. Linux asks Rune for its
+/// own frame (CSD) and hides Rune's round caption buttons because the app draws
+/// the flat Windows-style buttons; Windows and macOS keep Rune's caption
+/// controls (its 46 pt Windows buttons and macOS traffic lights) and their
+/// reported chrome insets. Every window goes through [`window_spec`], so the
+/// choice is applied consistently to the launch window and to later factory
+/// windows.
+fn custom_titlebar<S: 'static>(app: rune::App<S>) -> rune::App<S> {
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-    {
-        app.titlebar(rune::Titlebar::new(rune_kit::shell::TOOLBAR_HEIGHT))
-    }
+    let titlebar = rune::Titlebar::new(crate::titlebar::TITLEBAR_HEIGHT).own_frame(true).controls(false);
     #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-    {
-        app
-    }
+    let titlebar = rune::Titlebar::new(crate::titlebar::TITLEBAR_HEIGHT).controls(true);
+    app.titlebar(titlebar)
 }
 
 /// Headless two-window gate: the primary window's frame, in physical pixels.
@@ -440,7 +440,7 @@ pub(crate) fn window_spec(
 ) -> rune::WindowSpec<WindowState> {
     let id = state.id();
     let shared = state.shared_rc();
-    let app = linux_csd(
+    let app = custom_titlebar(
         rune::App::new(app_spec())
             .on_close_request(close_request)
             .on_close(window_closed)

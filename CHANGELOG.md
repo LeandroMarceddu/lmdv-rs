@@ -7,6 +7,14 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ### Changed
 
+- lmdv now draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030):
+  the app mark and window title sit left, with flat Windows-style
+  minimize/maximize/close buttons on Linux and Rune's caption buttons on
+  Windows; macOS keeps its native traffic lights and a centred document title.
+  The toolbar loses the duplicated centred title, presentation mode and OS full
+  screen hide the row, and it stays above modal scrims so window buttons keep
+  working. Linux now defaults to lmdv's own frame everywhere
+  (`RUNE_LINUX_FRAME=0` keeps the native frame).
 - Rune pin moved from `6ddd9948` to `f968704` (448 commits, including rune#7579):
   the reusable `EditableGrid`/`GridEditState` and 2D TSV codec are now available,
   `TextInput::on_key_preview` and 1-based table ARIA coordinates are built in,

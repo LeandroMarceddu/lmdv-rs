@@ -55,6 +55,8 @@ one frame is deterministic (`docs/TESTING.md` §3).
   in `accessibility`; that is expected and is asserted in
   `tables_tests::the_preview_scroll_bars_stay_pinned_while_the_grid_scrolls`.
 
+All scenes carry the 32 pt app titlebar (ADR-030): the localized window title, the app mark and the three flat Linux caption buttons at the trailing edge are part of the tree; the toolbar below has no centred document title.
+
 The corpus holds *debug* captures at 2×. A release/perf capture may differ in
 AA; that is why the PNG comparison is perceptual and the tree comparison is
 structural.
