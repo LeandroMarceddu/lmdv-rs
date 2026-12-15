@@ -272,8 +272,9 @@ fn title_left(title: &str, kit: &Kit, app_mark: bool) -> El {
         .gap(TITLE_GAP)
         .items_center();
     if app_mark {
-        content =
-            content.child(icon(&icons::APP, APP_MARK).key("window-app-mark").color(kit.c.icon_muted).a11y_hidden());
+        // The real app icon in its own colours (ink tile, warm page, ochre
+        // ribbon), not the monochrome generic page glyph.
+        content = content.child(icon(&icons::APP_TILE, APP_MARK).key("window-app-mark").a11y_hidden());
     }
     content.child(title_el(title, kit, TitleAlignment::Leading))
 }

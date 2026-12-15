@@ -790,6 +790,11 @@
   titlebar, toolbar blank, toolbar gap, strip, sidebar band and a tab slot and
   asserts the emitted titlebar action. Recorded as OI-254 that this relies on
   SplitView/Toolbar internals until upstream exposes a drag opt-out.
+- Icon pass: the titlebar uses `icons::APP_TILE` (the real lmdv icon in its
+  own colours, scaled from `assets/lmdv.svg`), not the monochrome page glyph;
+  `icons::SETTINGS` is now a two-slider preferences glyph instead of the
+  circle-and-rays gear that read as a brightness sun at 16 pt (also used by the
+  table tools button). Goldens regenerated.
 - Open follow-ups: OI-251 (Linux captions use Rune's internal
   `rune-frame`/`rune-caption` modal-exemption keys), OI-252 (Windows caption
   glyph polarity not wired to the sepia/black palette yet), OI-253 (Linux

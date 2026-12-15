@@ -21,6 +21,10 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   strip above the main card, the left sidebar's former empty title band (now
   folded away so the folder header sits directly under the titlebar) and single
   tab slots no longer drag it.
+- The titlebar now shows the real lmdv app icon (ink tile, warm page, ochre
+  ribbon) instead of the monochrome page glyph, and the toolbar's settings
+  button uses a two-slider "preferences" icon instead of the gear that read as
+  a brightness sun.
 - Rune pin moved from `6ddd9948` to `f968704` (448 commits, including rune#7579):
   the reusable `EditableGrid`/`GridEditState` and 2D TSV codec are now available,
   `TextInput::on_key_preview` and 1-based table ARIA coordinates are built in,

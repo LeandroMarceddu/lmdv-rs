@@ -13,6 +13,14 @@ pub static APP: Icon = Icon {
     body: r#"<path d="M4 1.6h4.9l3.5 3.5v9.2a.6.6 0 0 1-.6.6H4a.6.6 0 0 1-.6-.6V2.2a.6.6 0 0 1 .6-.6Z" stroke="currentColor" stroke-width="1.1" fill="none" stroke-linejoin="round"/><path d="M8.9 1.7v5l1.3-.9 1.3.9v-5" fill="currentColor"/><path d="M5.6 9.1h4.8M5.6 11.2h3.1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/>"#,
 };
 
+/// The app icon (`assets/lmdv.svg`) in its own colours: the ink rounded tile,
+/// warm page, ochre bookmark ribbon and two text lines, for the titlebar mark.
+pub static APP_TILE: Icon = Icon {
+    name: "lmdv-app-tile",
+    view: 16.0,
+    body: r##"<rect x="1.375" y="1.375" width="13.25" height="13.25" rx="3.25" fill="#191b1f"/><rect x="4.031" y="2.688" width="7.938" height="10.625" rx="1" fill="#ece5d7"/><path d="M7.063 2.688h1.875v4.969l-.938-1.375-.937 1.375z" fill="#c98f4a"/><rect x="5.625" y="8.656" width="4.781" height="1.188" rx="0.594" fill="#191b1f"/><rect x="5.625" y="11.063" width="3.188" height="1.188" rx="0.594" fill="#6f6c66"/>"##,
+};
+
 /// A Markdown document.
 pub static DOCUMENT: Icon = Icon {
     name: "lmdv-document",
@@ -146,11 +154,13 @@ pub static HELP: Icon = Icon {
     body: r#"<circle cx="8" cy="8" r="5.9" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M6.5 6.2a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.6-.7 1.1v.4" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".75" fill="currentColor"/>"#,
 };
 
-/// Settings: a gear (P6-PREF).
+/// Settings: two horizontal sliders (P6-PREF). The old gear was a circle with
+/// eight rays and read as a brightness sun at 16 pt; sliders read as preferences
+/// and stay distinct from any display/theme control.
 pub static SETTINGS: Icon = Icon {
     name: "lmdv-settings",
     view: 16.0,
-    body: r#"<circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>"#,
+    body: r#"<circle cx="5.2" cy="5.2" r="1.8" stroke="currentColor" stroke-width="1.25" fill="none"/><path d="M8.2 5.2H13.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><circle cx="10.8" cy="10.8" r="1.8" stroke="currentColor" stroke-width="1.25" fill="none"/><path d="M2.2 10.8H7.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>"#,
 };
 
 /// A table, for the action bar's spreadsheet copy (X-16).
