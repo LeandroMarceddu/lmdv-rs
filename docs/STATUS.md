@@ -762,7 +762,12 @@
   keys, Windows caption polarity, X11 corner compositor / Windows 11 rounding,
   drag-region workaround over SplitView/Toolbar internals). Windows/macOS runtime
   checks remain manual.
-- Release verification details are appended below after the workflows finish.
+- Verified: tag `v0.16.0` signed at `9c3889d7`; Release run `49552960490`, CI
+  `49552956048` and Pages `49552956024` green. Nine assets published; GPG good
+  signature on `SHA256SUMS.asc` (key `DD029B151E6A78B4D2357B17FEFE77EDE1F2E862`,
+  `lmdv releases`), all six payload checksums OK, release body matches
+  `docs/releases/v0.16.0.md`; AppImage headless smoke reports `Version 0.16.0`
+  and the 32 pt titlebar (`window-titlebar`/`window-surface`/`window-frame`).
 
 ## Own CSD titlebar on all three platforms (2026-12-15)
 
