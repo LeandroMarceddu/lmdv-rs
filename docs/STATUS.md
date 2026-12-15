@@ -766,6 +766,12 @@
   moved below the new 32 pt chrome.
 - Checks: titlebar 10, toolbar 8, view 60, window 82 tests; full gate green.
   Goldens regenerated (new row, flat captions, toolbar without centre title).
+- CI caught `images::tests::a_local_picture_resolves_and_decodes` failing
+  "the decode changed the ready count": Rune's `Image::wait()` wakes when the
+  decoded slot is published, just before `mark_ready` flips `is_ready`, so a
+  waiting `resolve` could return with `refresh()` seeing 0. `resolve_with` now
+  waits up to 100 ms for the ready flag after a successful `wait()` in
+  headless/test mode; 30/30 local runs, gate green.
 - Open follow-ups: OI-251 (Linux captions use Rune's internal
   `rune-frame`/`rune-caption` modal-exemption keys) and OI-252 (Windows caption
   glyph polarity not wired to the sepia/black palette yet). Windows/macOS runtime

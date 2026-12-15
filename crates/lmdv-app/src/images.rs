@@ -266,8 +266,15 @@ impl ImageCacheState {
         };
         let path = path?;
         let image = self.cache.file(&path, size_pt, scale);
-        if self.wait {
-            let _ = image.wait();
+        if self.wait && image.wait().is_ok() {
+            // Rune publishes the decoded slot just before it flips the `ready`
+            // flag, so `wait()` can return while `is_ready()` is still false
+            // (seen as a CI flake in `refresh`'s ready count). Wait for the flag
+            // so a single-frame headless gate observes the picture as ready.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+            while !image.is_ready() && std::time::Instant::now() < deadline {
+                std::thread::yield_now();
+            }
         }
         if image.error().is_some() {
             return None;
@@ -416,10 +423,10 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
         fs::write(root.join("a.png"), PNG).unwrap();
-        // `wait = true` makes `resolve` block on the decode before it stores
-        // the handle. With the interactive (non-waiting) state the readiness
-        // flip can land after `image.wait()` returns, which made the
-        // `refresh` assertion below flaky on slow CI machines.
+        // `wait = true` makes `resolve` block on the decode and then wait for
+        // Rune's `ready` flag: `Image::wait()` wakes when the decoded slot is
+        // published, just before the flag flips, so `refresh()` could count 0
+        // ready handles in that window (a CI flake).
         let images = ImageCacheState::new(quiet_waker(), true);
         let image = images.resolve(root, "a.png", 32.0, 2.0).expect("a picture handle");
         image.wait().expect("decodes");
