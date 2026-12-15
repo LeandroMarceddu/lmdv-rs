@@ -19,21 +19,23 @@
 //! the grid under a bar that stays glued to the viewport's edge, so the wide
 //! table's horizontal position is always visible while its columns scroll.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use lmdv_render::{TableRef, TableWire};
 use rune::{
-    Cursor, Cx, El, Key, KeyEvent, Link, ScrollSpec, Span, TextStyle, Tx, col, el, rich, row, text, text_input,
+    Cursor, Cx, El, Key, KeyEvent, Link, ScrollSpec, Span, TextEdit, TextStyle, Tx, col, el, rich, row, text,
+    text_input,
 };
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, SortDir,
+    Button, ButtonVariant, Cell, CellCoord, ControlSize, Dialog, EditableGrid, GridColumn, GridCommitKind, GridMove,
+    IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, SortDir,
 };
 
 use crate::icons;
 use crate::table_grid::{
-    TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_GRID, TABLE_GRID_KEY, TABLE_GRID_PANEL, TABLE_GRID_SCROLL, TableGrid,
-    table_grid_cell_key, table_grid_input_key, table_grid_row_key,
+    TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_HSCROLL, TABLE_GRID_MODAL, TABLE_GRID_PANEL, TableGrid, grid_row_id,
 };
 use crate::tables::{
     CELL_PAD, PREVIEW_MARGIN, PREVIEW_PAD, TABLE_PREVIEW_CLOSE, TABLE_PREVIEW_COPY, TABLE_PREVIEW_FILTER_KEY,
@@ -486,7 +488,7 @@ pub(crate) fn grid_overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &
     let panel = grid_panel(state, kit, panel_width, panel_height);
     let centered = el().absolute(0.0, 0.0).w_full().h_full().padding(PREVIEW_MARGIN).center().child(panel);
     let root = el()
-        .key(TABLE_GRID_KEY)
+        .key(TABLE_GRID_MODAL)
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
@@ -538,7 +540,7 @@ fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
             .truncate()
             .grow(1.0),
     );
-    let grid_el = grid_view(grid, kit);
+    let grid_el = grid_view(state, kit);
     col()
         .key(TABLE_GRID_PANEL)
         .role("dialog")
@@ -558,148 +560,122 @@ fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
         )
 }
 
-/// The scrolling editable grid: one sticky header row, virtual body rows and
-/// the active cell's single `text_input`.
-fn grid_view(grid: &TableGrid, kit: &Kit) -> El {
-    let c = &kit.c;
+/// The editable grid: Rune's upstream `EditableGrid` over the app's rows,
+/// with the GFM header row 0 kept as an editable body row and styled medium.
+fn grid_view(state: &WindowState, kit: &Kit) -> El {
+    let Some(grid) = state.table_grid() else { return col() };
     let columns = grid.columns.max(1);
-    let width = grid.drawn_width().max(1.0);
     let label = grid.title();
-    let region_label = format!("{}. {}", label, lmdv_i18n::t!("table.gridHint"));
-    let mut header = row()
-        .key(table_grid_row_key(0))
-        .role("row")
-        .row_index(1)
-        .w(width)
-        .h(grid.header_height())
-        .items_stretch()
-        .sticky_top(0.0)
-        .fill(c.layer_02);
+    let kit_for_cell = kit.clone();
+    let mut widget = EditableGrid::new(
+        |state: &WindowState| &state.tables.grid_edit,
+        |state: &mut WindowState| &mut state.tables.grid_edit,
+        |state: &WindowState| state.table_grid().map_or(0, |grid| grid.rows.len()),
+        |_: &WindowState, row| Cow::Owned(grid_row_id(row)),
+    )
+    .name(label)
+    .show_header(false)
+    .cell_text(|state: &WindowState, row: usize, col_id: &str| {
+        let Some(column) = grid_column_index(col_id) else { return String::new() };
+        state
+            .table_grid()
+            .and_then(|grid| grid.rows.get(row))
+            .and_then(|cells| cells.get(column))
+            .cloned()
+            .unwrap_or_default()
+    })
+    .cell(move |state: &WindowState, row: usize, col_id: &str| {
+        let Some(column) = grid_column_index(col_id) else { return Cell::text(String::new()) };
+        let value = state
+            .table_grid()
+            .and_then(|grid| grid.rows.get(row))
+            .and_then(|cells| cells.get(column))
+            .cloned()
+            .unwrap_or_default();
+        if row == 0 {
+            Cell::el(
+                text(value.clone())
+                    .font(kit_for_cell.ty.text_small_medium)
+                    .color(kit_for_cell.c.text_base)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .help_when_truncated(value),
+            )
+        } else {
+            Cell::text(value)
+        }
+    })
+    .cell_editor(|_state: &WindowState, coord: CellCoord, _col_id: &str, editor: &TextEdit, kit: &Kit| {
+        Some(grid_cell_editor(coord, editor, kit))
+    })
+    .on_commit_batch(|state: &mut WindowState, edits, kind, tx| {
+        state.apply_grid_batch(edits, kind, tx);
+    })
+    .on_select(|state: &mut WindowState, coord: CellCoord, tx: &mut Tx| {
+        let key = state.tables.grid_edit.cell_key(coord);
+        tx.scroll_into_view(key);
+    });
     for column in 0..columns {
-        header = header.child(grid_cell(grid, kit, 0, column));
+        let title = grid.rows.first().and_then(|cells| cells.get(column)).cloned().unwrap_or_default();
+        let title =
+            if title.trim().is_empty() { format!("{} {}", lmdv_i18n::t!("zoom.table"), column + 1) } else { title };
+        let align = match grid.align.get(column).copied().unwrap_or(lmdv_md::Align::None) {
+            lmdv_md::Align::Right => rune::Align::End,
+            lmdv_md::Align::Center => rune::Align::Center,
+            lmdv_md::Align::None | lmdv_md::Align::Left => rune::Align::Start,
+        };
+        widget = widget.column(
+            GridColumn::new(grid_column_id(column), title)
+                .width(grid.column_width(column))
+                .min(grid.minimum.get(column).copied().unwrap_or(0.0))
+                .align(align)
+                .editable(true),
+        );
     }
-    let mut content = col()
-        .key(TABLE_GRID_GRID)
-        .role("grid")
-        .label(label)
-        .row_count(grid.rows.len())
-        .column_count(columns)
-        .w(width)
-        .focusable(true)
-        .no_focus_ring()
-        .child(header);
-    let rows = grid.rows.len().saturating_sub(1);
-    let row_height = grid.row_height();
     let bar = ScrollBarStyle::from_kit(kit).always_visible().width(8.0).hover_width(12.0).track_inset(6.0);
-    let (vertical, horizontal) = (bar, bar.horizontal());
-    let kit = kit.clone();
-    content = content.child(col().key("table-grid-rows").w(width).growth(rune::GrowthSpec::default()).virtual_rows(
-        rows,
-        row_height,
-        |_: &WindowState, index| table_grid_row_key(index + 1).into(),
-        move |state: &WindowState, index| grid_body_row(state, &kit, index + 1),
-    ));
+    let content = col()
+        .key("table-grid-hcontent")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(widget.build(state, kit).w_full().h_full().min_h(0.0));
     col()
-        .key(TABLE_GRID_SCROLL)
-        .role("region")
-        .label(region_label)
+        .key(TABLE_GRID_HSCROLL)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .focusable(true)
-        .no_focus_ring()
-        .scroll_xy()
-        .scroll_edge_fade(12.0)
+        .scroll_x()
         .child(content)
-        .scroll_bars_xy_styled(vertical, horizontal)
+        .scroll_bar_styled(bar.horizontal())
 }
 
-/// One virtual body row of the grid.
-fn grid_body_row(state: &WindowState, kit: &Kit, row_index: usize) -> El {
-    let Some(grid) = state.table_grid() else { return el().h(0.0) };
-    if row_index >= grid.rows.len() {
-        return el().h(0.0);
-    }
-    let mut line = row()
-        .key(table_grid_row_key(row_index))
-        .role("row")
-        .row_index(row_index + 1)
-        .w(grid.drawn_width().max(1.0))
-        .h(grid.row_height())
-        .items_stretch()
-        .border_sides([0.0, 0.0, 0.5, 0.0], kit.c.border_weak)
-        .border_layout();
-    for column in 0..grid.columns.max(1) {
-        line = line.child(grid_cell(grid, kit, row_index, column));
-    }
-    line
+/// Stable column id for `column`'s `GridColumn`.
+fn grid_column_id(column: usize) -> String {
+    format!("c{column}")
 }
 
-/// One editable grid cell. The active cell carries the nested `text_input`;
-/// every other cell is plain text, so a large table mounts one field only.
-fn grid_cell(grid: &TableGrid, kit: &Kit, row_index: usize, column: usize) -> El {
-    let c = &kit.c;
-    let width = grid.column_width(column);
-    let selected = grid.is_selected(row_index, column);
-    let active = grid.is_active(row_index, column);
-    let label = TableGrid::cell_label(row_index, column);
-    let header = row_index == 0;
-    let mut cell = row()
-        .key(table_grid_cell_key(row_index, column))
-        .role("gridcell")
-        .label(label.clone())
-        .row_index(row_index + 1)
-        .column_index(column + 1)
-        .focus_selected(selected)
-        .w(width)
-        .h_full()
-        .px(CELL_PAD)
-        .center_y()
-        .clip_soft(0.0);
-    if active {
-        cell = cell.current(rune::Current::True);
-    }
-    match grid.align.get(column).copied().unwrap_or(lmdv_md::Align::None) {
-        lmdv_md::Align::Right => cell = cell.justify_end(),
-        lmdv_md::Align::Center => cell = cell.justify_center(),
-        lmdv_md::Align::None | lmdv_md::Align::Left => {}
-    }
-    if grid.frozen && column == 0 {
-        cell = cell.sticky_left(0.0).fill(if header { c.layer_02 } else { c.bg_base });
-    }
-    if active {
-        cell = cell.fill(kit.alpha(c.text_accent, if kit.dark { 0.24 } else { 0.14 }));
-    } else if selected {
-        cell = cell.fill(kit.alpha(c.text_accent, if kit.dark { 0.16 } else { 0.09 }));
-    }
-    if column + 1 < grid.columns {
-        cell = cell.border_sides([0.0, 0.5, 0.0, 0.0], c.border_weak).border_layout();
-    }
-    if active {
-        cell = cell.border(1.0, c.border_focus).border_layout();
-    }
-    let content = if active {
-        text_input(&grid.edit, scaled(kit.ty.text_small, grid.zoom()))
-            .key(table_grid_input_key(row_index, column))
-            .single_line()
-            .label(label)
-            .w_full()
-            .without_field_menu()
-            .on_edit(|state: &mut WindowState| state.active_grid_edit())
-            .on_input_press(|state: &mut WindowState, _press, _tx| {
-                state.grid_input_pressed();
-                false
-            })
-            .on_input_key(|state: &mut WindowState, event, tx| state.grid_cell_key(event, tx))
-            .on_input_paste(|state: &mut WindowState, content, tx| state.grid_paste(content, tx))
-            .on_input_copy(|state: &mut WindowState, cut, tx| state.grid_copy(cut, tx))
-    } else {
-        let value = grid.rows.get(row_index).and_then(|cells| cells.get(column)).cloned().unwrap_or_default();
-        text(value).font(scaled(kit.ty.text_small, grid.zoom())).color(c.text_base).truncate().shrink().min_w(0.0)
-    };
-    cell.child(content)
-        .on_press(move |state: &mut WindowState, tx: &mut Tx| state.grid_click(row_index, column, tx))
-        .on_double_press(move |state: &mut WindowState, tx: &mut Tx| state.grid_double_click(row_index, column, tx))
+/// The column index encoded in a `GridColumn` id.
+fn grid_column_index(col_id: &str) -> Option<usize> {
+    col_id.strip_prefix('c')?.parse().ok()
+}
+
+/// The inline cell editor: a single-line `TextInput` over the shared
+/// `GridEditState` buffer, with app-owned undo/redo and grid copy/cut keys.
+fn grid_cell_editor(coord: CellCoord, editor: &TextEdit, kit: &Kit) -> El {
+    text_input(editor, scaled(kit.ty.text_small, 1.0))
+        .single_line()
+        .label(TableGrid::cell_label(coord.row, coord.col))
+        .w_full()
+        .without_field_menu()
+        .on_edit(|state: &mut WindowState| state.tables.grid_edit.editor_mut())
+        .on_input_key(|state: &mut WindowState, event: &KeyEvent, tx: &mut Tx| state.table_grid_cell_key(event, tx))
+        .on_focus_change(move |state: &mut WindowState, focused, tx: &mut Tx| {
+            if focused {
+                let key = state.tables.grid_edit.cell_key(coord);
+                tx.scroll_into_view(key);
+            }
+        })
 }
 
 // ---- OI-211: table tools ---------------------------------------------------
@@ -866,15 +842,37 @@ pub fn scene_table_grid(state: &mut WindowState) {
     state.select_table(table);
     let mut tx = Tx::default();
     state.open_table_grid(&mut tx);
-    if let Some(grid) = state.tables.grid.as_mut() {
-        grid.active = (1, 1);
-        grid.editing = true;
-        grid.load_active_edit();
-        grid.edit.replace_text("**Edited**".to_owned());
-        grid.edit.set_caret(grid.edit.text.len());
-        grid.edit.focused = true;
+    let coord = CellCoord::new(1, 1);
+    let row_id = grid_row_id(1);
+    state.tables.grid_edit.cancel_edit(false, None);
+    state.tables.grid_edit.select_cell(coord);
+    let initial =
+        state.table_grid().and_then(|grid| grid.rows.get(1)).and_then(|row| row.get(1)).cloned().unwrap_or_default();
+    state.tables.grid_edit.begin_edit(coord, initial, None, Some(row_id.as_str()), None);
+    {
+        let editor = state.tables.grid_edit.editor_mut();
+        editor.replace_text("**Edited**".to_owned());
+        editor.set_caret(editor.text.len());
+        editor.focused = true;
     }
-    state.grid_commit_edit(&mut tx);
+    let rows = state.table_grid().map_or(0, |grid| grid.rows.len());
+    let columns = state.table_grid().map_or(0, |grid| grid.columns);
+    if let Some(outcome) =
+        state.tables.grid_edit.commit_edit(rows, columns, GridMove::Stay, false, None, grid_row_id, None)
+        && let Some(edit) = outcome.edit
+    {
+        state.apply_grid_batch(vec![edit], GridCommitKind::Edit, &mut tx);
+    }
+    let initial =
+        state.table_grid().and_then(|grid| grid.rows.get(1)).and_then(|row| row.get(1)).cloned().unwrap_or_default();
+    state.tables.grid_edit.begin_edit(coord, initial, None, Some(row_id.as_str()), Some(&mut tx));
+    {
+        let editor = state.tables.grid_edit.editor_mut();
+        editor.set_caret(editor.text.len());
+        editor.focused = true;
+    }
+    let cell_key = state.tables.grid_edit.cell_key(coord);
+    tx.scroll_into_view(cell_key);
     state.ui.notice = None;
     state.ui.help = None;
 }

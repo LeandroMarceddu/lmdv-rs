@@ -2,22 +2,24 @@
 //!
 //! The grid edits a GFM table's *raw* Markdown cells from the document source,
 //! never the drawn cells: inline markup, escapes and code spans round-trip
-//! unchanged, and the alignment delimiter row is preserved verbatim. Only the
-//! active cell mounts a `rune::text_input`; every other cell is plain text, so
-//! even a 500-row table mounts one field. The field's model, the cell strings
-//! and the undo/redo journal all live in app-owned state keyed by stable
-//! row/column indices.
+//! unchanged, and the alignment delimiter row is preserved verbatim. The grid
+//! widget itself is Rune's upstream `EditableGrid` over an app-owned
+//! `GridEditState`: cell selection, navigation, the single inline editor and
+//! 2D TSV clipboard handling live upstream, while the GFM serialization, the
+//! document write-back policy and the undo/redo journal stay app-owned.
 //!
-//! Every committed cell edit is written back through the normal document path
+//! Every committed cell edit, paste or clear is applied atomically through
+//! `on_commit_batch`, written back through the normal document path
 //! (`EditorSession::replace_range` while editing, the shared buffer plus
-//! `drive_parse` in the viewer) under a revision guard. Rune's per-field undo
-//! is never allowed to mutate cells behind the journal's back.
+//! `drive_parse` in the viewer) under a revision guard, and recorded as one
+//! journal step only when the write succeeded.
 
 use std::ops::Range;
 
 use lmdv_md::Align;
 use lmdv_render::{TableCell, TableRef};
-use rune::{ClipboardContent, Key, KeyEvent, TextEdit, Tx};
+use rune::{Key, KeyEvent, Tx};
+use rune_kit::{CellCoord, GridCellEdit, GridCommitKind, GridCommitOutcome, GridEditState, GridMove};
 
 use crate::tables::{
     FIRST_COLUMN_SHARE, HEADER_HEIGHT, ROW_HEIGHT, TableTarget, minimum_widths, natural_widths, plan_widths,
@@ -25,29 +27,22 @@ use crate::tables::{
 };
 use crate::window::{Mode, WindowState};
 
-/// The grid editor's modal overlay root.
+/// The grid widget's `GridEditState` key, naming the `role("grid")` element.
 pub const TABLE_GRID_KEY: &str = "table-grid";
+/// The horizontal scroller wrapping the full-width grid widget.
+pub const TABLE_GRID_HSCROLL: &str = "table-grid-hscroll";
+/// The grid editor's modal overlay root (distinct from the inner grid key).
+pub const TABLE_GRID_MODAL: &str = "table-grid-modal";
 /// The grid editor's panel.
 pub const TABLE_GRID_PANEL: &str = "table-grid-panel";
-/// The `role("grid")` element inside the panel.
-pub const TABLE_GRID_GRID: &str = "table-grid-grid";
-/// The grid's scrolling viewport.
-pub const TABLE_GRID_SCROLL: &str = "table-grid-scroll";
 /// The Done button.
 pub const TABLE_GRID_DONE: &str = "table-grid-done";
 /// The close icon.
 pub const TABLE_GRID_CLOSE: &str = "table-grid-close";
-/// The key of row `row`'s `role("row")` element.
-pub fn table_grid_row_key(row: usize) -> String {
-    format!("table-grid-row-{row}")
-}
-/// The key of cell `(row, column)`.
-pub fn table_grid_cell_key(row: usize, column: usize) -> String {
-    format!("table-grid-r{row}-c{column}")
-}
-/// The key of the active cell's nested textbox.
-pub fn table_grid_input_key(row: usize, column: usize) -> String {
-    format!("table-grid-input-{row}-{column}")
+
+/// The canonical row id of row `row` in the grid widget.
+pub(crate) fn grid_row_id(row: usize) -> String {
+    format!("r{row}")
 }
 
 /// Undo/redo journal cap; older steps fall off the front.
@@ -324,39 +319,6 @@ pub struct GridStep {
     pub focus: (usize, usize),
 }
 
-/// An inclusive rectangular cell selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GridRange {
-    pub start_row: usize,
-    pub start_column: usize,
-    pub end_row: usize,
-    pub end_column: usize,
-}
-
-impl GridRange {
-    /// Orders the corners and clips them to a `rows` x `columns` grid.
-    pub fn new(a: (usize, usize), b: (usize, usize), rows: usize, columns: usize) -> Option<Self> {
-        if rows == 0 || columns == 0 {
-            return None;
-        }
-        let row_a = a.0.min(rows - 1);
-        let row_b = b.0.min(rows - 1);
-        let column_a = a.1.min(columns - 1);
-        let column_b = b.1.min(columns - 1);
-        Some(Self {
-            start_row: row_a.min(row_b),
-            end_row: row_a.max(row_b),
-            start_column: column_a.min(column_b),
-            end_column: column_a.max(column_b),
-        })
-    }
-
-    /// Whether `(row, column)` lies inside the range.
-    pub fn contains(&self, row: usize, column: usize) -> bool {
-        (self.start_row..=self.end_row).contains(&row) && (self.start_column..=self.end_column).contains(&column)
-    }
-}
-
 /// The open table grid editor.
 #[derive(Debug)]
 pub struct TableGrid {
@@ -376,19 +338,9 @@ pub struct TableGrid {
     pub source: Range<usize>,
     /// The document revision this grid is based on (guards stale writes).
     pub base_revision: u64,
-    /// Active cell (row, column).
-    pub active: (usize, usize),
-    /// Whether the active cell's textbox owns the keyboard.
-    pub editing: bool,
-    /// The active cell's model. Rune's `text_input` binds this one field.
-    pub edit: TextEdit,
     /// App-owned undo / redo stacks.
     pub journal: Vec<GridStep>,
     pub redo: Vec<GridStep>,
-    /// Optional multi-cell selection for copy/cut.
-    pub range: Option<GridRange>,
-    /// The range's fixed anchor corner while Shift+arrows extend it.
-    pub range_anchor: Option<(usize, usize)>,
     /// Planned column widths in points at 100%.
     pub natural: Vec<f32>,
     pub minimum: Vec<f32>,
@@ -402,9 +354,6 @@ pub struct TableGrid {
 impl TableGrid {
     fn new(target: TableTarget, source: GridSource, doc_revision: u64, doc_range: Range<usize>, width: f32) -> Self {
         let initial_rows = source.rows.clone();
-        let mut edit = TextEdit::new(source.rows.first().and_then(|row| row.first()).cloned().unwrap_or_default());
-        edit.set_caret(edit.text.len());
-        edit.focused = true;
         let mut grid = Self {
             target,
             prefix: source.prefix,
@@ -416,13 +365,8 @@ impl TableGrid {
             columns: source.columns,
             source: doc_range,
             base_revision: doc_revision,
-            active: (0, 0),
-            editing: true,
-            edit,
             journal: Vec::new(),
             redo: Vec::new(),
-            range: None,
-            range_anchor: None,
             natural: Vec::new(),
             minimum: Vec::new(),
             widths: Vec::new(),
@@ -542,47 +486,6 @@ impl TableGrid {
         lmdv_i18n::t!("table.gridCell", "row" => (row + 1).to_string(), "col" => (column + 1).to_string())
     }
 
-    /// Whether `(row, column)` is the active cell.
-    pub fn is_active(&self, row: usize, column: usize) -> bool {
-        self.active == (row, column)
-    }
-
-    /// Whether `(row, column)` is in the selected range (or is the active cell
-    /// when there is no range).
-    pub fn is_selected(&self, row: usize, column: usize) -> bool {
-        match self.range {
-            Some(range) => range.contains(row, column),
-            None => self.is_active(row, column),
-        }
-    }
-
-    /// The current copy/cut range: the explicit selection, else the active cell.
-    pub fn selection_range(&self) -> Option<GridRange> {
-        self.range.or_else(|| GridRange::new(self.active, self.active, self.rows.len(), self.columns))
-    }
-
-    pub(crate) fn load_active_edit(&mut self) {
-        let value = self.rows.get(self.active.0).and_then(|row| row.get(self.active.1)).cloned().unwrap_or_default();
-        self.edit.replace_text(value);
-        self.edit.set_caret(self.edit.text.len());
-        self.edit.focused = self.editing;
-    }
-
-    fn next_row(&self, delta: isize) -> usize {
-        let last = self.rows.len().saturating_sub(1);
-        self.active.0.saturating_add_signed(delta).min(last)
-    }
-
-    fn next_column(&self, delta: isize) -> usize {
-        let last = self.columns.saturating_sub(1);
-        self.active.1.saturating_add_signed(delta).min(last)
-    }
-
-    fn clear_range(&mut self) {
-        self.range = None;
-        self.range_anchor = None;
-    }
-
     fn push_step(&mut self, step: GridStep) {
         self.journal.push(step);
         if self.journal.len() > GRID_JOURNAL_MAX {
@@ -601,14 +504,6 @@ impl WindowState {
     /// The open grid editor.
     pub fn table_grid(&self) -> Option<&TableGrid> {
         self.tables.grid.as_ref()
-    }
-
-    /// The `on_edit` accessor for the active cell's textbox.
-    pub(crate) fn active_grid_edit(&mut self) -> &mut TextEdit {
-        if let Some(grid) = self.tables.grid.as_mut() {
-            return &mut grid.edit;
-        }
-        &mut self.editor.scratch
     }
 
     /// Opens the grid editor for the table the action bar last pointed at.
@@ -639,12 +534,20 @@ impl WindowState {
         };
         let width = self.tables.viewport.get()[0].max(360.0);
         let grid = TableGrid::new(target, source, document.revision(), doc_range, width);
-        let input = table_grid_input_key(grid.active.0, grid.active.1);
         self.tables.grid = Some(grid);
+        self.tables.grid_edit = GridEditState::new().key(TABLE_GRID_KEY);
         self.tables.preview = None;
         self.tables.tools = None;
-        tx.scroll_into_view(input.clone());
-        tx.focus(input, false);
+        let initial = self
+            .tables
+            .grid
+            .as_ref()
+            .and_then(|grid| grid.rows.first())
+            .and_then(|row| row.first())
+            .cloned()
+            .unwrap_or_default();
+        let row_id = grid_row_id(0);
+        self.tables.grid_edit.begin_edit(CellCoord::new(0, 0), initial, None, Some(row_id.as_str()), Some(&mut *tx));
         tx.instant();
     }
 
@@ -656,8 +559,11 @@ impl WindowState {
     /// The Done button / Escape in navigation mode: commit the active edit,
     /// close the grid and, in the viewer, run the table tools' save path.
     pub(crate) fn finish_table_grid(&mut self, tx: &mut Tx) {
-        if self.tables.grid.as_ref().is_some_and(|grid| grid.editing) {
-            self.grid_commit_edit(tx);
+        if self.tables.grid.is_none() {
+            return;
+        }
+        if self.tables.grid_edit.is_editing() {
+            let _ = self.commit_active_grid_edit(tx, false);
         }
         let Some(grid) = self.tables.grid.take() else { return };
         let dirty = grid.is_dirty();
@@ -740,236 +646,87 @@ impl WindowState {
         }
     }
 
-    /// Commits the active cell's textbox into the grid and document as one
-    /// journal step. True when a cell changed.
-    pub(crate) fn grid_commit_edit(&mut self, tx: &mut Tx) -> bool {
-        let _ = tx;
+    /// Applies one atomic `EditableGrid` commit batch (single edit, paste or
+    /// clear) through the existing write-back path and records one app-owned
+    /// journal step only when the document write succeeded.
+    pub(crate) fn apply_grid_batch(&mut self, edits: Vec<GridCellEdit>, kind: GridCommitKind, _tx: &mut Tx) -> bool {
         let Some(mut grid) = self.tables.grid.take() else { return false };
-        if !grid.editing {
-            self.tables.grid = Some(grid);
-            return false;
-        }
-        let (row, column) = grid.active;
-        let Some(before) = grid.rows.get(row).and_then(|line| line.get(column)).cloned() else {
-            self.tables.grid = Some(grid);
-            return false;
-        };
-        let after = normalize_cell(&grid.edit.text);
-        if before == after {
-            grid.edit.replace_text(before);
-            grid.edit.set_caret(grid.edit.text.len());
-            grid.edit.focused = true;
-            self.tables.grid = Some(grid);
-            return false;
-        }
         let mut rows = grid.rows.clone();
-        rows[row][column] = after.clone();
+        let mut changes = Vec::new();
+        for edit in edits {
+            let row = edit.coord.row;
+            let column = edit.coord.col;
+            let Some(cell) = rows.get_mut(row).and_then(|line| line.get_mut(column)) else { continue };
+            let after = normalize_cell(&edit.value);
+            if *cell == after {
+                continue;
+            }
+            let before = std::mem::replace(cell, after.clone());
+            changes.push(GridChange { row, column, before, after });
+        }
+        if changes.is_empty() {
+            self.tables.grid = Some(grid);
+            return false;
+        }
         if !self.commit_grid_rows(&mut grid, rows) {
             self.tables.grid = Some(grid);
             return false;
         }
-        grid.push_step(GridStep { changes: vec![GridChange { row, column, before, after }], focus: (row, column) });
-        grid.edit.replace_text(grid.rows[row][column].clone());
-        grid.edit.set_caret(grid.edit.text.len());
-        grid.edit.focused = grid.editing;
+        let focus = match kind {
+            GridCommitKind::Edit => changes.first().map_or((0, 0), |change| (change.row, change.column)),
+            GridCommitKind::Paste => {
+                let row = changes.iter().map(|change| change.row).min().unwrap_or(0);
+                let column =
+                    changes.iter().filter(|change| change.row == row).map(|change| change.column).min().unwrap_or(0);
+                (row, column)
+            }
+            GridCommitKind::Clear => self
+                .tables
+                .grid_edit
+                .active_cell()
+                .map_or((changes[0].row, changes[0].column), |coord| (coord.row, coord.col)),
+        };
+        grid.push_step(GridStep { changes, focus });
         self.tables.grid = Some(grid);
         true
     }
 
-    /// Enters edit mode on the active cell and focuses its textbox.
-    pub(crate) fn grid_enter_edit(&mut self, tx: &mut Tx) {
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        grid.editing = true;
-        grid.clear_range();
-        grid.load_active_edit();
-        let key = table_grid_input_key(grid.active.0, grid.active.1);
-        self.tables.grid = Some(grid);
-        tx.scroll_into_view(key.clone());
-        tx.focus(key, false);
-        tx.instant();
+    /// Commits any active inline editor through `GridEditState::commit_edit`
+    /// and applies the resulting edit through the normal batch path.
+    pub(crate) fn commit_active_grid_edit(&mut self, tx: &mut Tx, focus_grid: bool) -> Option<GridCommitOutcome> {
+        let rows = self.tables.grid.as_ref().map_or(0, |grid| grid.rows.len());
+        let columns = self.tables.grid.as_ref().map_or(0, |grid| grid.columns);
+        let outcome = self.tables.grid_edit.commit_edit(
+            rows,
+            columns,
+            GridMove::Stay,
+            focus_grid,
+            None,
+            grid_row_id,
+            Some(&mut *tx),
+        )?;
+        if let Some(edit) = outcome.edit.clone() {
+            self.apply_grid_batch(vec![edit], GridCommitKind::Edit, tx);
+        }
+        Some(outcome)
     }
 
-    /// Esc in edit mode: commits the cell and moves focus to the grid.
-    pub(crate) fn grid_leave_edit(&mut self, tx: &mut Tx) {
-        if self.tables.grid.as_ref().is_some_and(|grid| grid.editing) {
-            self.grid_commit_edit(tx);
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        grid.editing = false;
-        grid.edit.focused = false;
-        grid.range = None;
-        grid.range_anchor = None;
-        if normalize_cell(&grid.edit.text)
-            != grid.rows.get(grid.active.0).and_then(|row| row.get(grid.active.1)).cloned().unwrap_or_default()
-        {
-            grid.load_active_edit();
-        }
-        self.tables.grid = Some(grid);
-        tx.focus(TABLE_GRID_GRID, false);
-        tx.instant();
-    }
-
-    /// The active cell's textbox received a press: enter edit mode before
-    /// Rune places the caret.
-    pub(crate) fn grid_input_pressed(&mut self) {
-        if let Some(grid) = self.tables.grid.as_mut() {
-            grid.editing = true;
-            grid.edit.focused = true;
-        }
-    }
-
-    /// A single press on cell `(row, column)`: commit the current cell,
-    /// activate the clicked one and leave edit mode until a double press or a
-    /// key enters it.
-    pub(crate) fn grid_click(&mut self, row: usize, column: usize, tx: &mut Tx) {
-        let Some(grid) = self.tables.grid.as_ref() else { return };
-        let rows = grid.rows.len();
-        let columns = grid.columns;
-        let row = row.min(rows.saturating_sub(1));
-        let column = column.min(columns.saturating_sub(1));
-        if grid.active == (row, column) {
-            if !grid.editing {
-                tx.focus(TABLE_GRID_GRID, false);
-            }
-            return;
-        }
-        if grid.editing {
-            self.grid_commit_edit(tx);
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        grid.active = (row, column);
-        grid.editing = false;
-        grid.clear_range();
-        grid.load_active_edit();
-        grid.edit.focused = false;
-        self.tables.grid = Some(grid);
-        tx.focus(TABLE_GRID_GRID, false);
-        tx.instant();
-    }
-
-    /// A double press on a cell: activate it and enter edit mode.
-    pub(crate) fn grid_double_click(&mut self, row: usize, column: usize, tx: &mut Tx) {
-        let Some(grid) = self.tables.grid.take() else { return };
-        let rows = grid.rows.len();
-        let columns = grid.columns;
-        let row = row.min(rows.saturating_sub(1));
-        let column = column.min(columns.saturating_sub(1));
-        if grid.active != (row, column) {
-            let was_editing = grid.editing;
-            self.tables.grid = Some(grid);
-            if was_editing {
-                self.grid_commit_edit(tx);
-            }
-            let Some(mut grid) = self.tables.grid.take() else { return };
-            grid.active = (row, column);
-            grid.clear_range();
-            self.tables.grid = Some(grid);
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        grid.editing = true;
-        grid.load_active_edit();
-        let key = table_grid_input_key(grid.active.0, grid.active.1);
-        self.tables.grid = Some(grid);
-        tx.scroll_into_view(key.clone());
-        tx.focus(key, false);
-        tx.instant();
-    }
-
-    fn grid_move_horizontal(&mut self, tx: &mut Tx, forward: bool) {
-        if self.tables.grid.as_ref().is_some_and(|grid| grid.editing) {
-            self.grid_commit_edit(tx);
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        let total = grid.rows.len().saturating_mul(grid.columns);
-        if total == 0 {
-            self.tables.grid = Some(grid);
-            return;
-        }
-        let current = grid.active.0.saturating_mul(grid.columns).saturating_add(grid.active.1);
-        let next = if forward { (current + 1) % total } else { (current + total - 1) % total };
-        grid.active = (next / grid.columns, next % grid.columns);
-        grid.editing = true;
-        grid.clear_range();
-        grid.load_active_edit();
-        let key = table_grid_input_key(grid.active.0, grid.active.1);
-        self.tables.grid = Some(grid);
-        tx.scroll_into_view(key.clone());
-        tx.focus(key, false);
-        tx.instant();
-    }
-
-    fn grid_move_vertical(&mut self, tx: &mut Tx, delta: isize) {
-        if self.tables.grid.as_ref().is_some_and(|grid| grid.editing) {
-            self.grid_commit_edit(tx);
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        grid.active.0 = grid.next_row(delta);
-        grid.editing = true;
-        grid.clear_range();
-        grid.load_active_edit();
-        let key = table_grid_input_key(grid.active.0, grid.active.1);
-        self.tables.grid = Some(grid);
-        tx.scroll_into_view(key.clone());
-        tx.focus(key, false);
-        tx.instant();
-    }
-
-    fn grid_nav_move(&mut self, tx: &mut Tx, row_delta: isize, column_delta: isize, extend: bool) {
-        let Some(mut grid) = self.tables.grid.take() else { return };
-        let anchor = if extend { grid.range_anchor.unwrap_or(grid.active) } else { grid.active };
-        if row_delta != 0 {
-            grid.active.0 = grid.next_row(row_delta);
-        }
-        if column_delta != 0 {
-            grid.active.1 = grid.next_column(column_delta);
-        }
-        if extend {
-            grid.range_anchor = Some(anchor);
-            grid.range = GridRange::new(anchor, grid.active, grid.rows.len(), grid.columns);
-        } else {
-            grid.clear_range();
-        }
-        grid.load_active_edit();
-        self.tables.grid = Some(grid);
-        tx.focus(TABLE_GRID_GRID, false);
-        tx.instant();
-    }
-
-    /// The grid modal's key handler: navigation mode keys and modal chord
-    /// swallowing (edit mode keys are handled by the active cell's textbox).
+    /// The grid modal's key handler: navigation-mode undo/redo and Escape, and
+    /// modal chord swallowing (edit-mode keys are handled by the inline editor).
     pub(crate) fn table_grid_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(grid) = self.tables.grid.as_ref() else { return false };
-        let (editing, composing) = (grid.editing, grid.edit.is_composing());
-        if composing {
+        if self.tables.grid.is_none() {
             return false;
         }
-        if editing {
-            if event.is_command('z') && !event.mods.alt {
-                if event.mods.shift {
-                    self.grid_redo(tx);
-                } else {
-                    self.grid_undo(tx);
-                }
-                return true;
-            }
-            if event.is_command('y') && !event.mods.alt && !event.mods.shift {
-                self.grid_redo(tx);
-                return true;
-            }
-            if event.is_command('c') && !event.mods.shift && !event.mods.alt {
-                self.grid_copy_to_clipboard(false, tx);
-                return true;
-            }
-            if event.is_command('x') && !event.mods.shift && !event.mods.alt {
-                self.grid_copy_to_clipboard(true, tx);
-                return true;
-            }
-            return event.mods.ctrl || event.mods.cmd || matches!(event.key, Key::Function(_));
+        if self.tables.grid_edit.editor().is_composing() {
+            return false;
         }
         if event.key == Key::Escape {
             self.table_grid_escape(tx);
             return true;
         }
+        if self.tables.grid_edit.is_editing() {
+            return event.mods.ctrl || event.mods.cmd || matches!(event.key, Key::Function(_));
+        }
         if event.is_command('z') && !event.mods.alt {
             if event.mods.shift {
                 self.grid_redo(tx);
@@ -982,71 +739,14 @@ impl WindowState {
             self.grid_redo(tx);
             return true;
         }
-        if event.is_command('c') && !event.mods.shift && !event.mods.alt {
-            self.grid_copy_to_clipboard(false, tx);
-            return true;
-        }
-        if event.is_command('x') && !event.mods.shift && !event.mods.alt {
-            self.grid_copy_to_clipboard(true, tx);
-            return true;
-        }
-        let no_command = !event.mods.ctrl && !event.mods.cmd && !event.mods.alt && !event.mods.logo;
-        if no_command && event.key == Key::Tab {
-            self.grid_move_horizontal(tx, !event.mods.shift);
-            return true;
-        }
-        if no_command {
-            match &event.key {
-                Key::Left => {
-                    self.grid_nav_move(tx, 0, -1, event.mods.shift);
-                    return true;
-                }
-                Key::Right => {
-                    self.grid_nav_move(tx, 0, 1, event.mods.shift);
-                    return true;
-                }
-                Key::Up => {
-                    self.grid_nav_move(tx, -1, 0, event.mods.shift);
-                    return true;
-                }
-                Key::Down => {
-                    self.grid_nav_move(tx, 1, 0, event.mods.shift);
-                    return true;
-                }
-                Key::Enter | Key::Function(2) => {
-                    self.grid_enter_edit(tx);
-                    return true;
-                }
-                Key::Text(text) if !text.is_empty() && !text.chars().any(|character| character.is_control()) => {
-                    let text = text.clone();
-                    if let Some(mut grid) = self.tables.grid.take() {
-                        grid.editing = true;
-                        grid.clear_range();
-                        grid.load_active_edit();
-                        grid.edit.insert(&text);
-                        let key = table_grid_input_key(grid.active.0, grid.active.1);
-                        grid.edit.focused = true;
-                        self.tables.grid = Some(grid);
-                        tx.scroll_into_view(key.clone());
-                        tx.focus(key, false);
-                        tx.instant();
-                    }
-                    return true;
-                }
-                Key::Backspace | Key::Delete => {
-                    self.grid_enter_edit(tx);
-                    return true;
-                }
-                _ => {}
-            }
-        }
         event.mods.ctrl || event.mods.cmd || matches!(event.key, Key::Function(_))
     }
 
-    /// The active cell textbox's key handler.
-    pub(crate) fn grid_cell_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(grid) = self.tables.grid.as_ref() else { return false };
-        if grid.edit.is_composing() {
+    /// The inline cell editor's key handler. The upstream wrapper already
+    /// consumes Escape/Enter/Tab; this intercepts app-owned undo/redo and
+    /// grid copy/cut when the field has no selection.
+    pub(crate) fn table_grid_cell_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.tables.grid.is_none() || self.tables.grid_edit.editor().is_composing() {
             return false;
         }
         if event.is_command('z') && !event.mods.alt {
@@ -1061,47 +761,70 @@ impl WindowState {
             self.grid_redo(tx);
             return true;
         }
-        if event.is_command('c') && !event.mods.shift && !event.mods.alt {
-            let has_selection = self.tables.grid.as_ref().is_some_and(|grid| !grid.edit.selected().is_empty());
-            if has_selection {
-                // Let Rune call `on_input_copy` on the active cell's field.
+        let plain_command = !event.mods.shift && !event.mods.alt;
+        if event.is_command('c') && plain_command {
+            if !self.tables.grid_edit.editor().selected().is_empty() {
                 return false;
             }
-            self.grid_copy_to_clipboard(false, tx);
-            return true;
+            return self.grid_copy_selection(false, tx);
         }
-        if event.is_command('x') && !event.mods.shift && !event.mods.alt {
-            let has_selection = self.tables.grid.as_ref().is_some_and(|grid| !grid.edit.selected().is_empty());
-            if has_selection {
+        if event.is_command('x') && plain_command {
+            if !self.tables.grid_edit.editor().selected().is_empty() {
                 return false;
             }
-            self.grid_copy_to_clipboard(true, tx);
-            return true;
-        }
-        let no_command = !event.mods.ctrl && !event.mods.cmd && !event.mods.alt && !event.mods.logo;
-        if no_command && event.key == Key::Tab {
-            self.grid_move_horizontal(tx, !event.mods.shift);
-            return true;
-        }
-        if no_command && event.key == Key::Enter {
-            self.grid_move_vertical(tx, if event.mods.shift { -1 } else { 1 });
-            return true;
-        }
-        if event.key == Key::Escape && !event.mods.ctrl && !event.mods.cmd && !event.mods.alt && !event.mods.logo {
-            self.grid_leave_edit(tx);
-            return true;
+            return self.grid_copy_selection(true, tx);
         }
         false
     }
 
-    /// Escape anywhere in the grid modal: leave edit mode, else close it.
+    /// Copies (or cuts) the selected grid range as 2D TSV, committing any
+    /// active inline edit first.
+    fn grid_copy_selection(&mut self, cut: bool, tx: &mut Tx) -> bool {
+        if self.tables.grid.is_none() || self.tables.grid_edit.editor().is_composing() {
+            return false;
+        }
+        if cut && self.tables.grid_edit.is_editing() {
+            let _ = self.commit_active_grid_edit(tx, true);
+        }
+        let Some(grid) = self.tables.grid.as_ref() else { return false };
+        let rows = grid.rows.len();
+        let columns = grid.columns;
+        let Some((lo, hi)) = self.tables.grid_edit.clamped_selection_range(rows, columns) else { return false };
+        let cell_text = |grid: &TableGrid, coord: CellCoord| -> String {
+            grid.rows.get(coord.row).and_then(|line| line.get(coord.col)).cloned().unwrap_or_default()
+        };
+        let mut matrix = Vec::new();
+        for row in lo.row..=hi.row {
+            let mut line = Vec::new();
+            for column in lo.col..=hi.col {
+                line.push(cell_text(grid, CellCoord::new(row, column)));
+            }
+            matrix.push(line);
+        }
+        let tsv = crate::table_tools::to_tsv(&matrix);
+        if cut {
+            let edits =
+                GridEditState::plan_clear_edits(lo, hi, rows, columns, |_| true, |coord| cell_text(grid, coord));
+            tx.copy(tsv);
+            self.apply_grid_batch(edits, GridCommitKind::Clear, tx);
+        } else {
+            tx.copy(tsv);
+        }
+        true
+    }
+
+    /// Escape in the grid modal: while editing it cancels the draft (no
+    /// document write); in navigation mode it closes the grid.
     pub(crate) fn table_grid_escape(&mut self, tx: &mut Tx) {
-        let Some(grid) = self.tables.grid.as_ref() else { return };
-        if grid.edit.is_composing() {
+        if self.tables.grid.is_none() {
             return;
         }
-        if grid.editing {
-            self.grid_leave_edit(tx);
+        if self.tables.grid_edit.editor().is_composing() {
+            return;
+        }
+        if self.tables.grid_edit.is_editing() {
+            self.tables.grid_edit.cancel_edit(true, Some(&mut *tx));
+            tx.instant();
         } else {
             self.finish_table_grid(tx);
         }
@@ -1109,22 +832,32 @@ impl WindowState {
 
     /// Applies a journal step in reverse (undo) or forward (redo).
     fn grid_history(&mut self, tx: &mut Tx, undo: bool) -> bool {
-        let Some(mut grid) = self.tables.grid.take() else { return false };
-        if grid.edit.is_composing() {
-            self.tables.grid = Some(grid);
+        if self.tables.grid.is_none() {
             return false;
         }
-        if grid.editing {
-            let current = normalize_cell(&grid.edit.text);
-            let stored =
-                grid.rows.get(grid.active.0).and_then(|row| row.get(grid.active.1)).cloned().unwrap_or_default();
+        if self.tables.grid_edit.editor().is_composing() {
+            return false;
+        }
+        if self.tables.grid_edit.is_editing() {
+            let Some(coord) = self.tables.grid_edit.editing_cell() else { return false };
+            let stored = self
+                .tables
+                .grid
+                .as_ref()
+                .and_then(|grid| grid.rows.get(coord.row))
+                .and_then(|row| row.get(coord.col))
+                .cloned()
+                .unwrap_or_default();
+            let current = normalize_cell(&self.tables.grid_edit.editor().text);
             if current != stored {
-                grid.load_active_edit();
-                grid.edit.focused = true;
-                self.tables.grid = Some(grid);
+                let editor = self.tables.grid_edit.editor_mut();
+                editor.replace_text(stored);
+                editor.set_caret(editor.text.len());
+                editor.focused = true;
                 return true;
             }
         }
+        let Some(mut grid) = self.tables.grid.take() else { return false };
         let step = if undo { grid.journal.last().cloned() } else { grid.redo.last().cloned() };
         let Some(step) = step else {
             self.tables.grid = Some(grid);
@@ -1133,13 +866,13 @@ impl WindowState {
         let mut rows = grid.rows.clone();
         if undo {
             for change in step.changes.iter().rev() {
-                if let Some(cell) = rows.get_mut(change.row).and_then(|row| row.get_mut(change.column)) {
+                if let Some(cell) = rows.get_mut(change.row).and_then(|line| line.get_mut(change.column)) {
                     *cell = change.before.clone();
                 }
             }
         } else {
             for change in &step.changes {
-                if let Some(cell) = rows.get_mut(change.row).and_then(|row| row.get_mut(change.column)) {
+                if let Some(cell) = rows.get_mut(change.row).and_then(|line| line.get_mut(change.column)) {
                     *cell = change.after.clone();
                 }
             }
@@ -1155,16 +888,24 @@ impl WindowState {
             grid.redo.pop();
             grid.journal.push(step.clone());
         }
-        grid.active =
-            (step.focus.0.min(grid.rows.len().saturating_sub(1)), step.focus.1.min(grid.columns.saturating_sub(1)));
-        grid.clear_range();
-        grid.load_active_edit();
-        let key = grid.editing.then(|| table_grid_input_key(grid.active.0, grid.active.1));
+        let focus_row = step.focus.0.min(grid.rows.len().saturating_sub(1));
+        let focus_column = step.focus.1.min(grid.columns.saturating_sub(1));
+        let restored = grid.rows.get(focus_row).and_then(|line| line.get(focus_column)).cloned().unwrap_or_default();
+        let was_editing = self.tables.grid_edit.is_editing();
         self.tables.grid = Some(grid);
-        if let Some(key) = key {
-            tx.scroll_into_view(key.clone());
-            tx.focus(key, false);
+        let coord = CellCoord::new(focus_row, focus_column);
+        let row_id = grid_row_id(focus_row);
+        if was_editing {
+            self.tables.grid_edit.cancel_edit(false, None);
+            self.tables.grid_edit.begin_edit(coord, restored, None, Some(row_id.as_str()), Some(&mut *tx));
+            let editor = self.tables.grid_edit.editor_mut();
+            editor.set_caret(editor.text.len());
+        } else {
+            self.tables.grid_edit.select_cell(coord);
+            self.tables.grid_edit.reveal_cell(coord, row_id.as_str(), tx);
         }
+        let cell_key = self.tables.grid_edit.cell_key(coord);
+        tx.scroll_into_view(cell_key);
         tx.instant();
         true
     }
@@ -1177,129 +918,6 @@ impl WindowState {
     /// The grid's own redo (`Ctrl+Shift+Z` / `Ctrl+Y`).
     pub(crate) fn grid_redo(&mut self, tx: &mut Tx) -> bool {
         self.grid_history(tx, false)
-    }
-
-    /// Handles a paste into the active cell's textbox. TSV with tabs or
-    /// newlines fills a rectangular range starting at the active cell as one
-    /// journal step; plain single-cell pastes fall through to the field.
-    pub(crate) fn grid_paste(&mut self, content: &ClipboardContent, tx: &mut Tx) -> bool {
-        let Some(grid) = self.tables.grid.as_ref() else { return false };
-        if grid.edit.is_composing() {
-            return false;
-        }
-        let text = content.text();
-        if !text.contains(['\t', '\n']) {
-            return false;
-        }
-        let pasted = crate::table_tools::from_tsv(text);
-        if pasted.is_empty() {
-            return true;
-        }
-        let Some(mut grid) = self.tables.grid.take() else { return false };
-        let start = grid.active;
-        let mut rows = grid.rows.clone();
-        let mut changes = Vec::new();
-        let mut last_row = start.0;
-        let mut last_column = start.1;
-        for (row_offset, pasted_row) in pasted.iter().enumerate() {
-            let row = start.0 + row_offset;
-            if row >= rows.len() {
-                break;
-            }
-            for (column_offset, value) in pasted_row.iter().enumerate() {
-                let column = start.1 + column_offset;
-                if column >= grid.columns {
-                    break;
-                }
-                let after = normalize_cell(value);
-                let before = rows[row][column].clone();
-                last_row = last_row.max(row);
-                last_column = last_column.max(column);
-                if before != after {
-                    rows[row][column] = after.clone();
-                    changes.push(GridChange { row, column, before, after });
-                }
-            }
-        }
-        if changes.is_empty() {
-            self.tables.grid = Some(grid);
-            return true;
-        }
-        if !self.commit_grid_rows(&mut grid, rows) {
-            self.tables.grid = Some(grid);
-            return true;
-        }
-        grid.push_step(GridStep { changes, focus: start });
-        grid.range = GridRange::new(start, (last_row, last_column), grid.rows.len(), grid.columns);
-        grid.range_anchor = None;
-        grid.load_active_edit();
-        let key = grid.editing.then(|| table_grid_input_key(grid.active.0, grid.active.1));
-        self.tables.grid = Some(grid);
-        if let Some(key) = key {
-            tx.focus(key, false);
-        }
-        tx.instant();
-        true
-    }
-
-    /// Copies (or cuts) the active cell or selected range as TSV.
-    pub(crate) fn grid_copy(&mut self, cut: bool, tx: &mut Tx) -> Option<ClipboardContent> {
-        let grid = self.tables.grid.as_ref()?;
-        if grid.edit.is_composing() {
-            return None;
-        }
-        if grid.editing {
-            self.grid_commit_edit(tx);
-        }
-        let grid = self.tables.grid.as_ref()?;
-        let range = grid.selection_range()?;
-        let mut matrix = Vec::new();
-        for row in range.start_row..=range.end_row {
-            let mut line = Vec::new();
-            for column in range.start_column..=range.end_column {
-                line.push(grid.rows.get(row).and_then(|cells| cells.get(column)).cloned().unwrap_or_default());
-            }
-            matrix.push(line);
-        }
-        let tsv = crate::table_tools::to_tsv(&matrix);
-        if cut {
-            let mut grid = self.tables.grid.take()?;
-            let mut rows = grid.rows.clone();
-            let mut changes = Vec::new();
-            for row in range.start_row..=range.end_row {
-                let Some(cells) = rows.get_mut(row) else { continue };
-                for column in range.start_column..=range.end_column {
-                    let Some(cell) = cells.get_mut(column) else { continue };
-                    if !cell.is_empty() {
-                        let before = std::mem::take(cell);
-                        changes.push(GridChange { row, column, before, after: String::new() });
-                    }
-                }
-            }
-            if !changes.is_empty() {
-                if self.commit_grid_rows(&mut grid, rows) {
-                    grid.push_step(GridStep { changes, focus: grid.active });
-                    grid.load_active_edit();
-                    let key = grid.editing.then(|| table_grid_input_key(grid.active.0, grid.active.1));
-                    self.tables.grid = Some(grid);
-                    if let Some(key) = key {
-                        tx.focus(key, false);
-                    }
-                    tx.instant();
-                    return Some(ClipboardContent::new(tsv));
-                }
-                self.tables.grid = Some(grid);
-                return Some(ClipboardContent::new(tsv));
-            }
-            self.tables.grid = Some(grid);
-        }
-        Some(ClipboardContent::new(tsv))
-    }
-
-    fn grid_copy_to_clipboard(&mut self, cut: bool, tx: &mut Tx) -> bool {
-        let Some(content) = self.grid_copy(cut, tx) else { return false };
-        tx.copy(content.text().to_owned());
-        true
     }
 
     /// Poll hook: refits on resize and closes a grid whose document changed

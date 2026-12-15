@@ -223,8 +223,7 @@ pub use shared::{AppShared, ParsedDoc, UiMailbox, UiMsg, unix_millis};
 pub use tab_card::{TAB_CARD_DELAY, TAB_CARD_KEY, TabCardContent, TabCardState, card_content};
 pub use tab_list::{STRIP_OVERFLOW_SLACK, TAB_LIST_BUTTON_KEY, TAB_LIST_MENU_KEY, TabListState, strip_overflows};
 pub use table_grid::{
-    GRID_JOURNAL_MAX, GridChange, GridOpenError, GridRange, GridSource, GridStep, TableGrid, parse_grid_source,
-    split_row_cells, table_grid_cell_key, table_grid_input_key, table_grid_row_key,
+    GRID_JOURNAL_MAX, GridChange, GridOpenError, GridSource, GridStep, TableGrid, parse_grid_source, split_row_cells,
 };
 pub use table_ui::{scene_table_grid, scene_table_preview, scene_table_tools};
 pub use tables::{

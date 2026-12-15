@@ -16,6 +16,14 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - The active block follows Rune's focused field key, because Rune now writes
   `TextEdit::focused` on focus sync; the table preview's viewport takes the
   modal's initial focus instead of its first zoom button.
+- The table grid editor now runs on Rune's upstream `EditableGrid` and
+  `GridEditState`: one shared cell editor, 2D selection, virtual-cell Tab/Enter
+  traversal, TSV copy/paste/clear and grid ARIA come from Rune, while the GFM
+  round-trip, the revision-guarded write-back and the app undo journal stay.
+  The GFM header row stays an editable data row (Rune's header titles are not
+  editable), drawn medium; wide grids scroll horizontally in an app wrapper.
+  Escape now cancels the cell draft (a second Escape closes) and Delete clears
+  the selected range, as spreadsheets do.
 - The committed golden corpus was regenerated at this pin (it was stale since
   v0.11); captures now document the empty-`XDG_*` recipe so a themed prefs store
   cannot leak into the images.

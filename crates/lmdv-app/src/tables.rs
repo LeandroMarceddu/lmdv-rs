@@ -426,6 +426,8 @@ pub struct TableState {
     pub tools: Option<TableToolsState>,
     /// The open table grid editor (OI-250).
     pub grid: Option<crate::table_grid::TableGrid>,
+    /// The grid widget's Rune-owned editing, selection and scroll state.
+    pub grid_edit: rune_kit::GridEditState,
     /// The bar's copy check: the block key and the time it disappears.
     ///
     /// The wire draws from this cell, so a successful copy needs no rebuild of
@@ -444,6 +446,7 @@ impl Default for TableState {
             preview: None,
             tools: None,
             grid: None,
+            grid_edit: rune_kit::GridEditState::new().key(crate::table_grid::TABLE_GRID_KEY),
             flash: Rc::new(RefCell::new(None)),
             flash_armed: false,
             viewport: Rc::new(Cell::new([1100.0, 760.0])),

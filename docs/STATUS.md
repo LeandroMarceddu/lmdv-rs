@@ -735,6 +735,15 @@
   deltas are the v0.12–v0.15 app features plus upstream `clips`/`baseline`/
   `textSize` fields, bidi-isolated labels and new a11y action lists; PNGs stayed
   within the perceptual tolerance of the old capture.
+- The app-side table grid was replaced with upstream `EditableGrid` +
+  `GridEditState` (second commit). Selection, virtual-cell traversal, the single
+  inline editor, 2D TSV and grid ARIA are Rune's; the GFM source mapping, the
+  revision-guarded write-back and the app journal stay. The GFM header row
+  remains an editable data row (`show_header(false)`), so the grid editor no
+  longer pins row 0 to the top; a horizontal wrapper with its bar keeps wide
+  grids reachable and `scroll_into_view` reveals off-screen cells. Escape
+  cancels the draft (a second Escape closes) and navigation Delete clears the
+  selected range. 16 grid tests and 37 table tests pass; full gate green.
 - Checks: `check-vendor.sh` OK; `apply-rune-patches.sh --check` clean; full gate
   green.
 
