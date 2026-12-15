@@ -84,7 +84,7 @@ impl SurfaceRenderer {
                 .importer
                 .submit_in_flight(queue, encoder, direct, Some(&self.completion));
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         self.importer.clear_pending_wake();
         #[cfg(target_os = "windows")]
         let direct_decoded: Vec<(Arc<windows::DecodedPlanes>, u64)> = direct
@@ -103,7 +103,7 @@ impl SurfaceRenderer {
         for (surface, _, t) in &frames {
             surface.report(t.clone());
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         super::imported::stage_wgpu_waits(
             queue,
             frames.iter().map(|(_, imp, _)| imp).chain(direct.iter()),
@@ -211,7 +211,7 @@ impl SurfaceRenderer {
                 // submits it after one that is.
                 resolves.park((queue, timestamps.finish()));
                 resolves.submit();
-                completion.wake();
+                completion.wake_for_callback();
             });
         } else {
             encoder.on_submitted_work_done(move || {

@@ -9,9 +9,11 @@ use crate::runtime::Node;
 use crate::runtime::semantic::{SemanticHost, SemanticView};
 
 /// What a tree update read last time: when none of it moved, nothing it builds can have.
-#[derive(Clone, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(super) struct Stamp {
     pub(super) commits: u64,
+    pub(super) nodes_gen: u64,
+    pub(super) exiting_len: usize,
     pub(super) live_texts: u64,
     pub(super) live_layout: u64,
     pub(super) scrolls: u64,
@@ -23,6 +25,7 @@ pub(super) struct Stamp {
     pub(super) caret_sel: u64,
     pub(super) input_edit: u64,
     pub(super) urgent_props: u64,
+    pub(super) semantic_content: u64,
     pub(super) animating: bool,
     pub(super) viewport: (u32, u32, u32),
     pub(super) name: u64,
@@ -40,19 +43,21 @@ impl Stamp {
     }
 }
 
-/// Compact signature of every node's drawn bounds, scale, zero-opacity visibility, and exiting
-/// state. Evaluated on emissions and when `Stamp::animating` flips with all other stamp fields
-/// equal, so paint-only animations flipping `animating: true -> false` never trigger a full walk.
+/// Reference full-tree signature of every node's drawn bounds, scale, zero-opacity visibility, and
+/// exiting state (replaced in production by O(1) `PaintState::drawn_gen` + `Stamp::{nodes_gen, exiting_len}`).
+#[cfg(test)]
 pub(super) fn drawn_geometry_sig(view: SemanticView<'_>) -> u64 {
     let nodes = view.nodes();
     let drawn = view.drawn();
     let drawn_scale = view.drawn_scale();
-    let mut h = mix(drawn.len() as u64, u64::from(view.has_exiting()));
+    let has_exiting = view.has_exiting();
+    let mut h = mix(drawn.len() as u64, u64::from(has_exiting));
     for (i, (d, n)) in drawn.iter().zip(nodes.iter()).enumerate() {
         let xy = u64::from(d[0].to_bits()) | (u64::from(d[1].to_bits()) << 32);
         let wh = u64::from(d[2].to_bits()) | (u64::from(d[3].to_bits()) << 32);
         let scale_bits = drawn_scale.get(i).copied().unwrap_or(1.0).to_bits();
-        let flags = u64::from(n.vis.opacity <= 0.01) | (u64::from(view.is_exiting(n.id)) << 1);
+        let flags = u64::from(n.vis.opacity <= 0.01)
+            | (u64::from(has_exiting && view.is_exiting(n.id)) << 1);
         h = mix(mix(mix(h, xy), wh), u64::from(scale_bits) ^ (flags << 32));
     }
     h
@@ -70,6 +75,17 @@ struct StampKeyId {
     at: usize,
 }
 
+/// Identifies the commit/text/node-slice state urgent/semantic hashing depends on, decoupled
+/// from `live_layout` so layout-only `Live` ticks reuse cached `urgent_props` without re-hashing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct UrgentPropsKey {
+    commits: u64,
+    nodes_gen: u64,
+    live_texts: u64,
+    len: usize,
+    at: usize,
+}
+
 /// Cached node-slice identity and top-level `El::a11y_clip` preorder subtree ranges for
 /// [`compute`].
 pub(super) struct StampKey {
@@ -78,8 +94,12 @@ pub(super) struct StampKey {
     /// `El::a11y_clip` subtrees. Nested `El::a11y_clip` viewports lie inside their enclosing
     /// top-level range and are visited once as part of it.
     clip_ranges: Vec<Range<usize>>,
-    /// Cached [`urgent_a11y_props_hash`] for `id`, refreshed only on commit/node-slice changes.
+    /// Decoupled cache key for `urgent_props`.
+    urgent_key: UrgentPropsKey,
+    /// Cached urgent-props hash for `urgent_key`, refreshed only on commit/live-text/slice changes.
     urgent_props: u64,
+    /// Cached semantic-content hash for `urgent_key`, refreshed alongside `urgent_props`.
+    semantic_content: u64,
 }
 
 #[cfg(test)]
@@ -89,6 +109,7 @@ struct StampStats {
     stamp_scan_nodes: usize,
     clip_scan_nodes: usize,
     clip_ranges_count: usize,
+    urgent_recomputed: bool,
 }
 
 #[cfg(test)]
@@ -99,6 +120,7 @@ thread_local! {
             stamp_scan_nodes: 0,
             clip_scan_nodes: 0,
             clip_ranges_count: 0,
+            urgent_recomputed: false,
         })
     };
     static LAST_CLIP_SCAN_NODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -116,14 +138,105 @@ fn last_stamp_stats() -> StampStats {
 /// `active_descendant`, `aria-current`, `busy`, `invalid`, `required`, `multiselectable`) so
 /// commits updating interactive controls or live regions flush immediately (0 ms) even during
 /// active motion or background poll bursts.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(test)]
 pub(super) fn urgent_a11y_props_hash(view: SemanticView<'_>) -> u64 {
-    urgent_a11y_props_hash_nodes(view.nodes())
-}
-
-fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
+    let nodes = view.nodes();
     let mut h = 0u64;
     for (idx, n) in nodes.iter().enumerate() {
+        fold_urgent_a11y_prop(nodes, idx, n, &mut h, |j| super::own_content_print(&nodes[j]));
+    }
+    h
+}
+
+/// Compact signature of node topology, roles, visibility, and accessible labels/text (deliberately
+/// excluding layout bounds and non-zero visual styles) so discrete `CommitWhy::INPUT` semantic
+/// changes flush at 0 ms while geometry-only drag/hover commits stay deferred during active motion.
+#[cfg(test)]
+pub(super) fn semantic_content_hash(view: SemanticView<'_>) -> u64 {
+    let mut h = 0u64;
+    for n in view.nodes() {
+        fold_semantic_content(n, super::own_content_print(n), &mut h);
+    }
+    h
+}
+
+/// Computes `(urgent_props, semantic_content)` in one pass, reusing `A11yTree::urgent_cache`,
+/// `A11yTree::stamp_key`, and cached `WalkCache::cached_own_content` across `A11yReusedSpan`s so
+/// `dirty_state_for_turn` and `stamp::compute` never scan or hash the tree twice on the same turn.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(super) fn urgent_and_semantic_hashes(view: SemanticView<'_>) -> (u64, u64) {
+    let nodes = view.nodes();
+    let key = UrgentPropsKey {
+        commits: view.commits(),
+        nodes_gen: view.nodes_gen(),
+        live_texts: view.live_text_gen(),
+        len: nodes.len(),
+        at: nodes.as_ptr() as usize,
+    };
+    if let Some(tree) = view.a11y() {
+        if let Some((cached_key, u, s)) = tree.urgent_cache.get()
+            && cached_key == key
+        {
+            return (u, s);
+        }
+        if let Some(sk) = tree.stamp_key.as_ref()
+            && sk.urgent_key == key
+        {
+            tree.urgent_cache
+                .set(Some((key, sk.urgent_props, sk.semantic_content)));
+            return (sk.urgent_props, sk.semantic_content);
+        }
+        let reused = view.a11y_reused_spans(tree.prev_walk_nodes_gen());
+        let mut span_idx = 0usize;
+        let (mut urgent_h, mut semantic_h) = (0u64, 0u64);
+        for (idx, n) in nodes.iter().enumerate() {
+            let own = tree
+                .cache
+                .cached_own_content(idx, n, reused, &mut span_idx)
+                .unwrap_or_else(|| super::own_content_print(n));
+            let mut live_span = span_idx;
+            fold_urgent_a11y_prop(nodes, idx, n, &mut urgent_h, |j| {
+                if j == idx {
+                    own
+                } else {
+                    tree.cache
+                        .cached_own_content(j, &nodes[j], reused, &mut live_span)
+                        .unwrap_or_else(|| super::own_content_print(&nodes[j]))
+                }
+            });
+            fold_semantic_content(n, own, &mut semantic_h);
+        }
+        tree.urgent_cache.set(Some((key, urgent_h, semantic_h)));
+        return (urgent_h, semantic_h);
+    }
+    let (mut urgent_h, mut semantic_h) = (0u64, 0u64);
+    for (idx, n) in nodes.iter().enumerate() {
+        let own = super::own_content_print(n);
+        fold_urgent_a11y_prop(nodes, idx, n, &mut urgent_h, |j| {
+            if j == idx { own } else { super::own_content_print(&nodes[j]) }
+        });
+        fold_semantic_content(n, own, &mut semantic_h);
+    }
+    (urgent_h, semantic_h)
+}
+
+#[inline]
+fn fold_semantic_content(n: &Node, own: u64, h: &mut u64) {
+    let vis_flags = u64::from(n.hidden())
+        | (u64::from(n.a11y.hidden) << 1)
+        | (u64::from(n.vis.opacity <= 0.01) << 2);
+    let role_h = hash_str(n.role());
+    *h = mix(mix(mix(*h, n.id.0), role_h ^ (vis_flags << 61)), own);
+}
+
+#[inline]
+fn fold_urgent_a11y_prop(
+    nodes: &[Node],
+    idx: usize,
+    n: &Node,
+    h: &mut u64,
+    mut own_at: impl FnMut(usize) -> u64,
+) {
         let more = n.a11y.more.as_deref();
         let (
             proxy_focused,
@@ -174,7 +287,7 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
             || required
             || multiselectable;
         if !proxy_focused && !proxy_modal && live.is_none() && !has_interactive_state {
-            continue;
+            return;
         }
         let live_bits = match live {
             None | Some(crate::LiveRegion::Off) => 0u64,
@@ -209,19 +322,19 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
             | (u64::from(invalid) << 13)
             | (u64::from(required) << 14)
             | (u64::from(multiselectable) << 15);
-        h = mix(mix(h, n.id.0), flags);
+        *h = mix(mix(*h, n.id.0), flags);
         if let Some(m) = more {
             if let Some(v) = m.value.as_deref() {
-                h = mix(h, hash_str(v));
+                *h = mix(*h, hash_str(v));
             }
             if let Some(r) = m.range {
-                h = mix(
-                    mix(mix(h, r.value.to_bits()), r.min.to_bits()),
+                *h = mix(
+                    mix(mix(*h, r.value.to_bits()), r.min.to_bits()),
                     r.max.to_bits(),
                 );
             }
             if let Some(a) = m.active.as_deref() {
-                h = mix(h, hash_str(a));
+                *h = mix(*h, hash_str(a));
             }
             if let Some(c) = m.current {
                 let c_tag = match c {
@@ -232,7 +345,7 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
                     crate::Current::Time => 5,
                     crate::Current::True => 6,
                 };
-                h = mix(h, c_tag);
+                *h = mix(*h, c_tag);
             }
         }
         if live.is_some() {
@@ -241,15 +354,13 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
                 if j > idx && nodes[j].parent().is_none_or(|p| p < idx) {
                     break;
                 }
-                let own = super::own_content_print(&nodes[j]);
+                let own = own_at(j);
                 if own != 0 {
-                    h = mix(h, own);
+                    *h = mix(*h, own);
                 }
                 j += 1;
             }
         }
-    }
-    h
 }
 
 #[inline]
@@ -262,6 +373,10 @@ pub(super) fn focus_hash(view: SemanticView<'_>) -> u64 {
 /// flushes immediately (0 ms) even while layout or spring animations run.
 #[inline]
 pub(super) fn focused_input_hash(view: SemanticView<'_>) -> u64 {
+    crate::runtime::hooks::a11y_focused_input_hash(view)
+}
+
+pub(crate) fn focused_input_hash_impl(view: SemanticView<'_>) -> u64 {
     let Some(i) = view.focused_index() else {
         return 0;
     };
@@ -418,10 +533,10 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
     };
     #[cfg(test)]
     let mut stats = StampStats::default();
-    let (text_fills, text_settled, has_clip, urgent_props) = host
-        .with_stamp_slices(|nodes, drawn, drawn_scale, tree: &mut A11yTree| {
+    let (text_fills, text_settled, has_clip, urgent_props, semantic_content) = host
+        .with_stamp_slices(|nodes, drawn, drawn_scale, reused, tree: &mut A11yTree| {
             let (mut fills, mut settled) = (0u64, 0u64);
-            let urgent_props = if let Some(k) = tree.stamp_key.as_ref().filter(|k| k.id == key_id) {
+            let (urgent_props, semantic_content) = if let Some(k) = tree.stamp_key.as_ref().filter(|k| k.id == key_id) {
                 #[cfg(test)]
                 {
                     stats.cache_hit = true;
@@ -430,21 +545,46 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
                 for &idx in &tree.stamp_nodes {
                     fold_stamp_node(nodes, drawn, drawn_scale, idx, &mut fills, &mut settled);
                 }
-                k.urgent_props
+                (k.urgent_props, k.semantic_content)
             } else {
                 #[cfg(test)]
                 {
                     stats.stamp_scan_nodes = nodes.len();
                 }
                 tree.stamp_nodes.clear();
-                let mut cached = tree.stamp_key.take().unwrap_or_else(|| StampKey {
-                    id: key_id,
-                    clip_ranges: Vec::new(),
-                    urgent_props: 0,
-                });
+                let urgent_key = UrgentPropsKey {
+                    commits: key_id.commits,
+                    nodes_gen: key_id.nodes_gen,
+                    live_texts: key_id.live_texts,
+                    len: key_id.len,
+                    at: key_id.at,
+                };
+                let (mut cached, recompute_urgent) = match tree.stamp_key.take() {
+                    Some(c) => {
+                        let recompute = c.urgent_key != urgent_key;
+                        (c, recompute)
+                    }
+                    None => (
+                        StampKey {
+                            id: key_id,
+                            clip_ranges: Vec::new(),
+                            urgent_key,
+                            urgent_props: 0,
+                            semantic_content: 0,
+                        },
+                        true,
+                    ),
+                };
                 cached.id = key_id;
                 cached.clip_ranges.clear();
+                let cached_turn = recompute_urgent
+                    .then(|| tree.urgent_cache.get().filter(|&(k, _, _)| k == urgent_key))
+                    .flatten();
+                let fold_urgent = recompute_urgent && cached_turn.is_none();
                 let mut clip_root: Option<usize> = None;
+                let mut span_idx = 0usize;
+                let mut urgent_h = 0u64;
+                let mut semantic_h = 0u64;
                 for (idx, n) in nodes.iter().enumerate() {
                     // In preorder, the first parent before the viewport ends its subtree.
                     if let Some(root) = clip_root
@@ -462,6 +602,23 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
                         tree.stamp_nodes.push(idx);
                         fold_stamp_node(nodes, drawn, drawn_scale, idx, &mut fills, &mut settled);
                     }
+                    if fold_urgent {
+                        let own = tree
+                            .cache
+                            .cached_own_content(idx, n, reused, &mut span_idx)
+                            .unwrap_or_else(|| super::own_content_print(n));
+                        let mut live_span = span_idx;
+                        fold_urgent_a11y_prop(nodes, idx, n, &mut urgent_h, |j| {
+                            if j == idx {
+                                own
+                            } else {
+                                tree.cache
+                                    .cached_own_content(j, &nodes[j], reused, &mut live_span)
+                                    .unwrap_or_else(|| super::own_content_print(&nodes[j]))
+                            }
+                        });
+                        fold_semantic_content(n, own, &mut semantic_h);
+                    }
                 }
                 if let Some(root) = clip_root {
                     cached.clip_ranges.push(root..nodes.len());
@@ -470,15 +627,31 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
                 if cached.clip_ranges.capacity() > cap {
                     cached.clip_ranges.shrink_to(cap);
                 }
-                let urgent_props = urgent_a11y_props_hash_nodes(nodes);
-                cached.urgent_props = urgent_props;
+                let (urgent_props, semantic_content) = if let Some((_, u, s)) = cached_turn {
+                    cached.urgent_key = urgent_key;
+                    cached.urgent_props = u;
+                    cached.semantic_content = s;
+                    (u, s)
+                } else if recompute_urgent {
+                    #[cfg(test)]
+                    {
+                        stats.urgent_recomputed = true;
+                    }
+                    cached.urgent_key = urgent_key;
+                    cached.urgent_props = urgent_h;
+                    cached.semantic_content = semantic_h;
+                    tree.urgent_cache.set(Some((urgent_key, urgent_h, semantic_h)));
+                    (urgent_h, semantic_h)
+                } else {
+                    (cached.urgent_props, cached.semantic_content)
+                };
                 tree.has_a11y_clip = !cached.clip_ranges.is_empty();
                 tree.stamp_key = Some(cached);
-                urgent_props
+                (urgent_props, semantic_content)
             };
-            (fills, settled, tree.has_a11y_clip, urgent_props)
+            (fills, settled, tree.has_a11y_clip, urgent_props, semantic_content)
         })
-        .unwrap_or((0, 0, false, 0));
+        .unwrap_or((0, 0, false, 0, 0));
     let view = host.view();
     let focus = focus_hash(view);
     let caret_sel = caret_sel_hash(view);
@@ -529,10 +702,22 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
             clip_geometry_full(view),
             "cached a11y_clip ranges diverged from full clip_geometry scan",
         );
+        assert_eq!(
+            urgent_props,
+            urgent_a11y_props_hash(view),
+            "cached urgent_props diverged from full urgent_a11y_props_hash scan",
+        );
+        assert_eq!(
+            semantic_content,
+            semantic_content_hash(view),
+            "cached semantic_content diverged from full semantic_content_hash scan",
+        );
     }
     let vp = view.viewport();
     Stamp {
         commits: view.commits(),
+        nodes_gen: view.nodes_gen(),
+        exiting_len: view.exiting_len(),
         live_texts: view.live_text_gen(),
         live_layout: view.live_layout_gen(),
         scrolls,
@@ -544,6 +729,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
         caret_sel,
         input_edit,
         urgent_props,
+        semantic_content,
         animating: view.animating(),
         viewport: (vp.0.to_bits(), vp.1.to_bits(), view.scale().to_bits()),
         name: view.window_title().map_or(0, hash_str),
@@ -554,7 +740,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
             )
         }),
         announced: view.announcement().said(),
-        spell_rev: crate::spell::revision(),
+        spell_rev: crate::runtime::hooks::spell_revision(),
         spell_pause: view.spell_pause_sig(),
     }
 }

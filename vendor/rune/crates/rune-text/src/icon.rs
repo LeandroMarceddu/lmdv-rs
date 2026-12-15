@@ -6,10 +6,10 @@
 
 pub(crate) mod aaa;
 pub(crate) mod anim;
-mod area;
+pub(crate) mod area;
 mod clip;
 pub(crate) mod color;
-#[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown", not(feature = "svg"))))]
+#[cfg(any(test, all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser", not(feature = "svg"))))]
 mod color_canvas;
 mod convex;
 mod dash;

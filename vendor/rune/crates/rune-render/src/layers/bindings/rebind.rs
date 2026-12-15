@@ -71,7 +71,12 @@ impl Renderer {
             {
                 continue;
             }
-            let parent_proj = parent_key.and_then(|(_, slot)| self.layers.slabs.projection_binding(slot));
+            let parent_proj = parent_key
+                .and_then(|(_, slot)| self.layers.slabs.projection_binding(slot))
+                .or_else(|| {
+                    (want_state == CompositeGlobalsState::Custom)
+                        .then(|| (&*self.globals, self.globals.size() - slab::PROJ_BYTES))
+                });
             let globals_buf = if want_state == CompositeGlobalsState::Custom {
                 t.composite_globals.as_ref().map_or(&self.globals, |(b, _)| b)
             } else {
@@ -119,7 +124,14 @@ impl Renderer {
     /// scratch and shrinks oversized GPU slabs (4× hysteresis with 2× headroom), uploading
     /// surviving slab bytes and rebinding targets so the old slab buffers free immediately and
     /// an immediate `draw()` without another `prepare()` renders accurately.
+    #[inline]
     pub(crate) fn trim_layer_slabs(&mut self) {
+        if let Some(h) = super::super::hooks::get() {
+            (h.trim_layer_slabs)(self);
+        }
+    }
+
+    pub(crate) fn trim_layer_slabs_impl(&mut self) {
         if !self.layers.has_any_targets() {
             self.layers.slabs.clear();
             return;
@@ -222,7 +234,14 @@ impl Renderer {
     ///   drawn by the target.
     /// - Creates bind groups only for needed pages that are currently live and unbound.
     /// - Leaves unaffected targets untouched when an unrelated image or glyph page changes.
+    #[inline]
     pub fn refresh_layer_bindings(&mut self, device: &wgpu::Device) {
+        if let Some(h) = super::super::hooks::get() {
+            (h.refresh_layer_bindings)(self, device);
+        }
+    }
+
+    pub(crate) fn refresh_layer_bindings_impl(&mut self, device: &wgpu::Device) {
         let layers = &mut self.layers;
         let pb = &mut layers.page_bindings;
         let slabs = &layers.slabs;

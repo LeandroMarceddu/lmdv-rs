@@ -34,15 +34,15 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
 ] }
 rune-kit = { path = "vendor/rune/crates/rune-kit", features = ["markdown", "mermaid"] }
 
-# Rune's own workspace patches these eight crates; a dependency's [patch] does
-# not apply to the dependent workspace, so repeat them here. `tiny-skia-path`
-# is vendored too, but as a path dependency of `crates/rune-text` itself rather
-# than a patch, so resvg keeps its own copy of the published crate.
+# Rune's own workspace patches these five crates; a dependency's [patch] does
+# not apply to the dependent workspace, so repeat them here. Rune's other
+# vendored crates (accesskit, resvg/usvg, tiny-skia-path) are path dependencies
+# of Rune's own manifests, not patches, so they need no entry here.
 [patch.crates-io]
+wgpu = { path = "vendor/rune/vendor/wgpu" }
 wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
 naga = { path = "vendor/rune/vendor/naga" }
 winit = { path = "vendor/rune/vendor/winit" }
-sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
 parley_engine = { path = "vendor/rune/vendor/parley_engine" }
 
 [profile.dev]

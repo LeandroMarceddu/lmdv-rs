@@ -146,6 +146,7 @@ impl RuntimeCore {
         k.recs.resize(n, PaintRec::default());
         k.shift.clear();
         k.shift.resize(n, shift::ShiftRec::default());
+        k.shift_origins.clear();
         k.rec_extras.clear();
         k.pages.clear();
         k.images.clear();
@@ -157,6 +158,8 @@ impl RuntimeCore {
         k.retained.clear_cur();
         k.clip_remap.fill(0);
         k.cold_remap.fill(0);
+        k.mod_remap.fill(0);
+        k.origin_remap.fill(0);
         k.sticky_remap.fill(0);
         k.cur_nodes_gen = None;
         if !preserve_keep {
@@ -165,6 +168,8 @@ impl RuntimeCore {
         k.hi = 0;
         k.kept = 0;
         k.unshifted_kept = 0;
+        k.reset_pass_telemetry();
+        k.record_retained_retry();
         k.base_cache = None;
         k.in_retry = preserve_keep;
         if !preserve_keep {

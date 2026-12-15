@@ -49,6 +49,10 @@ impl BackdropBlur {
     #[inline]
     pub fn new(sigma: f32) -> Self {
         let s = if sigma.is_finite() { sigma.max(0.0) } else { 0.0 };
+        if s > 0.0 {
+            rune_render::backdrop_blur::register_backdrop_blur();
+            rune_render::effect_warm::register_effect_warm();
+        }
         Self { sigma: s, matrix: ColorMatrix::IDENTITY }
     }
 
@@ -240,6 +244,19 @@ impl El {
     /// Inspection tools read the presented sigma via
     /// [`ElementInfo::backdrop_blur`](crate::ElementInfo::backdrop_blur) (and `backdropBlur` in
     /// `--tree` JSON).
+    ///
+    /// # Memory & cost model
+    ///
+    /// On the GPU, active blurs share a pooled backdrop copy sized to the union of visible blur
+    /// regions and a half-resolution `Rgba16Float` dual-filter pyramid (`7` down mips, `6` up mips)
+    /// packed across independent sibling blurs in the same pass. When a window rests (both visible
+    /// idle rest and hidden rest), the renderer immediately releases the backdrop copy and pyramid
+    /// textures to zero bytes and schedules non-blocking GPU retirement, recreating them lazily on
+    /// the next blurred frame. Root-pass backdrop blurs completely covered by an opaque rectangle
+    /// are culled before texture allocation or drawing. During CPU software boot, blurring uses
+    /// packed `Rgba16Float` (`8 B/texel`) single-slot scratch with a `1 MiB` per-level retention
+    /// cap and no full-region pixel cache. Keep blurred elements scoped to the frosted surface area
+    /// rather than spanning the whole window behind opaque panels.
     #[inline]
     pub fn backdrop_blur(self, blur: impl Into<BackdropBlur>) -> Self {
         self.backdrop_blur_value(blur.into())
@@ -249,6 +266,10 @@ impl El {
     /// argument type.
     fn backdrop_blur_value(mut self, blur: BackdropBlur) -> Self {
         let s = blur.sigma;
+        if s > 0.0 {
+            rune_render::backdrop_blur::register_backdrop_blur();
+            rune_render::effect_warm::register_effect_warm();
+        }
         let matrix = (s > 0.0 && blur.matrix.is_finite() && !blur.matrix.is_identity())
             .then(|| blur.matrix.canonicalize());
         if s != 0.0 || matrix.is_some() || self.vis.cold.rare_get().is_some() {

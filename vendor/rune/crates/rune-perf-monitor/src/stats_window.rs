@@ -26,10 +26,11 @@ impl<T: Copy> Ring<T> {
         }
     }
 
-    pub(crate) fn push(&mut self, value: T) {
+    pub(crate) fn push(&mut self, value: T) -> bool {
         if self.cap == 0 {
-            return;
+            return false;
         }
+        let mut grew = false;
         if self.items.len() < self.cap {
             if self.items.len() == self.items.capacity() {
                 let floor = self.cap.min(16);
@@ -38,14 +39,17 @@ impl<T: Copy> Ring<T> {
                     .capacity()
                     .saturating_mul(2)
                     .clamp(floor, self.cap);
+                let before = self.items.capacity();
                 self.items
                     .reserve_exact(target.saturating_sub(self.items.len()));
+                grew = self.items.capacity() != before;
             }
             self.items.push(value);
         } else {
             self.items[self.head] = value;
             self.head = (self.head + 1) % self.cap;
         }
+        grew
     }
 
     pub(crate) fn clear(&mut self) {
@@ -144,7 +148,7 @@ struct StatsWindowSlot {
     ui_alloc_bytes: u32,
     flags: u8,
 }
-const _: () = assert!(std::mem::size_of::<StatsWindowSlot>() <= 112);
+const _: () = assert!(std::mem::size_of::<StatsWindowSlot>() <= 128);
 
 impl StatsWindowSlot {
     #[inline]
@@ -196,6 +200,11 @@ impl StatsWindow {
         }
     }
 
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.slots.len()
+    }
+
     pub(crate) fn push(
         &mut self,
         stages: Option<StageTimes>,
@@ -203,7 +212,7 @@ impl StatsWindow {
         input_to_frame: Option<Duration>,
         ui_alloc_bytes: Option<u64>,
         breached: bool,
-    ) {
+    ) -> bool {
         let mut flags = 0u8;
         if breached {
             flags |= SLOT_BREACHED;
@@ -236,6 +245,7 @@ impl StatsWindow {
             ui_alloc_bytes,
             flags,
         };
+        let mut grew = false;
         if self.slots.len() < LATENCY_WINDOW {
             if self.slots.len() == self.slots.capacity() {
                 let target = self
@@ -243,8 +253,10 @@ impl StatsWindow {
                     .capacity()
                     .saturating_mul(2)
                     .clamp(16, LATENCY_WINDOW);
+                let before = self.slots.capacity();
                 self.slots
                     .reserve_exact(target.saturating_sub(self.slots.len()));
+                grew = self.slots.capacity() != before;
             }
             self.slots.push(next);
         } else {
@@ -254,6 +266,7 @@ impl StatsWindow {
             self.head = (self.head + 1) % LATENCY_WINDOW;
         }
         self.add_slot(next);
+        grew
     }
 
     /// Pre-reserves the full rolling window so visible-frame observations perform zero heap
@@ -331,26 +344,19 @@ impl StatsWindow {
     }
 
     pub(crate) fn input_to_frame_p95(&self) -> Option<Duration> {
-        let count = self
-            .slots
-            .iter()
-            .filter(|s| s.input_to_frame_ns != NONE_NS)
-            .count();
-        if count == 0 {
+        let mut vals = [0u32; LATENCY_WINDOW];
+        let mut len = 0usize;
+        for slot in &self.slots {
+            if slot.input_to_frame_ns != NONE_NS && len < LATENCY_WINDOW {
+                vals[len] = slot.input_to_frame_ns;
+                len += 1;
+            }
+        }
+        if len == 0 {
             return None;
         }
-        let mut vals = Vec::with_capacity(count);
-        vals.extend(
-            self.slots
-                .iter()
-                .map(|s| s.input_to_frame_ns)
-                .filter(|&ns| ns != NONE_NS),
-        );
-        let idx = Quantile::P95
-            .rank(vals.len())
-            .saturating_sub(1)
-            .min(vals.len() - 1);
-        let (_, &mut p95, _) = vals.select_nth_unstable(idx);
+        let idx = Quantile::P95.rank(len).saturating_sub(1).min(len - 1);
+        let (_, &mut p95, _) = vals[..len].select_nth_unstable(idx);
         Some(Duration::from_nanos(u64::from(p95)))
     }
 
@@ -392,6 +398,7 @@ impl StatsWindow {
         &mut self,
         stage: FrameStage,
         dur: Duration,
+        extra_alloc_bytes: Option<u64>,
         now_breached: bool,
     ) {
         let Some(idx) = crate::stages::stage_index(stage) else {
@@ -416,6 +423,23 @@ impl StatsWindow {
         let new_ns = slot.stages.known_ns()[idx];
         let delta = u128::from(new_ns.saturating_sub(old_ns));
         self.sum_known_ns[idx] = self.sum_known_ns[idx].saturating_add(delta);
+        if let Some(extra_bytes) = extra_alloc_bytes {
+            let had_alloc = (slot.flags & SLOT_HAS_ALLOC) != 0;
+            if had_alloc || extra_bytes > 0 {
+                let old_bytes = if had_alloc {
+                    u64::from(slot.ui_alloc_bytes)
+                } else {
+                    slot.flags |= SLOT_HAS_ALLOC;
+                    self.alloc_count += 1;
+                    0
+                };
+                let new_bytes = old_bytes.saturating_add(extra_bytes).min(u64::from(u32::MAX));
+                slot.ui_alloc_bytes = new_bytes as u32;
+                self.alloc_sum_bytes = self
+                    .alloc_sum_bytes
+                    .saturating_add(u128::from(new_bytes.saturating_sub(old_bytes)));
+            }
+        }
         if !was_breached && now_breached {
             slot.flags |= SLOT_BREACHED;
             for (i, &ns) in slot.stages.known_ns().iter().enumerate() {

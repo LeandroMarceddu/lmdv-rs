@@ -527,15 +527,15 @@ fn cycle_dot_in_faded_parent_steps_when_layer_folds_and_when_it_stays_open() {
             ordinary.core_mut().paint.keep.cycles.check_clock = Some(stepped.clock);
             ordinary.frame(dt);
             assert_instances_close(&stepped.instances, &ordinary.instances, &format!("{label} frame {frame}"));
-            let s_inh = stepped.core().paint.inh_scratch[dot_node];
-            let o_inh = ordinary.core().paint.inh_scratch[dot_node];
+            let (s_inh, o_inh) = (stepped.core().paint.inh_scratch[dot_node], ordinary.core().paint.inh_scratch[dot_node]);
+            let (s_mod, o_mod) = (stepped.core().paint.inh_mod_of(&s_inh), ordinary.core().paint.inh_mod_of(&o_inh));
             assert!(
                 (s_inh.opacity - o_inh.opacity).abs() <= 1e-5
-                    && (s_inh.paint_opacity - o_inh.paint_opacity).abs() <= 1e-5
-                    && (s_inh.hit_opacity - o_inh.hit_opacity).abs() <= 1e-5,
+                    && (s_mod.paint_opacity - o_mod.paint_opacity).abs() <= 1e-5
+                    && (s_mod.hit_opacity - o_mod.hit_opacity).abs() <= 1e-5,
                 "{label} frame {frame}: inh_scratch mismatch: stepped=({}, {}, {}) ordinary=({}, {}, {})",
-                s_inh.opacity, s_inh.paint_opacity, s_inh.hit_opacity,
-                o_inh.opacity, o_inh.paint_opacity, o_inh.hit_opacity,
+                s_inh.opacity, s_mod.paint_opacity, s_mod.hit_opacity,
+                o_inh.opacity, o_mod.paint_opacity, o_mod.hit_opacity,
             );
         }
 
@@ -863,11 +863,10 @@ struct ShapeTickState {
 fn shape_tick_runtime(rewind: bool) -> (Runtime<ShapeTickState>, Rc<Cell<u64>>) {
     fn view(s: &ShapeTickState, _: &mut Cx<ShapeTickState>) -> El {
         let rev = Rc::clone(&s.rev);
-        col()
-            .size(160.0, 100.0)
-            .padding(8.0)
-            .gap(8.0)
-            .child(cycle_dot(1.0))
+        let dot = el().size(6.0, 6.0).fill(Color::WHITE).a11y_hidden().cycle(crate::Cycle {
+            period: 1.0, phase: 0.0, stops: &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)], still: 0.5, fps: 15.0,
+        });
+        col().size(160.0, 100.0).padding(8.0).gap(8.0).child(dot)
             .child(el().key("bars").size(120.0, 24.0).shape_with_rev(Rc::clone(&rev), move |[_w, h], _, sh| {
                 let r = rev.get() as f32;
                 let sh = sh

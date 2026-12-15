@@ -566,3 +566,407 @@ fn inner_momentum_fling_invalidates_armed_outer_pose_before_outer_wheel() {
         "inner horizontal momentum fling must advance on the next frame"
     );
 }
+
+#[test]
+fn rounded_clip_inner_layer_scrollport_routes_to_passthrough_and_preserves_paint_keep() {
+    use crate::runtime::paint::retained::keep::BASE_CAPTURE_SLOT;
+
+    // Case A: Translucent multi-paint group inside a retained scrollport is pre-detected in
+    // `detect_subtree_traits`, routes directly to zero-overscan open-time pass-through, and
+    // preserves `PaintKeep` reuse across consecutive scroll frames.
+    fn predetected_view(_: &(), _: &mut Cx<()>) -> El {
+        let rows = (0..32usize).map(|i| {
+            if i == 0 {
+                el().key("translucent-group-row")
+                    .size(180.0, 32.0)
+                    .fill(CARD_A)
+                    .opacity(0.5)
+                    .child(el().size(140.0, 20.0).fill(CARD_B))
+            } else {
+                el().key(format!("plain-row-{i}"))
+                    .size(180.0, 28.0)
+                    .fill(if i % 2 == 0 { CARD_A } else { CARD_B })
+                    .child(text(format!("Row {i}")).color(Color::WHITE))
+            }
+        });
+        let spec = RetainedLayerSpec::new(RetainedLayerId(410)).with_scroll(ScrollConfig::vertical(
+            PopulatedRange::vertical(0.0, 1000.0),
+            0.0,
+        ));
+        el().w_full().h_full().fill(BG).child(
+            col()
+                .key("pre-scroll")
+                .absolute(10.0, 10.0)
+                .size(200.0, 180.0)
+                .scroll(ScrollSpec::default())
+                .gap(4.0)
+                .children(rows)
+                .retained_layer(spec),
+        )
+    }
+
+    let mut pre = Runtime::new((), predetected_view, (240.0, 220.0), Env::new(true, 1.0));
+    pre.set_paint_keep_strict(true);
+    pre.set_paint_keep_copies(true);
+    settle(&mut pre);
+    assert!(
+        pre.present_layer_content(RetainedLayerId(410)).is_none(),
+        "translucent multi-paint group must route to open-time pass-through"
+    );
+    let r2 = pre
+        .core()
+        .tree
+        .nodes
+        .iter()
+        .position(|n| n.key.as_deref() == Some("plain-row-2"))
+        .expect("plain-row-2");
+    assert_eq!(pre.core().paint.keep.recs[r2].capture_slot(), BASE_CAPTURE_SLOT);
+    assert!(pre.core().paint.keep.recs[r2].keep());
+
+    pre.pointer_move(100.0, 100.0);
+    let _ = pre.frame(1.0 / 60.0);
+    let mut pre_kept = 0usize;
+    for step in 1..=8 {
+        pre.wheel_event(WheelEvent::new(0.0, -12.0).at(100.0, 100.0).precise(true));
+        let _ = pre.frame(1.0 / 60.0);
+        if pre.paint_keep_last_kept() > 0 {
+            pre_kept += 1;
+        }
+        assert_eq!(pre.paint_keep_mismatches(), 0, "pre step={step}: PaintKeep mismatch");
+    }
+    assert!(
+        pre_kept >= 5,
+        "open-time pass-through must preserve PaintKeep reuse across scroll frames (got {pre_kept}/8)"
+    );
+
+    // Case B: Strictly contained nested rounded badge inside a padded rounded card emits zero
+    // inner layers (`rounded_contains` drops the redundant outer mask) and MUST still arm PoseOnly.
+    fn contained_round_view(_: &(), _: &mut Cx<()>) -> El {
+        let rows = (0..18usize).map(|i| {
+            el().key(format!("badge-card-{i}"))
+                .size(180.0, 44.0)
+                .padding(10.0)
+                .fill(CARD_A)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .child(
+                    el().size(60.0, 20.0)
+                        .fill(CARD_B)
+                        .radius(4.0)
+                        .clip_rounded(4.0),
+                )
+        });
+        let spec = RetainedLayerSpec::new(RetainedLayerId(412)).with_scroll(ScrollConfig::vertical(
+            PopulatedRange::vertical(0.0, 800.0),
+            0.0,
+        ));
+        el().w_full().h_full().fill(BG).child(
+            col()
+                .key("badge-scroll")
+                .absolute(10.0, 10.0)
+                .size(200.0, 180.0)
+                .scroll(ScrollSpec::default())
+                .gap(4.0)
+                .children(rows)
+                .retained_layer(spec),
+        )
+    }
+
+    let mut badge_rt = Runtime::new((), contained_round_view, (240.0, 220.0), Env::new(true, 1.0));
+    settle(&mut badge_rt);
+    assert!(
+        badge_rt.present_layer_content(RetainedLayerId(412)).is_some(),
+        "contained nested rounded badge must stay eligible for retention without false-positive rejection"
+    );
+    let _ = badge_rt
+        .present_arm_pose_headless([240, 220])
+        .expect("contained nested rounded badge must arm PoseOnly");
+
+    // Case C: Paint-time-only rounded clip cut (`cut != mask` under plain rectangular clip)
+    // falls back at close on Frame 0, preserves `rec.keep = true` (`BASE_CAPTURE_SLOT = 0`) on
+    // unclipped interior siblings (using `[x, y, w, h]` drawn rects and reverse post-order without
+    // reading unpopulated `rec.end`), memoizes within the viewport span for PaintKeep reuse, and
+    // re-admits `PoseOnly` once scrolled past the offending row's capture overscan window.
+    fn close_cut_view(_: &(), _: &mut Cx<()>) -> El {
+        let rows = (0..120usize).map(|i| {
+            if i == 0 {
+                el().key("cut-wrapper")
+                    .size(180.0, 32.0)
+                    .clip_fade(0.0, 0.0, 0.0, 0.0)
+                    .child(
+                        el().size(180.0, 36.0)
+                            .fill(CARD_A)
+                            .radius(8.0)
+                            .clip_rounded(8.0)
+                            .child(el().size(120.0, 16.0).fill(CARD_B)),
+                    )
+            } else {
+                el().key(format!("interior-row-{i}"))
+                    .size(180.0, 24.0)
+                    .fill(if i % 2 == 0 { CARD_A } else { CARD_B })
+                    .child(text(format!("Interior {i}")).color(Color::WHITE))
+            }
+        });
+        let spec = RetainedLayerSpec::new(RetainedLayerId(411)).with_scroll(ScrollConfig::vertical(
+            PopulatedRange::vertical(0.0, 3400.0),
+            0.0,
+        ));
+        el().w_full().h_full().fill(BG).child(
+            col()
+                .key("cut-scroll")
+                .absolute(10.0, 10.0)
+                .size(200.0, 200.0)
+                .scroll(ScrollSpec::default())
+                .gap(4.0)
+                .children(rows)
+                .retained_layer(spec),
+        )
+    }
+
+    let mut cut = Runtime::new((), close_cut_view, (240.0, 240.0), Env::new(true, 1.0));
+    cut.set_paint_keep_strict(true);
+    cut.set_paint_keep_copies(true);
+    let _ = cut.frame(0.0);
+    assert!(
+        cut.present_layer_content(RetainedLayerId(411)).is_none(),
+        "paint-time rounded clip cut must fall back to pass-through"
+    );
+    let int_row = cut
+        .core()
+        .tree
+        .nodes
+        .iter()
+        .position(|n| n.key.as_deref() == Some("interior-row-2"))
+        .expect("interior-row-2");
+    assert_eq!(
+        cut.core().paint.keep.recs[int_row].capture_slot(),
+        BASE_CAPTURE_SLOT,
+        "unclipped interior row must be re-tagged to BASE_CAPTURE_SLOT on close passthrough"
+    );
+    assert!(
+        cut.core().paint.keep.recs[int_row].keep(),
+        "unclipped interior row must preserve rec.keep = true on stationary close passthrough"
+    );
+
+    let cg0 = cut.core().commit.commit_gen();
+    let ng0 = cut.core().tree.nodes_gen();
+    cut.pointer_move(100.0, 100.0);
+    let mut cut_kept = 0usize;
+    for step in 1..=8 {
+        cut.wheel_event(WheelEvent::new(0.0, -10.0).at(100.0, 100.0).precise(true));
+        let _ = cut.frame(1.0 / 60.0);
+        assert_eq!(cut.core().commit.commit_gen(), cg0);
+        assert_eq!(cut.core().tree.nodes_gen(), ng0);
+        if cut.paint_keep_last_kept() > 0 {
+            cut_kept += 1;
+        }
+        assert_eq!(cut.paint_keep_mismatches(), 0, "close-memo step={step}: PaintKeep mismatch");
+    }
+    assert!(
+        cut_kept >= 5,
+        "close-memo scroll frames must preserve PaintKeep reuse (got {cut_kept}/8)"
+    );
+
+    // Scroll well past row 0 (beyond viewport span and capture overscan) on the same tree:
+    // the bounded memo expires and PoseOnly re-admits cleanly.
+    cut.wheel_event(WheelEvent::new(0.0, -2000.0).at(100.0, 100.0).precise(true));
+    let _ = cut.frame(1.0 / 60.0);
+    assert_eq!(cut.core().commit.commit_gen(), cg0);
+    assert_eq!(cut.core().tree.nodes_gen(), ng0);
+    assert!(
+        cut.present_layer_content(RetainedLayerId(411)).is_some(),
+        "scrolling past the offending row must expire close_ineligible memo and re-admit retention"
+    );
+    let _ = cut
+        .present_arm_pose_headless([240, 240])
+        .expect("re-admitted scrollport past offending row must arm PoseOnly");
+}
+#[test]
+fn motion_blur_and_orthogonal_scroll_fade_blur_fallback_while_alpha_fade_stays_eligible() {
+    use crate::{Live, MotionBlur, ScrollFade, row};
+
+    fn root_idx_of<S>(rt: &Runtime<S>, key: &str) -> usize {
+        rt.core()
+            .tree
+            .nodes
+            .iter()
+            .position(|n| n.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing retained root {key:?}"))
+    }
+
+    // 1. Static El::motion_blur inside a retained layer disqualifies retention & flags static fallback.
+    let mut rt_mb = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| {
+            let spec = RetainedLayerSpec::new(RetainedLayerId(420)).with_scroll(
+                ScrollConfig::vertical(PopulatedRange::vertical(0.0, 600.0), 0.0),
+            );
+            el().w_full().h_full().fill(BG).child(
+                col()
+                    .key("rl-mb")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 200.0)
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        el().size(120.0, 32.0)
+                            .fill(CARD_A)
+                            .motion_blur(MotionBlur::shutter(16.0, 0.0)),
+                    )
+                    .child(el().size(120.0, 400.0).fill(CARD_B))
+                    .retained_layer(spec),
+            )
+        },
+        (240.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    rt_mb.set_system_reduced_motion(false);
+    let _ = rt_mb.frame(0.0);
+    assert!(
+        rt_mb.present_layer_content(RetainedLayerId(420)).is_none(),
+        "El::motion_blur descendant must disqualify retained layer"
+    );
+    assert!(
+        rt_mb.core().subtree_has_static_fallback_trait(root_idx_of(&rt_mb, "rl-mb")),
+        "subtree_has_static_fallback_trait must flag El::motion_blur"
+    );
+
+    // 2. Stationary El::live_motion_blur still disqualifies retention & flags static fallback.
+    let live_vel = Live::new([0.0f32, 0.0]);
+    let mut rt_lmb = Runtime::new(
+        live_vel,
+        |v: &Live<[f32; 2]>, _: &mut Cx<Live<[f32; 2]>>| {
+            let spec = RetainedLayerSpec::new(RetainedLayerId(421)).with_scroll(
+                ScrollConfig::vertical(PopulatedRange::vertical(0.0, 600.0), 0.0),
+            );
+            el().w_full().h_full().fill(BG).child(
+                col()
+                    .key("rl-lmb")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 200.0)
+                    .scroll(ScrollSpec::default())
+                    .child(el().size(120.0, 32.0).fill(CARD_A).live_motion_blur(v))
+                    .child(el().size(120.0, 400.0).fill(CARD_B))
+                    .retained_layer(spec),
+            )
+        },
+        (240.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    rt_lmb.set_system_reduced_motion(false);
+    let _ = rt_lmb.frame(0.0);
+    assert!(
+        rt_lmb.present_layer_content(RetainedLayerId(421)).is_none(),
+        "El::live_motion_blur descendant must disqualify retained layer even when stationary"
+    );
+    assert!(
+        rt_lmb.core().subtree_has_static_fallback_trait(root_idx_of(&rt_lmb, "rl-lmb")),
+        "subtree_has_static_fallback_trait must flag El::live_motion_blur"
+    );
+
+    // 3. Stationary El::live_motion_blur_affine still disqualifies retention & flags static fallback.
+    let live_aff = Live::new([0.0f32, 0.0, 0.0, 0.0]);
+    let mut rt_lmba = Runtime::new(
+        live_aff,
+        |a: &Live<[f32; 4]>, _: &mut Cx<Live<[f32; 4]>>| {
+            let spec = RetainedLayerSpec::new(RetainedLayerId(422)).with_scroll(
+                ScrollConfig::vertical(PopulatedRange::vertical(0.0, 600.0), 0.0),
+            );
+            el().w_full().h_full().fill(BG).child(
+                col()
+                    .key("rl-lmba")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 200.0)
+                    .scroll(ScrollSpec::default())
+                    .child(el().size(120.0, 32.0).fill(CARD_A).live_motion_blur_affine(a))
+                    .child(el().size(120.0, 400.0).fill(CARD_B))
+                    .retained_layer(spec),
+            )
+        },
+        (240.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    rt_lmba.set_system_reduced_motion(false);
+    let _ = rt_lmba.frame(0.0);
+    assert!(
+        rt_lmba.present_layer_content(RetainedLayerId(422)).is_none(),
+        "El::live_motion_blur_affine descendant must disqualify retained layer even when stationary"
+    );
+    assert!(
+        rt_lmba.core().subtree_has_static_fallback_trait(root_idx_of(&rt_lmba, "rl-lmba")),
+        "subtree_has_static_fallback_trait must flag El::live_motion_blur_affine"
+    );
+
+    // 4. Orthogonal inner scroll_x with ScrollFade::blur disqualifies retention & flags static fallback.
+    let mut rt_sfb = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| {
+            let spec = RetainedLayerSpec::new(RetainedLayerId(423)).with_scroll(
+                ScrollConfig::vertical(PopulatedRange::vertical(0.0, 600.0), 0.0),
+            );
+            el().w_full().h_full().fill(BG).child(
+                col()
+                    .key("rl-sfb")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 200.0)
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        row()
+                            .size(180.0, 40.0)
+                            .scroll_x()
+                            .scroll_fade(ScrollFade::strength(24.0).blur(4.0))
+                            .child(el().size(400.0, 32.0).fill(CARD_A)),
+                    )
+                    .child(el().size(180.0, 400.0).fill(CARD_B))
+                    .retained_layer(spec),
+            )
+        },
+        (240.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    let _ = rt_sfb.frame(0.0);
+    assert!(
+        rt_sfb.present_layer_content(RetainedLayerId(423)).is_none(),
+        "orthogonal ScrollFade::blur must disqualify retained layer"
+    );
+    assert!(
+        rt_sfb.core().subtree_has_static_fallback_trait(root_idx_of(&rt_sfb, "rl-sfb")),
+        "subtree_has_static_fallback_trait must flag orthogonal ScrollFade::blur"
+    );
+
+    // 5. Plain alpha orthogonal ScrollFade (no .blur()) remains eligible & does not flag static fallback.
+    let mut rt_alpha = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| {
+            let spec = RetainedLayerSpec::new(RetainedLayerId(424)).with_scroll(
+                ScrollConfig::vertical(PopulatedRange::vertical(0.0, 600.0), 0.0),
+            );
+            el().w_full().h_full().fill(BG).child(
+                col()
+                    .key("rl-alpha")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 200.0)
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        row()
+                            .size(180.0, 40.0)
+                            .scroll_x()
+                            .scroll_fade(ScrollFade::strength(24.0))
+                            .child(el().size(400.0, 32.0).fill(CARD_A)),
+                    )
+                    .child(el().size(180.0, 400.0).fill(CARD_B))
+                    .retained_layer(spec),
+            )
+        },
+        (240.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    let _ = rt_alpha.frame(0.0);
+    assert!(
+        rt_alpha.present_layer_content(RetainedLayerId(424)).is_some(),
+        "plain alpha orthogonal ScrollFade must remain eligible for retention"
+    );
+    assert!(
+        !rt_alpha.core().subtree_has_static_fallback_trait(root_idx_of(&rt_alpha, "rl-alpha")),
+        "plain alpha orthogonal ScrollFade must not flag subtree_has_static_fallback_trait"
+    );
+}

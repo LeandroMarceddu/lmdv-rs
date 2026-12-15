@@ -567,19 +567,24 @@ fn an_empty_document_has_one_typable_block() {
 }
 
 #[test]
-fn focusing_a_block_field_makes_it_active_through_the_accessor() {
+fn focusing_a_block_field_makes_it_active_through_the_focused_key() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
     set_large_file_mode(&state, LargeFileMode::Block);
     state.open_synthetic("Click", "one\n\ntwo\n\nthree\n");
     enter_editor(&mut state);
 
-    // What a pointer press does: Rune focuses the block's field, then asks its
-    // `on_edit` accessor for the model.
+    // Rune owns `TextEdit::focused` (it writes it on focus sync), so the app
+    // follows the runtime's focused field key. A pointer press focuses block 2's
+    // field; the `on_edit` accessor only lends the model and never moves the
+    // active block.
     let field = state.block_editor_mut_for_test(2);
-    field.focused = true;
     field.set_selection(0, 5);
-    let _ = state.active_block_edit(2);
+    let _ = state.active_block_edit(0);
+    assert_eq!(state.active_tab().and_then(|tab| tab.view.editor.as_ref()).and_then(|e| e.active_block()), Some(0));
+    assert!(state.note_focused_block("editor-block-2"));
+    assert_eq!(state.active_tab().and_then(|tab| tab.view.editor.as_ref()).and_then(|e| e.active_block()), Some(2));
+    let _ = state.active_block_edit(0);
     assert_eq!(state.active_tab().and_then(|tab| tab.view.editor.as_ref()).and_then(|e| e.active_block()), Some(2));
 
     assert!(state.apply_format(crate::edit_ui::FormatAction::Wrap("**")));

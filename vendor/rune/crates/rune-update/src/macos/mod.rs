@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rune_core::handoff::without_relaunch_drops;
@@ -19,34 +19,38 @@ use crate::apply::{MacosApplyArgs, build_macos_apply_argv};
 use crate::config::UpdaterConfig;
 use crate::engine::UpdateEngine;
 use crate::feed::{FeedCandidate, FeedOutcome};
-use crate::hooks::{DefaultHooks, HandoffKind, UpdateHooks};
+use crate::hooks::{DefaultHooks, UpdateHooks};
 use crate::machine::Target;
-use crate::model::{
-    DeliveryMode, InstallKind, PayloadFormat, StagePhase, TargetArch, TargetOs, TargetPlatform,
-};
-use crate::platform::{Platform, Report, StageStep};
-use crate::store::{FileUpdateStore, MemoryUpdateStore, UpdateStore};
-use crate::trust::MacTeamPolicy;
-use crate::tx::InstallLock;
+use crate::model::{DeliveryMode, InstallKind, TargetArch, TargetOs, TargetPlatform};
+use crate::platform::{Platform, Report};
+use crate::store::{FileUpdateStore, UpdateStore};
+use crate::tx::macos::DestDirLock;
 
 pub mod bundle;
 pub mod clone;
 pub mod ls_fallback;
 pub mod receipt;
+pub mod siblings;
 pub mod spawn;
+mod stage;
 pub mod supervisor;
+mod timing;
 pub mod warm;
 
-pub use self::bundle::{BundleInfo, bundle_info, bundle_root_from_exe, verify_bundle};
+pub use self::bundle::{
+    BundleInfo, DEFAULT_VERSION_KEY, bundle_info, bundle_info_with_key, bundle_root_from_exe,
+    verify_bundle,
+};
 pub use self::ls_fallback::drain_prev_pid_asn;
 pub use self::receipt::updates_disabled_by_policy;
-pub use self::supervisor::{SupervisorOptions, run_if_asked, run_supervisor};
+pub use self::supervisor::{SupervisorOptions, run_if_asked, run_if_asked_with, run_supervisor};
 pub use self::warm::WarmConfig;
 
-static STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
+/// Default external manual-download target suffix on macOS (`macos-arm64-dmg` / `macos-x64-dmg`).
+pub const DEFAULT_EXTERNAL_TARGET_SUFFIX: &str = "-dmg";
 
 /// macOS-specific tuning layered on top of [`UpdaterConfig`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MacUpdateConfig {
     /// Page-cache `F_RDADVISE` prewarm lists (dylib prefix, bundle fonts, profile data files).
     pub warm: WarmConfig,
@@ -54,19 +58,55 @@ pub struct MacUpdateConfig {
     pub legacy_stage_slug: Option<String>,
     /// Skip `spctl --assess` and notarization requirement (strictly for local/unsigned testing).
     pub skip_gatekeeper: bool,
+    /// Explicit Gatekeeper/notarization override. When `Some(b)`, decouples Gatekeeper enforcement
+    /// from `TrustPolicy::mac_team` and `skip_gatekeeper`; when `None`, Gatekeeper runs unless
+    /// `skip_gatekeeper` is set or `config.trust.mac_team` does not enforce Gatekeeper by default
+    /// (i.e. `Disabled`, `AppleDevelopment`, `AnyApple`, or custom `Requirement`).
+    pub require_gatekeeper: Option<bool>,
     /// Optional explicit environment variable that forces `auto_install()` when set to `"1"`.
     pub auto_install_env: Option<String>,
     /// Allow constructing a platform updater even if the bundle ID differs from `config.bundle_id`.
     pub allow_any_bundle_id: bool,
+    /// Additional bundle IDs accepted alongside `config.bundle_id` (e.g. sibling channel builds)
+    /// while still rejecting unrelated bundle IDs.
+    pub allowed_bundle_ids: Vec<String>,
+    /// Optional target key preference override passed to `UpdateEngine::check_feed_required`.
+    /// Defaults to empty so the configured `Feed` (e.g. `AnomalyFeed`) picks its own targets.
+    pub preferred_targets: Vec<String>,
+    /// Suffix appended to `macos-arm64` / `macos-x64` when resolving an external download URL
+    /// for non-replaceable or translocated bundles (defaults to `"-dmg"`).
+    pub external_target_suffix: String,
+    /// Top-level `Info.plist` string key read as the bundle version (defaults to
+    /// [`DEFAULT_VERSION_KEY`], i.e. `"CFBundleShortVersionString"`). Apps that keep
+    /// `CFBundleShortVersionString` fixed (e.g. `"0.0.0"`) and carry the updater version in
+    /// `"CFBundleVersion"` or another top-level string key can override this here.
+    pub version_key: String,
+}
+
+impl Default for MacUpdateConfig {
+    fn default() -> Self {
+        Self {
+            warm: WarmConfig::default(),
+            legacy_stage_slug: None,
+            skip_gatekeeper: false,
+            require_gatekeeper: None,
+            auto_install_env: None,
+            allow_any_bundle_id: false,
+            allowed_bundle_ids: Vec::new(),
+            preferred_targets: Vec::new(),
+            external_target_suffix: DEFAULT_EXTERNAL_TARGET_SUFFIX.to_owned(),
+            version_key: DEFAULT_VERSION_KEY.to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
-struct Staged {
-    version: String,
-    dir: PathBuf,
-    app: PathBuf,
-    sha256: String,
-    meta: Option<receipt::StagedMeta>,
+pub(super) struct Staged {
+    pub(super) version: String,
+    pub(super) dir: PathBuf,
+    pub(super) app: PathBuf,
+    pub(super) sha256: String,
+    pub(super) meta: Option<receipt::StagedMeta>,
 }
 
 fn current_mac_platform() -> TargetPlatform {
@@ -99,17 +139,19 @@ pub fn platform(exe: &Path, config: &UpdaterConfig) -> Option<Arc<dyn Platform>>
 
 /// macOS `.app` self-updater implementing [`Platform`].
 pub struct MacPlatform {
-    config: UpdaterConfig,
-    mac_config: MacUpdateConfig,
-    bundle: BundleInfo,
-    exe_rel: PathBuf,
-    updates_dir: PathBuf,
+    pub(super) config: UpdaterConfig,
+    pub(super) mac_config: MacUpdateConfig,
+    pub(super) bundle: BundleInfo,
+    pub(super) exe_rel: PathBuf,
+    pub(super) updates_dir: PathBuf,
     engine: Option<Arc<UpdateEngine>>,
     store: Arc<dyn UpdateStore>,
     hooks: Arc<dyn UpdateHooks>,
     install_on_quit_flag: AtomicBool,
     found: Mutex<Option<FeedCandidate>>,
-    staged: Mutex<Option<Staged>>,
+    pub(super) staged: Mutex<Option<Staged>>,
+    last_install_failure: Mutex<Option<crate::platform::LastApplyFailure>>,
+    pub(super) last_stage_allows_fallback: AtomicBool,
 }
 
 impl MacPlatform {
@@ -126,12 +168,16 @@ impl MacPlatform {
         let exe_canon = exe.canonicalize().ok()?;
         let app = bundle_root_from_exe(&exe_canon)?;
         let exe_rel = exe_canon.strip_prefix(&app).ok()?.to_path_buf();
-        let bundle = bundle_info(&app).ok()?;
+        let bundle = bundle_info_with_key(&app, &mac_config.version_key).ok()?;
 
-        if !mac_config.allow_any_bundle_id
-            && !config.bundle_id.is_empty()
-            && bundle.id != config.bundle_id
-        {
+        let bundle_id_allowed = mac_config.allow_any_bundle_id
+            || config.bundle_id.is_empty()
+            || bundle.id == config.bundle_id
+            || mac_config
+                .allowed_bundle_ids
+                .iter()
+                .any(|allowed| allowed == &bundle.id);
+        if !bundle_id_allowed {
             return None;
         }
         if updates_disabled_by_policy(&bundle.id) {
@@ -169,10 +215,12 @@ impl MacPlatform {
             install_on_quit_flag: AtomicBool::new(install_on_quit),
             found: Mutex::new(None),
             staged: Mutex::new(None),
+            last_install_failure: Mutex::new(None),
+            last_stage_allows_fallback: AtomicBool::new(true),
         })
     }
 
-    /// Creates a [`MacPlatform`] wired to an explicit [`UpdateEngine`] and in-memory store.
+    /// Creates a [`MacPlatform`] wired to an explicit [`UpdateEngine`], sharing `engine.store()`.
     pub fn with_engine(
         exe: &Path,
         config: UpdaterConfig,
@@ -180,14 +228,8 @@ impl MacPlatform {
         engine: Arc<UpdateEngine>,
         hooks: Arc<dyn UpdateHooks>,
     ) -> Option<Self> {
-        Self::from_bundle(
-            exe,
-            config,
-            mac_config,
-            Some(engine),
-            Arc::new(MemoryUpdateStore::default()),
-            hooks,
-        )
+        let store = engine.store().clone();
+        Self::from_bundle(exe, config, mac_config, Some(engine), store, hooks)
     }
 
     pub fn bundle(&self) -> &BundleInfo {
@@ -200,9 +242,19 @@ impl MacPlatform {
         self.install_on_quit_flag.store(enabled, Ordering::Release);
     }
 
-    fn check_gatekeeper(&self) -> bool {
-        !self.mac_config.skip_gatekeeper
-            && !matches!(self.config.trust.mac_team, MacTeamPolicy::Disabled)
+    pub(super) fn check_gatekeeper(&self) -> bool {
+        self.config.trust.mac_team.should_check_gatekeeper(
+            self.mac_config.require_gatekeeper,
+            self.mac_config.skip_gatekeeper,
+        )
+    }
+
+    fn external_target_slug(&self, plat: TargetPlatform) -> String {
+        let prefix = match plat.arch {
+            TargetArch::Aarch64 => "macos-arm64",
+            TargetArch::X86_64 => "macos-x64",
+        };
+        format!("{prefix}{}", self.mac_config.external_target_suffix.trim())
     }
 
     /// Chooses the staging root: stages in a `0700` `.{app_slug}.updates-<uid>/` directory on the
@@ -212,39 +264,46 @@ impl MacPlatform {
     }
 
     fn verify_quick(&self, staged: &Staged) -> Result<(), String> {
-        receipt::verify_quick_stage(
+        receipt::verify_quick_stage_with_key(
             &staged.dir,
             &staged.app,
             &self.exe_rel,
             staged.meta,
             &self.bundle.id,
             &staged.version,
+            &self.mac_config.version_key,
         )
     }
 
-    fn verify_full_with_version(
+    pub(super) fn verify_full_with_version(
         &self,
         app: &Path,
         expected_version: &str,
         check_gatekeeper: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::model::UpdateError> {
         verify_bundle(
             app,
             &self.bundle.id,
             &self.config.trust.mac_team,
             check_gatekeeper,
-        )?;
-        let info = bundle_info(app)?;
+        )
+        .map_err(crate::model::UpdateError::verification)?;
+        let info = bundle_info_with_key(app, &self.mac_config.version_key)
+            .map_err(crate::model::UpdateError::verification)?;
         if info.version != expected_version {
-            return Err(format!(
+            return Err(crate::model::UpdateError::verification(format!(
                 "staged bundle version {} did not match expected {expected_version}",
                 info.version
-            ));
+            )));
         }
         Ok(())
     }
 
-    fn verify_staged(&self, staged: &Staged, check_gatekeeper: bool) -> Result<(), String> {
+    fn verify_staged(
+        &self,
+        staged: &Staged,
+        check_gatekeeper: bool,
+    ) -> Result<(), crate::model::UpdateError> {
         match self.verify_quick(staged) {
             Ok(()) => Ok(()),
             Err(why) => {
@@ -254,120 +313,28 @@ impl MacPlatform {
         }
     }
 
-    /// Stages a local `.zip` archive directly (useful for local installers and tests).
-    pub fn stage_local_zip(
-        &self,
-        version: &str,
-        sha256: &str,
-        zip_path: &Path,
-    ) -> Result<(), String> {
-        bundle::check_replaceable(&self.bundle.path, &self.config.app_name)?;
-        let staged = self.stage_in_dir(version, sha256, |_dir, unpacked| {
-            bundle::unpack_zip(zip_path, unpacked)?;
-            let app = bundle::find_app_bundle(unpacked)?;
-            self.verify_full_with_version(&app, version, self.check_gatekeeper())?;
-            Ok(app)
-        })?;
-        self.install_staged_slot(staged);
-        Ok(())
-    }
-
-    /// Attempts to adopt a verified `staged-bundle.json` already on disk for `(version, sha256)`.
-    pub fn adopt_persisted_stage(&self, version: &str, sha256: &str) -> Result<bool, String> {
-        let Some(r) = receipt::read_staged_receipt(&self.updates_dir) else {
-            return Ok(false);
-        };
-        let Some(ready_dir) = r.ready_dir(&self.updates_dir) else {
-            receipt::clear_staged_receipt(&self.updates_dir);
-            return Ok(false);
-        };
-        let verified_app = bundle::find_app_bundle(&ready_dir.join("unpacked"))
-            .ok()
-            .filter(|app| {
-                receipt::file_id(&app.join(&self.exe_rel)) == Some((r.exe_dev, r.exe_ino))
-                    && verify_bundle(
-                        app,
-                        &self.bundle.id,
-                        &self.config.trust.mac_team,
-                        self.check_gatekeeper(),
-                    )
-                    .is_ok()
-                    && bundle_info(app).is_ok_and(|info| info.version == r.version)
-            });
-        match verified_app {
-            Some(app) if r.version == version && r.sha256 == sha256 => {
-                let meta = receipt::ensure_private_dir(&ready_dir)
-                    .ok()
-                    .and_then(|()| receipt::staged_meta(&app, &app.join(&self.exe_rel)))
-                    .or_else(|| r.meta());
-                if self.config.prewarm {
-                    let (warm_app, warm_exe_rel, extras) = (
-                        app.clone(),
-                        self.exe_rel.clone(),
-                        self.config.extra_warm_binaries.clone(),
-                    );
-                    std::thread::Builder::new()
-                        .name("updater-adopt-warm".into())
-                        .spawn(move || {
-                            bundle::warm_staged_bundle(&warm_app, &warm_exe_rel, &extras)
-                        })
-                        .ok();
-                }
-                self.install_staged_slot(Staged {
-                    version: version.to_owned(),
-                    dir: ready_dir,
-                    app,
-                    sha256: r.sha256,
-                    meta,
-                });
-                Ok(true)
-            }
-            Some(_) => Ok(false),
-            None => {
-                receipt::clear_staged_receipt(&self.updates_dir);
-                std::fs::remove_dir_all(&ready_dir).ok();
-                Ok(false)
-            }
-        }
-    }
-
-    fn install_staged_slot(&self, staged: Staged) {
-        let keep_dir = staged.dir.clone();
-        let stage_root = keep_dir.parent().map(Path::to_path_buf);
-        let prev = self
-            .staged
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.replace(staged));
-        if let Some(prev) = prev
-            && prev.dir != keep_dir
-        {
-            std::fs::remove_dir_all(prev.dir).ok();
-        }
-        receipt::sweep_old_stages(&self.updates_dir, &self.updates_dir);
-        if let Some(root) = stage_root
-            && !receipt::same_dir(&root, &self.updates_dir)
-        {
-            receipt::sweep_old_stages(&root, &self.updates_dir);
-        }
-    }
-
     /// Synchronously swaps the staged bundle into place without spawning a relaunch helper.
     pub fn apply_sync(&self) -> Result<(), String> {
         let staged = self
             .staged
             .lock()
             .ok()
-            .and_then(|mut s| s.take())
+            .and_then(|s| s.clone())
             .ok_or_else(|| "No staged update ready to install.".to_owned())?;
         if let Err(e) = self.verify_staged(&staged, self.check_gatekeeper()) {
+            if let Ok(mut slot) = self.staged.lock() {
+                *slot = None;
+            }
             receipt::clear_staged_receipt(&self.updates_dir);
             std::fs::remove_dir_all(&staged.dir).ok();
-            return Err(e);
+            return Err(e.to_string());
         }
         let _install_lock =
-            InstallLock::acquire(&self.bundle.path, false).map_err(|e| e.to_string())?;
+            DestDirLock::acquire(&self.bundle.path, false).map_err(|e| e.to_string())?;
         bundle::swap(&staged.app, &self.bundle.path)?;
+        if let Ok(mut slot) = self.staged.lock() {
+            *slot = None;
+        }
         receipt::clear_staged_receipt(&self.updates_dir);
         receipt::write_installed_receipt(
             &self.updates_dir,
@@ -424,19 +391,23 @@ impl MacPlatform {
             .and_then(|s| s.clone())
             .ok_or_else(|| "No staged update ready to install.".to_owned())?;
         if let Err(e) = self.verify_staged(&staged, relaunch && self.check_gatekeeper()) {
+            let msg = e.to_string();
+            if let Ok(mut slot) = self.last_install_failure.lock() {
+                *slot = Some(crate::platform::LastApplyFailure {
+                    version: staged.version.clone(),
+                    digest: Some(staged.sha256.clone()),
+                    kind: crate::store::ApplyFailureKind::VerificationFailed,
+                    message: msg.clone(),
+                });
+            }
             receipt::clear_staged_receipt(&self.updates_dir);
             std::fs::remove_dir_all(&staged.dir).ok();
             if let Ok(mut slot) = self.staged.lock() {
                 *slot = None;
             }
-            return Err(e);
+            return Err(msg);
         }
         rune_core::marks::mark("update.handoff.verified");
-        self.hooks.on_before_handoff(if relaunch {
-            HandoffKind::Relaunch
-        } else {
-            HandoffKind::InstallOnQuit
-        });
 
         let apply_args = self.build_handoff_args(relaunch, std::process::id())?;
         let argv = build_macos_apply_argv(&apply_args);
@@ -460,140 +431,6 @@ impl MacPlatform {
         rune_core::marks::mark("update.handoff.spawned");
         Ok(())
     }
-
-    #[cfg(feature = "delta")]
-    fn try_stage_delta(
-        &self,
-        engine: &UpdateEngine,
-        cand: &FeedCandidate,
-        dir: &Path,
-        unpacked: &Path,
-        report: Report<'_>,
-    ) -> Option<PathBuf> {
-        let base_sha = self.store.load().ok()?.installed_release?.sha256;
-        let payload = cand.offer.payload.as_ref()?;
-        let patch = payload.deltas.iter().find(|p| p.from_sha256 == base_sha)?;
-        engine.verify_delta(cand, patch).ok()?;
-        let patch_payload = crate::model::Payload {
-            format: PayloadFormat::RawBinary,
-            url: patch.url.clone(),
-            size: patch.size,
-            checksum: patch.checksum,
-            signature: patch.signature.clone(),
-            deltas: Vec::new(),
-        };
-        let patch_file = engine
-            .download_verified_payload(&patch_payload, dir, "update.patch", |ph| {
-                if let StagePhase::Downloading { downloaded, total } = ph {
-                    report(
-                        StageStep::Downloading { delta: true },
-                        downloaded,
-                        total.unwrap_or(0),
-                    );
-                }
-            })
-            .ok()?;
-        let app = unpacked.join(self.bundle.path.file_name()?);
-        report(StageStep::Patching, 0, 0);
-        let clone_hook: crate::delta::CloneFileFn<'_> = &clone::try_clone_regular_file;
-        let ok = std::fs::File::open(&patch_file).ok().is_some_and(|f| {
-            crate::delta::apply_patch_reader_with(
-                &self.bundle.path,
-                f,
-                &app,
-                Some(base_sha.as_str()),
-                Some(patch.to_sha256.as_str()),
-                crate::delta::ApplyHooks {
-                    on_progress: None,
-                    clone_file: Some(clone_hook),
-                },
-            )
-            .is_ok()
-        });
-        std::fs::remove_file(&patch_file).ok();
-        if ok {
-            report(StageStep::Verifying, 0, 0);
-            if verify_bundle(
-                &app,
-                &self.bundle.id,
-                &self.config.trust.mac_team,
-                self.check_gatekeeper(),
-            )
-            .is_ok()
-                && bundle_info(&app).is_ok_and(|info| info.version == cand.offer.version)
-            {
-                return Some(app);
-            }
-        }
-        std::fs::remove_dir_all(&app).ok();
-        None
-    }
-
-    fn stage_in_dir(
-        &self,
-        version: &str,
-        sha256: &str,
-        build: impl FnOnce(&Path, &Path) -> Result<PathBuf, String>,
-    ) -> Result<Staged, String> {
-        let root = self.stage_root();
-        std::fs::create_dir_all(&root).map_err(|e| format!("could not create update dir: {e}"))?;
-        let pid = std::process::id();
-        let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = root.join(format!("stage-{pid}-{seq}"));
-        std::fs::remove_dir_all(&dir).ok();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("could not create stage dir: {e}"))?;
-        receipt::ensure_private_dir(&dir)?;
-        let ready_name = format!("ready-{sha256}-{pid}-{seq}");
-        let ready_dir = root.join(&ready_name);
-        let mut promoted = false;
-        let result = (|| {
-            let unpacked = dir.join("unpacked");
-            std::fs::create_dir_all(&unpacked)
-                .map_err(|e| format!("could not create unpack dir: {e}"))?;
-            let app = build(&dir, &unpacked)?;
-            if self.config.prewarm {
-                bundle::warm_staged_bundle(&app, &self.exe_rel, &self.config.extra_warm_binaries);
-            }
-            let app_rel = app
-                .strip_prefix(&dir)
-                .map_err(|_| "staged app bundle escaped stage directory".to_owned())?
-                .to_path_buf();
-            if std::fs::symlink_metadata(&ready_dir).is_ok() {
-                return Err(format!(
-                    "could not promote staged bundle: {} already exists",
-                    ready_dir.display()
-                ));
-            }
-            std::fs::rename(&dir, &ready_dir)
-                .map_err(|e| format!("could not promote staged bundle: {e}"))?;
-            promoted = true;
-            receipt::ensure_private_dir(&ready_dir)?;
-            let ready_app = ready_dir.join(app_rel);
-            let meta = receipt::staged_meta(&ready_app, &ready_app.join(&self.exe_rel))
-                .ok_or_else(|| {
-                    format!("could not inspect staged bundle {}", ready_app.display())
-                })?;
-            receipt::write_staged_receipt(
-                &self.updates_dir,
-                &root,
-                &ready_name,
-                meta,
-                version,
-                sha256,
-            )?;
-            Ok(Staged {
-                version: version.to_owned(),
-                dir: ready_dir.clone(),
-                app: ready_app,
-                sha256: sha256.to_owned(),
-                meta: Some(meta),
-            })
-        })();
-        if result.is_err() {
-            std::fs::remove_dir_all(if promoted { &ready_dir } else { &dir }).ok();
-        }
-        result
-    }
 }
 
 impl Platform for MacPlatform {
@@ -612,8 +449,14 @@ impl Platform for MacPlatform {
             return Ok(None);
         };
         let plat = current_mac_platform();
+        let preferred_refs: Vec<&str> = self
+            .mac_config
+            .preferred_targets
+            .iter()
+            .map(String::as_str)
+            .collect();
         let outcome = engine
-            .check_feed(plat, &[plat.target_key()])
+            .check_feed_required(plat, &preferred_refs)
             .map_err(|e| e.to_string())?;
         let FeedOutcome::Available(cand) = outcome else {
             return Ok(None);
@@ -627,13 +470,23 @@ impl Platform for MacPlatform {
         }
         if let Err(why) = bundle::check_replaceable(&self.bundle.path, &self.config.app_name) {
             eprintln!("updater: {why}; offering the download instead");
-            let url = cand
-                .fallback
-                .as_ref()
-                .or(cand.offer.payload.as_ref())
-                .map(|p| p.url.clone())
+            let dmg_target = self.external_target_slug(plat);
+            let url = engine
+                .external_download_url_for(Some(&cand), &dmg_target, true)
                 .unwrap_or_default();
             return Ok(Some(Target::External { version, url }));
+        }
+        if self
+            .store
+            .load()
+            .ok()
+            .is_some_and(|d| d.is_mechanism_blocked(&version))
+            && self.bundle.path.join(&self.exe_rel).is_file()
+        {
+            let dmg_target = self.external_target_slug(plat);
+            if let Some(url) = engine.external_installer_url_strict(&dmg_target) {
+                return Ok(Some(Target::External { version, url }));
+            }
         }
         if let Ok(mut slot) = self.found.lock() {
             *slot = Some(*cand);
@@ -642,6 +495,8 @@ impl Platform for MacPlatform {
     }
 
     fn stage(&self, report: Report<'_>) -> Result<(), String> {
+        self.last_stage_allows_fallback
+            .store(true, Ordering::Release);
         let engine = self
             .engine
             .as_ref()
@@ -652,73 +507,7 @@ impl Platform for MacPlatform {
             .ok()
             .and_then(|g| g.clone())
             .ok_or_else(|| "No update to download".to_owned())?;
-        let payload = cand
-            .offer
-            .payload
-            .as_ref()
-            .ok_or_else(|| "Update offer has no downloadable payload".to_owned())?;
-        let target_sha = payload.checksum.to_hex();
-
-        if let Ok(slot) = self.staged.lock()
-            && let Some(st) = slot.as_ref()
-            && st.version == cand.offer.version
-            && st.sha256 == target_sha
-            && st.app.exists()
-        {
-            return Ok(());
-        }
-        if target_sha.len() == 64 && self.adopt_persisted_stage(&cand.offer.version, &target_sha)? {
-            return Ok(());
-        }
-        bundle::check_replaceable(&self.bundle.path, &self.config.app_name)?;
-
-        let staged = self.stage_in_dir(&cand.offer.version, &target_sha, |dir, unpacked| {
-            #[cfg(feature = "delta")]
-            if let Some(app) = self.try_stage_delta(engine, &cand, dir, unpacked, report) {
-                return Ok(app);
-            }
-            let filename = match payload.format {
-                PayloadFormat::TarZst => "update.tar.zst",
-                _ => "update.zip",
-            };
-            let archive = engine
-                .download_verified_payload(payload, dir, filename, |ph| {
-                    if let StagePhase::Downloading { downloaded, total } = ph {
-                        report(
-                            StageStep::Downloading { delta: false },
-                            downloaded,
-                            total.unwrap_or(0),
-                        );
-                    }
-                })
-                .map_err(|e| e.to_string())?;
-            report(StageStep::Unpacking, 0, 0);
-            match payload.format {
-                PayloadFormat::TarZst => {
-                    #[cfg(feature = "tar-zst")]
-                    {
-                        crate::tar_zst::unpack_file(
-                            &archive,
-                            unpacked,
-                            crate::tar_zst::Policy::default(),
-                        )
-                        .map_err(|e| format!("could not unpack tar.zst archive: {e}"))?;
-                    }
-                    #[cfg(not(feature = "tar-zst"))]
-                    {
-                        return Err("tar.zst unpacking is disabled in this build".to_owned());
-                    }
-                }
-                _ => bundle::unpack_zip(&archive, unpacked)?,
-            }
-            std::fs::remove_file(&archive).ok();
-            let app = bundle::find_app_bundle(unpacked)?;
-            report(StageStep::Verifying, 0, 0);
-            self.verify_full_with_version(&app, &cand.offer.version, self.check_gatekeeper())?;
-            Ok(app)
-        })?;
-        self.install_staged_slot(staged);
-        Ok(())
+        self.stage_candidate_impl(engine, &cand, report)
     }
 
     fn install(&self) -> Result<(), String> {
@@ -750,20 +539,78 @@ impl Platform for MacPlatform {
         true
     }
     fn external_install(&self, url: &str) -> Result<(), String> {
-        self.hooks.preflight_external_url(url)?;
-        if self.hooks.open_external_url(url).is_ok() {
-            return Ok(());
-        }
-        match Command::new("/usr/bin/open").arg(url).status() {
-            Ok(s) if s.success() => Ok(()),
-            Ok(s) => Err(format!("Could not open the download (open {s})")),
-            Err(e) => Err(format!("Could not open the download: {e}")),
-        }
+        crate::platform::open_external_with_hooks(url, self.hooks.as_ref(), open_external_system)
+    }
+    fn external_install_system(&self, url: &str) -> Result<(), String> {
+        open_external_system(url)
+    }
+    fn fallback_download_url(&self) -> Option<String> {
+        let engine = self.engine.as_ref()?;
+        let dmg_target = self.external_target_slug(current_mac_platform());
+        engine.external_installer_url_strict(&dmg_target)
     }
     fn has_staged(&self) -> bool {
         self.staged.lock().ok().is_some_and(|s| s.is_some())
     }
+    fn is_install_intact(&self) -> bool {
+        self.bundle.path.join(&self.exe_rel).is_file()
+    }
     fn take_last_error(&self) -> Option<String> {
-        receipt::take_apply_failure(&self.updates_dir)
+        self.take_last_apply_failure().map(|f| f.message)
+    }
+
+    fn peek_last_apply_failure(&self) -> Option<crate::platform::LastApplyFailure> {
+        if let Some(local) = self
+            .last_install_failure
+            .lock()
+            .ok()
+            .and_then(|s| s.clone())
+        {
+            return Some(local);
+        }
+        receipt::peek_apply_failure_info(&self.updates_dir).map(|mut f| {
+            f.message = self.hooks.format_error(&f.message);
+            f
+        })
+    }
+
+    fn clear_last_apply_failure(&self) {
+        if let Ok(mut s) = self.last_install_failure.lock() {
+            *s = None;
+        }
+        receipt::clear_apply_failure(&self.updates_dir);
+    }
+
+    fn take_last_apply_failure(&self) -> Option<crate::platform::LastApplyFailure> {
+        let f = self.peek_last_apply_failure();
+        self.clear_last_apply_failure();
+        f
+    }
+
+    fn pending_version_digest(&self) -> Option<(String, Option<String>)> {
+        if let Ok(g) = self.found.lock()
+            && let Some(ref c) = *g
+        {
+            let sha = c.offer.payload.as_ref().map(|p| p.checksum.to_hex());
+            return Some((c.offer.version.clone(), sha));
+        }
+        let g = self.staged.lock().ok()?;
+        let s = g.as_ref()?;
+        Some((s.version.clone(), Some(s.sha256.clone())))
+    }
+
+    fn staged_digest(&self) -> Option<String> {
+        self.staged.lock().ok()?.as_ref().map(|s| s.sha256.clone())
+    }
+    fn stage_allows_external_fallback(&self) -> bool {
+        self.last_stage_allows_fallback.load(Ordering::Acquire)
+    }
+}
+
+fn open_external_system(clean: &str) -> Result<(), String> {
+    match Command::new("/usr/bin/open").arg(clean).status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("Could not open the download (open {s})")),
+        Err(e) => Err(format!("Could not open the download: {e}")),
     }
 }

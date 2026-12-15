@@ -102,6 +102,13 @@ impl WallWakeState {
         unix_ns_to_system_time(self.now_ns(clock))
     }
 
+    /// Current virtual wall-clock time at logical `clock` when pinned via `set_virtual_time` or
+    /// `advance_virtual_time`, or `None` when tracking the live system clock.
+    #[inline]
+    pub(in crate::runtime) fn virtual_now(&self, clock: f64) -> Option<SystemTime> {
+        self.virtual_offset_ns.map(|_| self.now(clock))
+    }
+
     /// Pins the virtual wall clock so it reads `at` at the current logical `clock` and advances
     /// lock-step with future logical clock deltas.
     #[inline]
@@ -178,11 +185,6 @@ impl WallWakeState {
     #[inline]
     pub(in crate::runtime) fn set_view_deadline(&mut self, deadline_ns: Option<i128>) {
         self.view_deadline = deadline_ns;
-    }
-
-    #[inline]
-    pub(in crate::runtime) fn view_deadline(&self) -> Option<i128> {
-        self.view_deadline
     }
 
     /// Earliest armed wall-clock deadline projected onto logical `clock`.
@@ -262,7 +264,7 @@ impl WallWakeState {
         self.view_deadline = None;
     }
 
-    #[cfg(test)]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     #[inline]
     pub(in crate::runtime) fn has_any(&self) -> bool {
         !self.unkeyed.is_empty() || !self.keyed.is_empty() || self.view_deadline.is_some()

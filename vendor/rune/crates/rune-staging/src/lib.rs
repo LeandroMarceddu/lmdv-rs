@@ -12,11 +12,14 @@
 //! whose buffers or textures the CPU can write in place registers a `Direct` / `DirectTexture`
 //! writer, and writes it takes skip the staging.
 
+mod batch;
 mod buffer;
 #[cfg(test)]
 mod coalesce_tests;
 mod direct;
-pub mod health;
+pub mod health {
+    pub use rune_gpu::health::{PollFailed, poll, removed};
+}
 mod oversized;
 mod owned;
 mod ring;
@@ -28,6 +31,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub use batch::StagingWriteGuard;
 pub use buffer::GrowBuffer;
 pub use buffer::Readback;
 pub use buffer::padded_row_bytes;
@@ -337,18 +341,14 @@ impl Staging {
     /// Stages a write of `data` to `buffer` at `offset`. Both are multiples of 4.
     pub fn write_buffer(&self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
         if data.is_empty() { return; }
-        if let Some(direct) = direct::DIRECT.get() && direct(buffer, offset, data) {
+        if let Some(direct) = rune_gpu::direct::try_direct() && direct(buffer, offset, data) {
             return self.lock().stats.record_direct(data.len() as u64);
         }
         if cfg!(target_arch = "wasm32") {
             return self.write_buffer_wasm(buffer, offset, data);
         }
         self.with_locked(|s, atomics, returned, retired| {
-            let size = data.len() as u64;
-            let (src, at) = s.stage(size, wgpu::MAP_ALIGNMENT, atomics, returned, retired, |view| {
-                view.slice(..data.len()).copy_from_slice(data);
-            });
-            s.push_buffer_write(src, at, size, buffer, offset);
+            s.stage_buffer_write(buffer, offset, data, atomics, returned, retired);
         });
     }
 
@@ -382,14 +382,14 @@ impl Staging {
         if data.len() < byte_len { return; }
         let data = &data[..byte_len];
         let full_width = x == 0 && width == texture.width();
-        if direct::DIRECT_TEXTURE_RECT.get().is_some()
-            || (full_width && direct::DIRECT_TEXTURE.get().is_some())
+        if rune_gpu::direct::try_direct_texture_rect().is_some()
+            || (full_width && rune_gpu::direct::try_direct_texture().is_some())
         {
             let has_pending = self.busy() && self.lock().has_pending_texture(texture);
             if !has_pending {
-                let wrote = if let Some(direct) = direct::DIRECT_TEXTURE_RECT.get() {
+                let wrote = if let Some(direct) = rune_gpu::direct::try_direct_texture_rect() {
                     direct(texture, x, y, width, height, data)
-                } else if full_width && let Some(direct) = direct::DIRECT_TEXTURE.get() {
+                } else if full_width && let Some(direct) = rune_gpu::direct::try_direct_texture() {
                     direct(texture, y, data)
                 } else {
                     false

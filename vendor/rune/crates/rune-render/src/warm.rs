@@ -159,6 +159,8 @@ impl Renderer {
             fade_stops: [0.0; 2],
             #[cfg(feature = "media")]
             surfaces_building,
+            #[cfg(feature = "media")]
+            surface_content_gen: 0,
             pipeline,
             format,
             shader,
@@ -213,6 +215,7 @@ impl Renderer {
             device_key,
             is_software_adapter,
             prefer_backdrop_blit: cfg!(target_vendor = "apple"),
+            supports_first_instance: !cfg!(target_arch = "wasm32"),
             host_hooks: None,
             max_texture_dim,
             clear_quad,
@@ -275,6 +278,8 @@ impl Renderer {
             fade_stops: _,
             #[cfg(feature = "media")]
             surfaces_building,
+            #[cfg(feature = "media")]
+            surface_content_gen: _,
             pipeline,
             format,
             shader,
@@ -329,6 +334,7 @@ impl Renderer {
             device_key,
             is_software_adapter,
             prefer_backdrop_blit: _,
+            supports_first_instance: _,
             host_hooks: _,
             max_texture_dim,
             clear_quad,

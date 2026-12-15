@@ -122,7 +122,7 @@ fn detached_stick_bottom_virtual_list_runs_pose_only_and_repins_at_bottom_thresh
             .notch(false),
     );
     for _ in 0..16 {
-        if !rt.frame(1.0 / 120.0) {
+        if !rt.frame(1.0 / 120.0) && !rt.core().has_pending_input() {
             break;
         }
     }
@@ -133,6 +133,7 @@ fn detached_stick_bottom_virtual_list_runs_pose_only_and_repins_at_bottom_thresh
         .present_layer_content(RetainedLayerId(1))
         .expect("detached stick_bottom layer content")
         .virtual_window
+        .clone()
         .expect("detached stick_bottom must produce VirtualWindowCertificate");
     assert_eq!(cert.offset_max_pt, cert.scroll_max_y_pt - 1.0);
     assert!(!cert.offset_max_inclusive);
@@ -203,6 +204,7 @@ fn on_near_top_if_and_far_from_bottom_if_bound_certificate_and_fire_once_on_cros
             .key("vlist")
             .w_full()
             .growth(GrowthSpec::default())
+            .virtual_overscan(2.0, 0.5)
             .virtual_rows(
                 20,
                 30.0,
@@ -262,6 +264,7 @@ fn on_near_top_if_and_far_from_bottom_if_bound_certificate_and_fire_once_on_cros
         .present_layer_content(RetainedLayerId(2))
         .unwrap()
         .virtual_window
+        .clone()
         .expect("certificate at y = 0");
     assert_eq!(cert0.offset_max_pt, 80.0);
     assert!(!cert0.offset_max_inclusive);
@@ -292,6 +295,7 @@ fn on_near_top_if_and_far_from_bottom_if_bound_certificate_and_fire_once_on_cros
         .present_layer_content(RetainedLayerId(2))
         .unwrap()
         .virtual_window
+        .clone()
         .expect("re-armed certificate on [80, 350)");
     assert_eq!(cert1.offset_min_pt, 80.0);
     assert!(cert1.offset_min_inclusive);
@@ -439,6 +443,7 @@ fn content_local_descendant_clips_and_fades_admit_pose_only_while_outer_fades_re
             row()
                 .key(format!("card-{i}"))
                 .size(180.0, 36.0)
+                .px(12.0)
                 .fill(CARD_A)
                 .radius(8.0)
                 .clip_rounded(8.0)
@@ -554,6 +559,7 @@ fn notched_wheel_ease_glides_step_in_pose_only_until_settled_or_refill_boundary(
                 .key("notch-list")
                 .w_full()
                 .growth(GrowthSpec::default())
+                .virtual_overscan(2.0, 1.2)
                 .virtual_rows(
                     120,
                     30.0,

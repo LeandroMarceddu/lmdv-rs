@@ -16,25 +16,52 @@ impl requests::ScrollTables {
         land_wheel: bool,
         now: f64,
         track_hand: bool,
+        allow_rubber: bool,
+        instant: bool,
+        settled: bool,
+        shared_t_stop: Option<f64>,
     ) -> (bool, bool) {
         let Some(st) = self.scrolls.get_mut(&id) else {
             return (false, false);
         };
         st.x.max = overflow.max(0.0);
         let (was_wheel, before) = (matches!(st.x.motion, XMotion::Wheel(_)), st.x.offset);
+        let elastic = st.coast_elastic[0] && matches!(st.x.motion, XMotion::Momentum(_) | XMotion::Rest);
+        if !elastic {
+            st.coast_elastic[0] = false;
+            st.coast_decel[0] = 0.0;
+            st.coast_keep_reduced[0] = false;
+        }
         let hand = track_hand
             && (was_wheel
                 || matches!(st.x.motion, XMotion::Momentum(_))
+                || elastic
                 || (matches!(st.x.motion, XMotion::Glide { snap: true, .. }) && st.hand_at(now)));
-        let frame = mode::XFrame {
-            spring: st.spring,
-            dt,
-            catch_up,
-            scale,
-            land_wheel,
-        };
         let max = st.x.max;
-        let stepped = st.x.motion.step(&mut st.x.offset, max, frame);
+        let stepped = if elastic {
+            let brake = scroll_fling::CoastBrake::from_decel(st.coast_decel[0], shared_t_stop);
+            st.x.motion.step_elastic(&mut st.x.offset, max, dt, allow_rubber, instant, brake)
+        } else {
+            let frame = mode::XFrame {
+                spring: st.spring,
+                dt,
+                catch_up,
+                scale,
+                land_wheel,
+                settled,
+            };
+            st.x.motion.step(&mut st.x.offset, max, frame)
+        };
+        if elastic && !stepped.moving {
+            st.coast_elastic[0] = false;
+            st.coast_decel[0] = 0.0;
+            if !st.snap.was_coasting(true) {
+                st.coast_keep_reduced[0] = false;
+            }
+        }
+        if !matches!(st.x.motion, XMotion::Glide { snap: true, .. }) {
+            st.fling_snap[0] = false;
+        }
         if stepped.by_hand {
             st.moved();
         }
@@ -42,10 +69,15 @@ impl requests::ScrollTables {
             st.note_source(source);
         }
         let moving = stepped.moving;
-        let clamped = st.x.offset.clamp(0.0, st.x.max);
-        if (clamped - st.x.offset).abs() > 1e-6 {
-            st.x.offset = clamped;
-            st.note_source(crate::ScrollSource::Programmatic);
+        if elastic && (moving || (st.x.offset - before).abs() > 1e-6) {
+            st.frame_scroll_motion = true;
+        }
+        if !st.coast_elastic[0] {
+            let clamped = st.x.offset.clamp(0.0, st.x.max);
+            if (clamped - st.x.offset).abs() > 1e-6 {
+                st.x.offset = clamped;
+                st.note_source(crate::ScrollSource::Programmatic);
+            }
         }
         let hand_stepped =
             hand && dt > 0.0 && ((st.x.offset - before).abs() > 1e-6 || (was_wheel && moving));
@@ -54,20 +86,44 @@ impl requests::ScrollTables {
 }
 
 impl RuntimeCore {
+    /// End-edge padding + laid-out border inset of horizontal scroll viewport `i` (points),
+    /// clamped at 0 (physical right in LTR, physical left in RTL).
+    #[inline]
+    pub(in crate::runtime) fn scroll_end_inset_x(&self, i: usize) -> f32 {
+        let ins = self.tree.tables.node_inset(&self.tree.nodes[i]);
+        (match self.tree.nodes[i].flow() {
+            crate::el::Flow::Ltr => ins[2],
+            crate::el::Flow::Rtl => ins[0],
+        })
+        .max(0.0)
+    }
+
     /// How far horizontal viewport `i`'s content reaches past its end edge (its right, or its
     /// left right to left), negative while it fits.
     fn scroll_overflow_x(&self, i: usize) -> f64 {
         let view = self.tree.nodes[i].target;
         let flow = self.tree.nodes[i].flow();
+        let end_pad = f64::from(self.scroll_end_inset_x(i));
         let s = self.env.scale;
         let mut content_w = self
             .scroll_children(i)
             .map(|c| {
-                let r = self.tree.nodes[c].target;
+                let child = &self.tree.nodes[c];
+                // A reflow can outlive the commit that narrowed the content. Clamp to
+                // its current local layout edge, without counting paint offsets or scale.
+                if self.scene.store().is_reflowing(child.id, prop::FRAME)
+                    && let Some(frame) = self.scene.get(child.id, prop::FRAME)
+                {
+                    return f64::from(match flow {
+                        crate::el::Flow::Ltr => frame.x + frame.w,
+                        crate::el::Flow::Rtl => view[2] - view[0] - frame.x,
+                    }) + end_pad;
+                }
+                let r = child.target;
                 f64::from(match flow {
                     crate::el::Flow::Ltr => r[2] - view[0],
                     crate::el::Flow::Rtl => view[2] - r[0],
-                })
+                }) + end_pad
             })
             .reduce(f64::max)
             .unwrap_or(0.0);
@@ -101,7 +157,7 @@ impl RuntimeCore {
                     crate::el::Flow::Ltr if full_w > inner_w + 0.5 => {
                         let right =
                             n.target[0] + ins[0] + full_w.ceil() + ins[2].max(caret_pad);
-                        content_w = content_w.max(f64::from(right - view[0]));
+                        content_w = content_w.max(f64::from(right - view[0]) + end_pad);
                     }
                     crate::el::Flow::Rtl => {
                         if let Some((lo, _)) = laid.view().extent() {
@@ -109,7 +165,7 @@ impl RuntimeCore {
                             if lo_pt < -0.5 {
                                 let left = n.target[0] + ins[0] + lo_pt.floor()
                                     - ins[0].max(caret_pad);
-                                content_w = content_w.max(f64::from(view[2] - left));
+                                content_w = content_w.max(f64::from(view[2] - left) + end_pad);
                             }
                         }
                     }
@@ -126,7 +182,13 @@ impl RuntimeCore {
     }
 
     /// Steps viewport `i`'s horizontal limit and momentum, as `step_scroll` does the vertical.
-    pub(in crate::runtime) fn step_scroll_x(&mut self, i: usize, dt: f32, catch_up: bool) -> bool {
+    pub(in crate::runtime) fn step_scroll_x(
+        &mut self,
+        i: usize,
+        dt: f32,
+        catch_up: bool,
+        shared_t_stop: Option<f64>,
+    ) -> bool {
         let id = self.tree.nodes[i].id;
         let overflow = self.scroll_overflow_x(i);
         if let Some(active) = self.step_touch_scroll(id, overflow, dt, true) {
@@ -135,8 +197,16 @@ impl RuntimeCore {
         let scale = f64::from(self.env.scale);
         let land_wheel = !self.wheel_glides();
         let track_hand = self.tracks_hand_scroll_hover();
+        let allow_rubber = self.allows_rubber_band(id, true);
+        let keep_reduced = self
+            .scroll
+            .scrolls
+            .get(&id)
+            .is_some_and(|st| st.coast_keep_reduced[0]);
+        let instant = (self.reduced_motion && !keep_reduced) || self.settled;
         let (moving, hand_stepped) = self.scroll.step_x_state(
-            id, overflow, dt, catch_up, scale, land_wheel, self.clock, track_hand,
+            id, overflow, dt, catch_up, scale, land_wheel, self.clock, track_hand, allow_rubber,
+            instant, self.settled, shared_t_stop,
         );
         if hand_stepped {
             self.note_hand_scroll_frame(id, self.clock);
@@ -188,7 +258,7 @@ impl RuntimeCore {
                     let v = *self.tree.node_index.get(&id)?;
                     estimated = true;
                     let left =
-                        f64::from(list.top) + f64::from(list.pad_left) + list.item_offset(index);
+                        list.top + f64::from(list.pad_left) + list.item_offset(index);
                     let width = f64::from(list.item_extent(index));
                     Some((v, left, width, f64::from(list.viewport)))
                 });

@@ -3,7 +3,8 @@
 This is the committed headless corpus for the `docs/TESTING.md` §4 layers. It
 was assembled from existing deterministic `AppSpec` scenes; it is intentionally
 small — one representative frame per main surface — and grows when a scene
-lands, not when a machine happens to be free.
+lands, not when a machine happens to be free. Last regenerated 2026-12-15 at
+Rune `f968704` (it had been stale since the 2026-11-28 / v0.11 capture).
 
 | Scene | PNG | Tree | Surface |
 |---|---|---|---|
@@ -15,8 +16,15 @@ lands, not when a machine happens to be free.
 
 ## Capture recipe
 
+Headless scenes read the real prefs store (`~/.config/md.lmdv/prefs.json`), so a
+capture on a themed machine records that theme. Use empty `XDG_*` dirs: with the
+default `system` theme and `--theme light`, the frame is the neutral light
+palette regardless of the user's settings.
+
 ```bash
 cargo build -p lmdv
+export XDG_CONFIG_HOME=$(mktemp -d) XDG_DATA_HOME=$(mktemp -d) \
+       XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
 for scene in reader table-preview start editor reader-outline; do
   ./target/debug/lmdv \
     --snap tests/golden/$scene.png \

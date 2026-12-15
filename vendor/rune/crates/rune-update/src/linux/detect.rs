@@ -135,7 +135,13 @@ pub fn detect_install(exe: &Path, cfg: &LinuxUpdateConfig) -> Option<InstallKind
         }
         return match appimage::check_writable(&path) {
             Ok(parent_id) => Some(InstallKind::AppImageInPlace { path, parent_id }),
-            Err(_) => Some(InstallKind::AppImageExternal),
+            Err(err) => {
+                eprintln!(
+                    "updater: AppImage {} is not writable ({err}); falling back to download link",
+                    path.display()
+                );
+                Some(InstallKind::AppImageExternal)
+            }
         };
     }
     if let Some((root, parent_id)) = unpacked::detect_unpacked(exe, cfg) {
@@ -171,9 +177,7 @@ pub fn detect_install(exe: &Path, cfg: &LinuxUpdateConfig) -> Option<InstallKind
 /// Opens an external download URL strictly after [`UpdateHooks::preflight_external_url`] accepts
 /// it, trying `xdg-open` with a `gio open` fallback (or delegating to `hooks.open_external_url`
 /// if the host overrides it).
-pub fn open_external_url(url: &str, hooks: &dyn UpdateHooks) -> Result<(), String> {
-    let trimmed = url.trim();
-    hooks.preflight_external_url(trimmed)?;
+pub fn open_external_url_system(trimmed: &str) -> Result<(), String> {
     if let Some(opener) = resolve_trusted_binary("xdg-open") {
         let status = Command::new(opener)
             .arg(trimmed)
@@ -200,7 +204,22 @@ pub fn open_external_url(url: &str, hooks: &dyn UpdateHooks) -> Result<(), Strin
             Err(e) => Err(format!("Could not open the download: {e}")),
         };
     }
-    hooks.open_external_url(trimmed)
+    Err("Could not open the download: neither xdg-open nor gio found".to_owned())
+}
+
+/// Dispatches an external download URL through [`crate::platform::open_external_with_hooks`],
+/// invoking `os_opener` only when `hooks.open_external_url` returns
+/// `Ok(ExternalOpen::UseSystemDefault)`.
+pub fn open_external_url_with(
+    url: &str,
+    hooks: &dyn UpdateHooks,
+    os_opener: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    crate::platform::open_external_with_hooks(url, hooks, os_opener)
+}
+
+pub fn open_external_url(url: &str, hooks: &dyn UpdateHooks) -> Result<(), String> {
+    open_external_url_with(url, hooks, open_external_url_system)
 }
 /// Linux-specific updater configuration built cleanly from [`UpdaterConfig`] (zero hardcoded app
 /// slugs or app-specific compile-time `option_env!` reads).
@@ -218,10 +237,27 @@ pub struct LinuxUpdateConfig {
     pub desktop_prefix_key: String,
     pub legacy_desktop_prefix_keys: Vec<String>,
     pub user_data_sentinels: Vec<String>,
+    pub forbidden_data_dirs: Vec<String>,
     pub prewarm_data_files: Vec<String>,
     pub extra_share_files: Vec<String>,
     pub appimage_inner_bin: Option<String>,
     pub legacy_stage_warm_env: Option<String>,
+    pub allow_local_channel: bool,
+    pub build_channel_name: Option<String>,
+    pub legacy_channel_aliases: Vec<(String, String)>,
+    pub legacy_xdg_data_app_dir: Option<String>,
+}
+
+pub(super) fn derive_legacy_stage_warm_env(legacy_env_prefix: Option<&str>) -> Option<String> {
+    let trimmed = legacy_env_prefix?.trim().trim_end_matches('_');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let base = trimmed.strip_suffix("_UPDATE").unwrap_or(trimmed);
+    if base.is_empty() {
+        return None;
+    }
+    Some(format!("{base}_STAGE_WARM"))
 }
 
 impl LinuxUpdateConfig {
@@ -247,11 +283,45 @@ impl LinuxUpdateConfig {
             desktop_prefix_key: "X-Rune-Prefix".to_owned(),
             legacy_desktop_prefix_keys: Vec::new(),
             user_data_sentinels: sentinels,
+            forbidden_data_dirs: Vec::new(),
             prewarm_data_files: Vec::new(),
             extra_share_files: Vec::new(),
             appimage_inner_bin: Some(config.app_slug.clone()),
             legacy_stage_warm_env: None,
+            allow_local_channel: false,
+            build_channel_name: None,
+            legacy_channel_aliases: Vec::new(),
+            legacy_xdg_data_app_dir: None,
         }
+    }
+
+    /// Returns the explicit `legacy_stage_warm_env` or auto-derives `<BASE>_STAGE_WARM` from
+    /// `updater.legacy_env_prefix` (for example `ACME_UPDATE` -> `ACME_STAGE_WARM`).
+    pub fn effective_legacy_stage_warm_env(&self) -> Option<String> {
+        self.legacy_stage_warm_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| derive_legacy_stage_warm_env(self.updater.legacy_env_prefix.as_deref()))
+    }
+
+    pub fn with_forbidden_data_dirs(mut self, dirs: Vec<String>) -> Self {
+        self.forbidden_data_dirs = dirs;
+        self
+    }
+
+    pub fn with_forbidden_data_dir(mut self, dir: impl Into<String>) -> Self {
+        let d = dir.into();
+        if !d.is_empty() && !self.forbidden_data_dirs.contains(&d) {
+            self.forbidden_data_dirs.push(d);
+        }
+        self
+    }
+
+    pub fn with_allow_local_channel(mut self, allow: bool) -> Self {
+        self.allow_local_channel = allow;
+        self
     }
 
     pub fn with_legacy_desktop_prefix_key(mut self, key: impl Into<String>) -> Self {
@@ -333,12 +403,77 @@ impl LinuxUpdateConfig {
         self.appimage_inner_bin = inner;
         self
     }
+
+    pub fn with_build_channel_name(mut self, name: impl Into<String>) -> Self {
+        let s = name.into();
+        let trimmed = s.trim();
+        self.build_channel_name = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        self
+    }
+
+    pub fn with_legacy_channel_alias(
+        mut self,
+        from: impl Into<String>,
+        to: impl Into<String>,
+    ) -> Self {
+        let (f, t) = (from.into(), to.into());
+        if !f.is_empty() && !t.is_empty() {
+            self.legacy_channel_aliases.push((f, t));
+        }
+        self
+    }
+
+    pub fn with_legacy_channel_aliases(mut self, aliases: Vec<(String, String)>) -> Self {
+        self.legacy_channel_aliases = aliases;
+        self
+    }
+
+    pub fn with_legacy_xdg_data_app_dir(mut self, dir: impl Into<String>) -> Self {
+        let s = dir.into();
+        let trimmed = s.trim();
+        self.legacy_xdg_data_app_dir = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        self
+    }
+
+    /// Effective build channel name for `install.json` ownership checks (defaults to
+    /// `self.updater.build_channel.as_str()`).
+    pub fn effective_build_channel(&self) -> &str {
+        self.build_channel_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.updater.build_channel.as_str())
+    }
+
+    /// Normalizes a receipt or build channel name via `legacy_channel_aliases`.
+    pub fn normalize_channel<'a>(&'a self, raw: &'a str) -> &'a str {
+        let trimmed = raw.trim();
+        for (from, to) in &self.legacy_channel_aliases {
+            if !from.is_empty() && !to.is_empty() && from.eq_ignore_ascii_case(trimmed) {
+                return to.as_str();
+            }
+        }
+        trimmed
+    }
+
+    /// Returns `true` when a receipt's normalized `channel` matches this build's channel.
+    pub fn receipt_matches_channel(&self, receipt_channel: &str) -> bool {
+        let rec = self.normalize_channel(receipt_channel);
+        if rec.eq_ignore_ascii_case(self.normalize_channel(self.effective_build_channel())) {
+            return true;
+        }
+        self.allow_local_channel
+            && self.build_channel_name.is_none()
+            && self.updater.build_channel == crate::model::BuildChannel::Local
+            && rec.eq_ignore_ascii_case(self.normalize_channel(&self.updater.feed_channel))
+    }
 }
 
 /// Positive GUI executable identity matcher parameterized by `LinuxUpdateConfig`:
-/// strictly rejects any binary listed in `excluded_sibling_binaries`, matches `canonical_dest`,
-/// `gui_exe_names`, `package_name`, or `appimage_inner_bin` inside `/.mount_` /
-/// `/appimage_extracted_`.
+/// strictly rejects any binary listed in `excluded_sibling_binaries`, matches `canonical_dest`
+/// (exact unpacked `old_exe` or AppImage path) or explicit `gui_exe_names`, and matches
+/// `package_name` / `appimage_inner_bin` **strictly inside** `/.mount_` or
+/// `/appimage_extracted_` so standalone CLI binaries sharing `package_name` are never targeted.
 pub fn is_positive_gui_exe(
     exe: &Path,
     canonical_dest: Option<&Path>,
@@ -361,15 +496,20 @@ pub fn is_positive_gui_exe(
     if canonical_dest.is_some_and(|d| d == path) {
         return true;
     }
-    if cfg.updater.gui_exe_names.iter().any(|g| g == base) || base == cfg.package_name {
+    if cfg.updater.gui_exe_names.iter().any(|g| g == base) {
         return true;
     }
-    if let Some(ref inner) = cfg.appimage_inner_bin
-        && base == inner
-        && (clean.contains("/.mount_") || clean.contains("/appimage_extracted_"))
-        && clean.ends_with(&format!("/usr/bin/{inner}"))
-    {
-        return true;
+    let in_appimage_mount = clean.contains("/.mount_") || clean.contains("/appimage_extracted_");
+    if in_appimage_mount {
+        if base == cfg.package_name && clean.ends_with(&format!("/usr/bin/{}", cfg.package_name)) {
+            return true;
+        }
+        if let Some(ref inner) = cfg.appimage_inner_bin
+            && base == inner
+            && clean.ends_with(&format!("/usr/bin/{inner}"))
+        {
+            return true;
+        }
     }
     false
 }
@@ -459,8 +599,14 @@ pub fn sweep_stale_siblings(
         if let Some(old_exe) = unpacked_old_exe {
             let raw = exe.to_string_lossy();
             let clean = Path::new(raw.strip_suffix(" (deleted)").unwrap_or(raw.as_ref()));
-            let matches_old = clean == old_exe || canonical_old.as_deref() == Some(clean);
-            if !matches_old || !is_positive_gui_exe(&exe, Some(old_exe), cfg) {
+            let matched_dest = if clean == old_exe {
+                Some(old_exe)
+            } else if canonical_old.as_deref() == Some(clean) {
+                canonical_old.as_deref()
+            } else {
+                None
+            };
+            if matched_dest.is_none() || !is_positive_gui_exe(&exe, matched_dest, cfg) {
                 continue;
             }
         } else {
@@ -530,6 +676,14 @@ pub(super) fn default_updates_dir(cfg: &UpdaterConfig) -> Option<PathBuf> {
 
 pub(super) fn linux_target_prefix() -> &'static str {
     if cfg!(target_arch = "aarch64") {
+        "linux-arm64"
+    } else {
+        "linux-x64"
+    }
+}
+
+pub(super) fn legacy_linux_target_prefix() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
         "linux-aarch64"
     } else {
         "linux-x86_64"
@@ -552,34 +706,6 @@ pub(super) fn current_target_platform(kind: &InstallKind) -> crate::model::Targe
     }
 }
 
-pub(super) struct UnconfiguredFeed;
-
-impl crate::feed::Feed for UnconfiguredFeed {
-    fn id(&self) -> &str {
-        "unconfigured"
-    }
-    fn check(
-        &self,
-        _ctx: &crate::feed::CheckCtx<'_>,
-    ) -> Result<crate::feed::FeedOutcome, crate::model::UpdateError> {
-        Err(crate::model::UpdateError::unsupported(
-            "no feed/transport configured; construct Linux via Linux::new(...)",
-        ))
-    }
-}
-
-pub(super) struct UnconfiguredTransport;
-
-impl crate::transport::Transport for UnconfiguredTransport {
-    fn get(
-        &self,
-        _req: &crate::transport::HttpRequest,
-    ) -> Result<crate::transport::HttpResponse, crate::transport::TransportError> {
-        Err(crate::transport::TransportError::Policy(
-            "no HTTP transport configured for default Linux platform".into(),
-        ))
-    }
-}
 pub(super) fn startup_housekeeping(
     kind: &InstallKind,
     updates: &Path,
@@ -624,11 +750,15 @@ pub(super) fn startup_housekeeping(
 }
 
 /// Constructs a default Linux [`Platform`] backend for `exe` and `config`, or `None` when the
-/// running build is not self-updatable (Snap, Flatpak, Nix store, or unmanaged binary).
+/// running build is not self-updatable (local channel, Snap, Flatpak, Nix store, or unmanaged
+/// binary).
 pub fn platform(
     exe: &Path,
     config: &UpdaterConfig,
 ) -> Option<std::sync::Arc<dyn crate::platform::Platform>> {
+    if config.build_channel == crate::model::BuildChannel::Local {
+        return None;
+    }
     let linux_cfg = LinuxUpdateConfig::from_updater(config);
     let updates = default_updates_dir(config)?;
     let store: std::sync::Arc<dyn crate::store::UpdateStore> = Arc::new(
@@ -637,8 +767,8 @@ pub fn platform(
     let backend = super::Linux::new(
         exe,
         linux_cfg,
-        Arc::new(UnconfiguredFeed),
-        Arc::new(UnconfiguredTransport),
+        Arc::new(super::env::UnconfiguredFeed),
+        Arc::new(super::env::UnconfiguredTransport),
         store,
         Arc::new(crate::hooks::DefaultHooks),
     )?;

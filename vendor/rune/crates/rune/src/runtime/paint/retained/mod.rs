@@ -15,6 +15,8 @@ use crate::present::{
 use crate::runtime::RuntimeCore;
 use crate::runtime::rect::intersect;
 
+#[cfg(test)]
+mod auto_pose_tests;
 mod chrome;
 #[cfg(test)]
 mod chrome_tests;
@@ -30,6 +32,8 @@ mod passthrough;
 mod pose;
 #[cfg(test)]
 mod pose_focus_hold_tests;
+#[cfg(test)]
+mod side_table_tests;
 #[cfg(test)]
 mod sticky_pose_tests;
 #[cfg(test)]
@@ -217,12 +221,9 @@ impl RuntimeCore {
     pub(in crate::runtime::paint) fn begin_retained_paint(&mut self) {
         self.paint.keep.retained.clear_drawn_rects();
         self.record_retained_upload_prefix_baseline();
+        self.sync_auto_pose_scrollport_for_paint();
         if let Some(bridge) = self.paint.present.as_deref_mut() {
-            bridge.begin_paint(
-                &mut self.instances,
-                &mut self.marks,
-                &mut self.hit.overlay_hits,
-            );
+            bridge.begin_paint(&mut self.instances, &mut self.marks, &mut self.hit.overlay_hits);
         }
     }
 
@@ -259,14 +260,7 @@ impl RuntimeCore {
             return;
         }
         let i = args.node_index;
-        let Some(spec) = self.tree.nodes[i]
-            .cold
-            .get()
-            .and_then(|c| c.retained_layer.as_deref())
-            .cloned()
-        else {
-            return;
-        };
+        let Some(spec) = self.retained_layer_spec_for_node(i) else { return };
         if self.subtree_exiting(i) {
             return;
         }
@@ -380,7 +374,7 @@ impl RuntimeCore {
             .first_unsupported()
             .or_else(|| baked.and_then(|b| b.reason_override));
         if self.try_passthrough_ineligible_scrollport_open(
-            i, &spec, stationary_scrollport, has_pose_blocking_descendants,
+            i, &spec, baked_offset, stationary_scrollport, has_pose_blocking_descendants,
             args.layer_depth, duplicate_id, detected, early_fallback, baked.is_some(),
         ) {
             return;
@@ -570,11 +564,9 @@ impl RuntimeCore {
         }
         if self.paint.element_shaders.len() > cap.shader_start
             || self.paint.layer_masks.len() > cap.mask_start
-            || self
-                .paint
-                .layer_drop_shadows
-                .iter()
-                .any(|ds| ds.layer_instance as usize >= inst_start)
+            || self.paint.layer_drop_shadows.iter().any(|d| d.layer_instance as usize >= inst_start)
+            || self.paint.layer_motion_blurs.iter().any(|d| d.layer_instance as usize >= inst_start)
+            || self.paint.layer_scroll_fade_blurs.iter().any(|d| d.layer_instance as usize >= inst_start)
         {
             traits = traits.union(LayerTraits::SUPPORTED_2D.with_non_rectangular_clip());
         }
@@ -606,6 +598,10 @@ impl RuntimeCore {
             }
         }
         if let Some(reason) = traits.first_unsupported() {
+            if cap.fixed_viewport_box && self.retained_presenter_scroll_idle(&cap.spec) {
+                self.close_passthrough_ineligible_scrollport(cap, traits, reason, true);
+                return;
+            }
             if cap.cycles_active {
                 self.paint.keep.cycles.end_retained_capture(false);
             }
@@ -622,14 +618,15 @@ impl RuntimeCore {
         let virtual_window =
             self.build_virtual_window_certificate(&cap, base_scroll_offset, &mut painted_coverage);
         if self.should_passthrough_ineligible_scrollport_close(&cap, &painted_coverage) {
-            if cap.cycles_active {
-                self.paint.keep.cycles.end_retained_capture(false);
-            }
-            self.invalidate_retained_keep_capture(&cap);
-            self.apply_retained_fallback(
+            let memoize = painted_coverage.has_inner_layers_or_effects
+                || painted_coverage.enclosing_layer_depth > 0
+                || painted_coverage.clip_provenance
+                    != crate::present::ClipProvenance::ProvenFixedRect;
+            self.close_passthrough_ineligible_scrollport(
                 cap,
                 LayerTraits::SUPPORTED_2D,
                 crate::present::FallbackReason::StickyOverlap,
+                memoize,
             );
             return;
         }

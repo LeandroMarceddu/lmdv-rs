@@ -78,8 +78,7 @@ cat >"$DEST/UPSTREAM.md" <<EOF
 - Source: \`$SRC\`
 
 This tree is managed by \`scripts/vendor-rune.sh\`. Do not edit it by hand:
-put changes in \`vendor/rune/patches/*.patch\` and apply them with
-\`scripts/apply-rune-patches.sh\`. The root workspace repeats Rune's
+there are no local patches at this pin. The root workspace repeats Rune's
 \`[patch.crates-io]\` entries because a dependency's patches do not apply to
 the dependent workspace.
 EOF

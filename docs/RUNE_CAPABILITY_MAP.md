@@ -633,17 +633,18 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
-  (2026-12-13), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
-- Rune's workspace patches eight crates: `wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`,
-  `accesskit_windows`, `accesskit_atspi_common`, `accesskit_macos` (with `vendor/*.patch`). **A
-  dependency's `[patch]` does not apply to the dependent workspace**, so lmdv vendors those dirs and
-  repeats the `[patch.crates-io]` block, or it will build against stock crates and lose fixes (bidi L1,
-  text shaping cache, Wayland/Win32 window fixes, a11y, naga constant folding).
-  `tiny-skia-path` is a path dependency of `crates/rune-text` itself, not a root patch.
+- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `f968704c7b090a72d2f222aec126313176602ca1`
+  (2026-12-15), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
+- Rune's workspace `[patch.crates-io]` lists five crates: `wgpu`, `wgpu-hal`, `naga`, `winit`,
+  `parley_engine` (with `vendor/*.patch`). **A dependency's `[patch]` does not apply to the
+  dependent workspace**, so lmdv vendors those dirs and repeats the block, or it will build
+  against stock crates and lose fixes (bidi L1, text shaping cache, Wayland/Win32 window fixes,
+  naga constant folding, the trimmed wgpu graph). The accesskit adapters and
+  `resvg`/`usvg`/`tiny-skia-path` are path dependencies inside Rune's manifests, not root patches;
+  `sctk-adwaita` and `tiny-skia-path` are no longer vendored at all (#7558/#7559).
 - Keep the `Cargo.lock`; Rune depends on pre-release-ish ranges: `wgpu ~30.0.1`, `winit 0.30.13`, `taffy 0.15`,
-  `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
-  `crates/rune-kit/Cargo.toml:16`).
+  `parley 0.12`, `resvg` (vendored as `rune-resvg`) 0.50, `pulldown-cmark 0.13`
+  (`crates/rune/Cargo.toml`; `crates/rune-kit/Cargo.toml`).
 - Patching Rune itself: no local patches remain. The four core patches were
   retired at `07bf8c5d3` (#2743) and the six rune-kit patches at `6ddd9948`:
   #6729 gives the flexible toolbar centre and `Toolbar::label`; #6781 gives
@@ -651,7 +652,10 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
   intrinsic widths and configurable drag slop. The app opts in with
   `TabStrip::intrinsic_widths(true)` and `.drag_threshold(5.0)`.
   `scripts/apply-rune-patches.sh --check` is a clean no-op; upstream
-  `rune-kit-core` shell tests cover the behavior.
+  `rune-kit-core` shell tests cover the behavior. At `f968704`, #7579 adds
+  `EditableGrid`, `GridEditState`, the 2D TSV codec, `TextInput::on_key_preview`
+  and always-on 1-based `Table` ARIA coordinates; #7558 draws the Wayland CSD
+  frame in Rune instead of `sctk-adwaita`.
 - **Do not** `[patch]` `rune` to a local copy and also consume it from crates.io; pick one source for all four
   Rune crates (git rev) and patch with path overrides in the same table.
 
@@ -659,7 +663,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "6ddd99482b2b8de6685d345b96dbc9b3ed99d6be",
+rune = { git = "https://github.com/anomalyco/rune", rev = "f968704c7b090a72d2f222aec126313176602ca1",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }
@@ -672,10 +676,11 @@ ratex-svg = { version = "0.1.15", features = ["standalone", "embed-fonts"] }
 # PDF, later: typst + typst-pdf (separate renderer)
 
 [patch.crates-io]
+wgpu = { path = "vendor/wgpu" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
+naga = { path = "vendor/naga" }
 winit = { path = "vendor/winit" }
 parley_engine = { path = "vendor/parley_engine" }
-accesskit_windows = { path = "vendor/accesskit_windows" }
 ```
 
 Linux build deps: `libxkbcommon libxkbcommon-x11 wayland mesa-vulkan-drivers` (Arch), per README

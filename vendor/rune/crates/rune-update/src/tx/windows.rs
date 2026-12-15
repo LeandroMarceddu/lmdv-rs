@@ -24,8 +24,8 @@ use std::{fs, io, mem, ptr};
 
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_CALL_NOT_IMPLEMENTED, ERROR_INVALID_FUNCTION, ERROR_LOCK_VIOLATION,
-        ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, ERROR_NOT_SUPPORTED_ON_DAX,
+        ERROR_ACCESS_DENIED, ERROR_CALL_NOT_IMPLEMENTED, ERROR_INVALID_FUNCTION,
+        ERROR_LOCK_VIOLATION, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, ERROR_NOT_SUPPORTED_ON_DAX,
         ERROR_RM_DISCONNECTED, ERROR_RM_NOT_ACTIVE, ERROR_SHARING_VIOLATION,
         ERROR_TRANSACTED_MAPPING_UNSUPPORTED_REMOTE, ERROR_TRANSACTIONAL_OPEN_NOT_ALLOWED,
         ERROR_TRANSACTIONMANAGER_NOT_FOUND, ERROR_TRANSACTIONMANAGER_NOT_ONLINE,
@@ -85,25 +85,40 @@ fn check(ok: i32) -> io::Result<()> {
     }
 }
 
-/// Returns `true` only for explicit "KTM / TxF unsupported or disabled on this volume" errors.
+/// `ERROR_TRANSACTION_ALREADY_COMMITTED` (6705): indicates the transaction may already have
+/// committed; must NEVER trigger a `Mode::Plain` fallback.
+const ERROR_TRANSACTION_ALREADY_COMMITTED: u32 = 6705;
+
+/// Returns `true` for Win32 error codes indicating KTM / TxF is unsupported, disabled, or
+/// corrupt on the target volume (covering `6700..=6899` except `6705`
+/// `ERROR_TRANSACTION_ALREADY_COMMITTED`).
+pub fn tx_not_supported_code(code: u32) -> bool {
+    if code == ERROR_TRANSACTION_ALREADY_COMMITTED {
+        return false;
+    }
+    (6700..=6899).contains(&code)
+        || matches!(
+            code,
+            ERROR_INVALID_FUNCTION
+                | ERROR_NOT_SUPPORTED
+                | ERROR_CALL_NOT_IMPLEMENTED
+                | ERROR_NOT_SUPPORTED_ON_DAX
+                | ERROR_TRANSACTIONMANAGER_NOT_FOUND
+                | ERROR_TRANSACTIONMANAGER_NOT_ONLINE
+                | ERROR_RM_NOT_ACTIVE
+                | ERROR_RM_DISCONNECTED
+                | ERROR_TRANSACTIONS_UNSUPPORTED_REMOTE
+                | ERROR_TRANSACTIONAL_OPEN_NOT_ALLOWED
+                | ERROR_TRANSACTED_MAPPING_UNSUPPORTED_REMOTE
+        )
+}
+
+/// Returns `true` only for explicit "KTM / TxF unsupported, disabled, or corrupt" errors.
 pub fn tx_not_supported(err: &io::Error) -> bool {
     let Some(code) = err.raw_os_error().and_then(|c| u32::try_from(c).ok()) else {
         return false;
     };
-    matches!(
-        code,
-        ERROR_INVALID_FUNCTION
-            | ERROR_NOT_SUPPORTED
-            | ERROR_CALL_NOT_IMPLEMENTED
-            | ERROR_NOT_SUPPORTED_ON_DAX
-            | ERROR_TRANSACTIONMANAGER_NOT_FOUND
-            | ERROR_TRANSACTIONMANAGER_NOT_ONLINE
-            | ERROR_RM_NOT_ACTIVE
-            | ERROR_RM_DISCONNECTED
-            | ERROR_TRANSACTIONS_UNSUPPORTED_REMOTE
-            | ERROR_TRANSACTIONAL_OPEN_NOT_ALLOWED
-            | ERROR_TRANSACTED_MAPPING_UNSUPPORTED_REMOTE
-    )
+    tx_not_supported_code(code)
 }
 
 #[cfg(any(test, feature = "test-hooks"))]
@@ -506,7 +521,7 @@ pub fn publish_plain_with_status(
                     }
                 }
             }
-            PlainSwapEffect::RestoreOld => match fs::rename(previous, root) {
+            PlainSwapEffect::RestoreOld => match restore_previous_retrying(previous, root) {
                 Ok(()) => event = PlainSwapEvent::OldRestored,
                 Err(e) => event = PlainSwapEvent::RestoreFailed(e.to_string()),
             },
@@ -519,13 +534,15 @@ pub fn publish_plain_with_status(
                 reason,
                 rollback_error,
             } => {
-                let err = last_io.unwrap_or_else(|| io::Error::other(reason));
-                let status = if rollback_error.is_some() {
-                    PublishFailure::Unrestored
-                } else {
-                    PublishFailure::Unchanged
+                let base = last_io.unwrap_or_else(|| io::Error::other(reason));
+                let Some(rb) = rollback_error else {
+                    return Err((base, PublishFailure::Unchanged));
                 };
-                return Err((err, status));
+                let msg = format!(
+                    "{base}; rollback also failed ({rb}); previous bundle remains at {}",
+                    previous.display()
+                );
+                return Err((io::Error::new(base.kind(), msg), PublishFailure::Unrestored));
             }
             PlainSwapEffect::Unexpected { reason } => {
                 return Err((io::Error::other(reason), PublishFailure::Unrestored));
@@ -549,7 +566,7 @@ pub fn publish_dir(
     };
     if let Err(e) = tx.rename(root, previous) {
         drop(tx);
-        if tx_not_supported(&e) {
+        if tx_not_supported(&e) && root.exists() && stage.exists() {
             return publish_plain_with_status(root, stage, previous).map(|()| SwapMode::Plain);
         }
         return Err((e, PublishFailure::Unchanged));
@@ -564,7 +581,7 @@ pub fn publish_dir(
 }
 
 /// Retires `old` inside a KTM transaction, falling back to plain handle-bound deletion on
-/// volumes without TxF support.
+/// volumes without TxF support (never falling back after an ambiguous `CommitTransaction`).
 pub fn retire_dir(old: &Path, guard_exe: Option<&str>) -> io::Result<SwapMode> {
     let tx = match Transaction::begin() {
         Ok(tx) => tx,
@@ -575,7 +592,7 @@ pub fn retire_dir(old: &Path, guard_exe: Option<&str>) -> io::Result<SwapMode> {
     };
     if let Err(e) = unlink_node(Some(&tx), old, guard_exe) {
         drop(tx);
-        if tx_not_supported(&e) {
+        if tx_not_supported(&e) && old.exists() {
             return unlink_node(None, old, guard_exe).map(|()| SwapMode::Plain);
         }
         return Err(e);
@@ -583,27 +600,69 @@ pub fn retire_dir(old: &Path, guard_exe: Option<&str>) -> io::Result<SwapMode> {
     tx.commit().map(|()| SwapMode::Transacted)
 }
 
+pub(crate) const RESTORE_TRIES: usize = 8;
 fn is_transient_lock(err: &io::Error) -> bool {
     err.raw_os_error()
-        .and_then(|c| u32::try_from(c).ok())
-        .is_some_and(|code| matches!(code, ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION))
+        .is_some_and(|c| c == ERROR_SHARING_VIOLATION as i32 || c == ERROR_LOCK_VIOLATION as i32)
+}
+
+pub(crate) fn is_transient_restore_err(err: &io::Error) -> bool {
+    is_transient_lock(err)
+        || err.kind() == io::ErrorKind::PermissionDenied
+        || err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
+}
+
+pub(crate) fn retry_transient<T>(
+    tries: usize,
+    retryable: impl Fn(&io::Error) -> bool,
+    mut op: impl FnMut() -> io::Result<T>,
+    mut sleep: impl FnMut(std::time::Duration),
+) -> io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match op() {
+            Err(e) if attempt + 1 < tries && retryable(&e) => {
+                attempt += 1;
+                sleep(std::time::Duration::from_millis(50));
+            }
+            res => return res,
+        }
+    }
+}
+
+fn restore_previous_retrying(previous: &Path, root: &Path) -> io::Result<()> {
+    #[cfg(any(test, feature = "test-hooks"))]
+    let mut attempt = 0u32;
+    let rename = || {
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            use crate::fault::{FaultAction, FaultSite, check_site};
+            match check_site(&FaultSite::RollbackFail) {
+                Some(FaultAction::Fail(m)) => return Err(io::Error::other(m)),
+                Some(FaultAction::RetryThenSucceed { attempts }) if attempt < attempts => {
+                    attempt += 1;
+                    return Err(io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32));
+                }
+                _ => {}
+            }
+        }
+        fs::rename(previous, root)
+    };
+    retry_transient(
+        RESTORE_TRIES,
+        is_transient_restore_err,
+        rename,
+        std::thread::sleep,
+    )
 }
 
 /// Retires `old`, treating `NotFound` as success and retrying brief sharing/lock holds.
 pub fn retire_dir_retrying(old: &Path, guard_exe: Option<&str>) -> io::Result<SwapMode> {
-    const TRIES: usize = 3;
-    let mut attempt = 0;
-    loop {
-        match retire_dir(old, guard_exe) {
-            Ok(mode) => return Ok(mode),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(SwapMode::Plain),
-            Err(e) if attempt + 1 < TRIES && is_transient_lock(&e) => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(e) => return Err(e),
-        }
-    }
+    let op = || match retire_dir(old, guard_exe) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(SwapMode::Plain),
+        other => other,
+    };
+    retry_transient(3, is_transient_lock, op, std::thread::sleep)
 }
 
 fn backup_sibling(live_path: &Path) -> Result<PathBuf, UpdateError> {
@@ -641,24 +700,33 @@ pub fn swap(live_path: &Path, staged_path: &Path) -> Result<SwapHandle, UpdateEr
             .label()
     } else {
         match Transaction::begin() {
-            Ok(tx) => match tx.rename(staged_path, live_path).and_then(|()| tx.commit()) {
-                Ok(()) => SwapMode::Transacted.label(),
-                Err(e) if tx_not_supported(&e) => {
-                    fs::rename(staged_path, live_path).map_err(|err| {
+            Ok(tx) => {
+                if let Err(e) = tx.rename(staged_path, live_path) {
+                    drop(tx);
+                    if tx_not_supported(&e) && staged_path.exists() && !live_path.exists() {
+                        fs::rename(staged_path, live_path).map_err(|err| {
+                            UpdateError::handoff(format!(
+                                "Windows fresh bundle placement into {} failed: {err}",
+                                live_path.display()
+                            ))
+                        })?;
+                        SwapMode::Plain.label()
+                    } else {
+                        return Err(UpdateError::handoff(format!(
+                            "Windows transacted bundle placement into {} failed: {e}",
+                            live_path.display()
+                        )));
+                    }
+                } else {
+                    tx.commit().map_err(|e| {
                         UpdateError::handoff(format!(
-                            "Windows fresh bundle placement into {} failed: {err}",
+                            "Windows transacted bundle commit into {} failed: {e}",
                             live_path.display()
                         ))
                     })?;
-                    SwapMode::Plain.label()
+                    SwapMode::Transacted.label()
                 }
-                Err(e) => {
-                    return Err(UpdateError::handoff(format!(
-                        "Windows transacted bundle placement into {} failed: {e}",
-                        live_path.display()
-                    )));
-                }
-            },
+            }
             Err(e) if tx_not_supported(&e) => {
                 fs::rename(staged_path, live_path).map_err(|err| {
                     UpdateError::handoff(format!(

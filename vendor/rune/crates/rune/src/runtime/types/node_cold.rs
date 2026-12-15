@@ -70,7 +70,7 @@ pub(crate) struct NodeRare {
     pub(crate) input: Option<Box<InputSpec>>,
     pub trace_name: Option<&'static str>,
     pub trace_namespace: Option<(&'static str, &'static str)>,
-    pub(in crate::runtime) ride_bottom: Option<f32>,
+    pub(in crate::runtime) ride_bottom: Option<crate::el::RowBottom>,
     pub(in crate::runtime) live: Vec<crate::live::Bound>,
     /// Bitmask of `live_w_frac` / `live_h_frac` tracks kept readable after `retire_removed_nodes`
     /// clears `live` on an exiting node (`Self::RETIRED_W_FRAC` / `Self::RETIRED_H_FRAC`).
@@ -298,7 +298,7 @@ impl NodeCold {
         if let Some(r) = self.rare.get()
             && (self.rare.strong_count() == 1 || seen.insert(std::ptr::from_ref(r).addr()))
         {
-            bytes = bytes.saturating_add(rc_hdr).saturating_add(r.retained_bytes());
+            bytes = bytes.saturating_add(rc_hdr).saturating_add(r.retained_bytes(seen));
         }
         bytes
     }
@@ -311,7 +311,7 @@ impl NodeRare {
     pub(in crate::runtime) const RETIRED_H_FRAC: u8 = 1 << 1;
 
     /// Retained heap bytes owned by this `NodeRare` box (excluding the enclosing `Rc` header).
-    pub(in crate::runtime) fn retained_bytes(&self) -> usize {
+    pub(in crate::runtime) fn retained_bytes(&self, seen: &mut HashSet<usize>) -> usize {
         let mut bytes = size_of::<Self>()
             .saturating_add(vec_cap_bytes(&self.live))
             .saturating_add(opt_box_bytes(&self.looping))
@@ -345,7 +345,7 @@ impl NodeRare {
                 .saturating_add(size_of_val(inp))
                 .saturating_add(inp.edit.text.capacity())
                 .saturating_add(inp.placeholder.capacity())
-                .saturating_add(vec_cap_bytes(&inp.decorations))
+                .saturating_add(inp.decorations.retained_bytes(seen))
                 .saturating_add(vec_cap_bytes(&inp.decoration_strikes))
                 .saturating_add(vec_cap_bytes(&inp.decoration_double_strikes))
                 .saturating_add(vec_cap_bytes(&inp.decoration_double_underlines))

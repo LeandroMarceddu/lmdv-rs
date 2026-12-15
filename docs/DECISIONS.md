@@ -32,6 +32,8 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Update 2026-12-13:** pin moved to `ca93d062`. The six remaining kit patches were retired upstream (#6729 flexible `Toolbar::center` + `Toolbar::label`; #6781 `TabItemStatus::Saved`, Saved check in the close slot, `ShrinkThenScroll` intrinsic widths and configurable drag slop). The app now uses `TabStrip::intrinsic_widths(true)` and `.drag_threshold(5.0)`; `apply-rune-patches.sh` and `check-vendor.sh` are safe no-ops that still verify the pin and the vendored crates.
 
+**Update 2026-12-15:** pin moved to `f968704` (rune#7579, 448 commits from `6ddd9948`). #7558 retired vendored `sctk-adwaita` for Rune's GPU Wayland CSD frame and #7559 retired `tiny-skia-path`, so the root `[patch.crates-io]` now repeats only `wgpu`, `wgpu-hal`, `naga`, `winit` and `parley_engine`. Rune now writes `TextEdit::focused` on focus sync, so the app follows `Tx::focused()` for the active block instead of inferring it from that flag (see `docs/STATUS.md`).
+
 ---
 
 ## ADR-003 — The behavior specification is the source of truth
@@ -358,11 +360,20 @@ caption buttons never cover lmdv's controls. Rune owns the caption buttons,
 their state, the compositor menu and edge resize; lmdv keeps its
 `CloseResponse::Defer` unsaved-close guard and draws no second set of buttons.
 
+**Update 2026-12-15:** at Rune `f968704` the frameless-decorations path is
+Rune's own GPU Wayland CSD frame, not vendored `sctk-adwaita` (#7558).
+Compositors without `xdg-decoration` (GNOME) get a 36 pt GPU system
+headerbar; `wayland-csd-frame` and `wayland-csd-title` remain no-op
+compatibility features, so the app's `App::titlebar(Titlebar::new(...))`
+wiring and `chrome_insets` reservation are unchanged. The old frame crate is
+gone from the vendor tree and the root patch list.
+
 **Consequences:** W-01/W-02/W-04 become done on GNOME/Wayland once implemented;
 X11, KDE, Sway, Hyprland and `RUNE_LINUX_FRAME=0` keep the native frame as a
 documented substitute. Headless Linux reports zero insets and needs a one-time
-leading-pad golden rebaseline. Rune's Linux frame currently has no shadow and
-square corners. No new close path or duplicate caption UI in app code.
+leading-pad golden rebaseline. Rune's Linux frame has no window shadow; floating
+corners are 10 pt and square when maximized, tiled or full screen. No new close
+path or duplicate caption UI in app code.
 
 ## ADR-029 — Update notice, no updater
 

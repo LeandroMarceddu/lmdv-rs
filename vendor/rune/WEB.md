@@ -19,6 +19,10 @@ scripts/web-build.sh web-hello --out target/web
 Serve the entire output folder over HTTPS, including `snippets/`. A local HTTP server on
 `localhost` also works for development. The host must serve `.wasm` as `application/wasm`.
 No application server, SharedArrayBuffer, COOP or COEP headers are required.
+Release builds content-address each `snippets/<crate>-<sha256>/` folder by the SHA-256 of its
+files and stamp 16-hex `?v=<sha256>` query strings into the generated `index.html` (and
+`loader.js` under `--dual-gpu`), so CDNs and browser caches pick up updated JS, Wasm, and
+`wasm-bindgen` snippets as soon as `index.html` refreshes.
 `--opt` additionally runs an installed `wasm-opt -Oz`; the default build does not need it.
 `--size` selects the slower, smaller release preset (`CARGO_PROFILE_RELEASE_OPT_LEVEL=z`,
 `CARGO_PROFILE_RELEASE_LTO=fat`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`,
@@ -63,11 +67,14 @@ python3 -m http.server 8000 -d target/web   # then open http://localhost:8000
 
 WebGPU works over plain HTTP on `localhost`; from another machine the page needs HTTPS. In
 watch mode the script writes `reload.js`, which polls `.stamp` in the same folder and reloads
-when a build changes it, and the generated page cache-busts `app.js` and `app_bg.wasm`. A
-failed build leaves the page as it was. Each build stages its files in `.next` and renames them
-into place, so a page loading mid-build gets one build's `app.js` and `app_bg.wasm`. Reloading
-resets the app's state unless the app opts in with `App::dev_state(save, restore)`, which carries
-opaque bytes across `--dev --watch` reloads via `sessionStorage` (no-op in release builds).
+when a build changes it, and the generated page dynamically cache-busts `app.js` and
+`app_bg.wasm` on each reload (non-watch builds stamp deterministic 16-hex SHA-256 `?v=` hashes
+instead). A failed build leaves the page as it was. Each build stages its files in `.next`,
+renames them into place, and prunes stale build-managed artifacts while preserving custom files
+(such as an unmarked `index.html`, `favicon.ico`, or `_headers`), so a page loading mid-build
+gets one build's `app.js` and `app_bg.wasm`. Reloading resets the app's state unless the app
+opts in with `App::dev_state(save, restore)`, which carries opaque bytes across `--dev --watch`
+reloads via `sessionStorage` (no-op in release builds).
 
 ## Dual WebGPU + WebGL2 builds (`--dual-gpu`)
 
@@ -87,10 +94,13 @@ scripts/web-build.sh web-hello --dual-gpu --out target/web
   `--webgl-feature NAME`).
 - `loader.js`: a tiny ES module that probes `navigator.gpu && await navigator.gpu.requestAdapter()`
   before fetching any wasm. WebGPU browsers download only `app.js` + `app_bg.wasm`; browsers
-  without a working WebGPU adapter download only `app-webgl.js` + `app-webgl_bg.wasm`. Append
-  `?renderer=webgl` (or `?renderer=webgpu`) to the page URL to force a variant for testing.
+  without a working WebGPU adapter download only `app-webgl.js` + `app-webgl_bg.wasm`. Build
+  output stamps each variant's 16-hex SHA-256 hashes into `loader.js` (and `index.html` imports
+  `./loader.js?v=<sha256>`), so `bootRune()` cache-busts the selected JS and Wasm independently.
+  Append `?renderer=webgl` (or `?renderer=webgpu`) to the page URL to force a variant for testing.
 
-Custom `--no-html` pages can reuse the generated loader directly:
+Custom `--no-html` pages can reuse the generated loader directly (pass `{ cacheBust }` to
+override the stamped hashes, or `{ versions: null }` to disable query strings):
 
 ```js
 import { bootRune } from './loader.js';
@@ -446,7 +456,7 @@ it at its size in points on any display.
 
 ## Fonts and browser input
 
-Web includes subsetted Inter Regular, Medium and SemiBold plus IBM Plex Mono Regular (the `embedded-fonts` feature). There is
+Web includes subsetted Inter Regular, Medium and SemiBold plus IBM Plex Mono Regular (the `embedded-fonts` feature, which enables `embedded-sans` and `embedded-mono`). Build with `default-features = false` and `features = ["embedded-sans", "web-browser"]` (or its `embedded-inter` alias; keep `web-browser` enabled so browser `ui-monospace` resolves through the browser's platform face instead of falling back to proportional Inter) to keep bundled Inter while omitting `IBMPlexMono-Regular.ttf` (~152 KiB) when you supply your own monospace font or rely on the browser's `ui-monospace`, or enable `features = ["embedded-mono", "web-browser"]` to bundle IBM Plex Mono without Inter. There is
 no system-font discovery. `App::font_url("fonts/brand.ttf")` fetches a TrueType, OpenType, or
 WOFF2 font alongside GPU setup, before the first frame, and adds it to `AppSpec::fonts` (WOFF2 is
 decoded on web with bounded size limits);
@@ -476,7 +486,7 @@ Apps that ship their own brand or UI fonts can use the same cut-then-full patter
 embedding full font files with `include_bytes!`:
 
 1. Disable Rune's bundled fonts in `Cargo.toml` (`default-features = false`, or omit
-   `embedded-fonts`) so Inter and IBM Plex Mono are not packed into the wasm.
+   `embedded-fonts` / `embedded-sans` (`embedded-inter`) / `embedded-mono`) so Inter and IBM Plex Mono are not packed into the wasm.
 2. Subset each first-frame face to the scripts needed on launch (for example with HarfBuzz's
    `hb-subset`, keeping `--layout-features='*' --layout-scripts='*' --name-IDs='*' --name-languages='*' --no-hinting`,
    and compress to WOFF2) so covered glyphs keep the exact family name, metrics, and kerning.
@@ -540,7 +550,7 @@ script fallback, emoji routing, and line breaking depend on them):
   Unicode normalization tables and Parley shaping/bidi metadata pulled in by `parley_engine`.
 
 Together these non-dictionary tables account for a small fraction of the wasm (roughly 100–250 KB
-raw depending on LTO/DCE, far less compressed), whereas embedded fonts (`embedded-fonts`) and
+raw depending on LTO/DCE, far less compressed), whereas embedded fonts (`embedded-fonts`, or individually `embedded-sans` / `embedded-inter` and `embedded-mono`) and
 optional codecs (`png`, `svg`, `web-video`) dominate transfer size and can be dropped with
 `default-features = false`. Apps that opt into the separate `rune-i18n` crate additionally pull
 in `icu_decimal`, `icu_list`, `icu_locale`, and `icu_plurals` data for locale formatting.

@@ -96,7 +96,7 @@ mod verify_tests;
 pub(crate) use built::Shared;
 pub(crate) use built::{Built, BuiltRc, RetainedSiblingPlan, el_flatten_reusable, el_has_pixels, has_focused_input};
 pub(crate) use reads::{
-    Reads, Replayed, in_retained_region_window_reads, read_anchor_placement, read_caret, read_clock_generation, read_edr_headroom,
+    Reads, Replayed, RetainedRegionReads, in_retained_region_reads, read_anchor_placement, read_caret, read_clock_generation, read_edr_headroom,
     read_field_selection, read_keyboard_resizes_viewport, read_layout, read_layout_with,
     read_network_status, read_popup_open, read_selection, read_shader_status, read_system_chrome,
     read_unoccluded_viewport_size, read_visible_viewport, read_wall_wake, read_window_height,
@@ -109,6 +109,8 @@ use key::{DigestKey, EntryKey, MemoKeySlot};
 use reads::Seen;
 #[cfg(test)]
 use reads::dedup_states;
+
+pub(crate) use retention::note_dropped_virtual_row_active;
 
 /// Shared `rune.runtime.memo.cold` gauge leased by cold memo entries and parked subtrees.
 #[inline]
@@ -220,6 +222,7 @@ pub(crate) struct MemoCache {
     pure_counts: HashMap<(u64, u64, u64, u64), u32>,
     nested_scratch: Vec<(EntryKey, u64)>,
     live_ids_scratch: crate::runtime::HashSet<u64>,
+    dropped_virtual_rows: crate::runtime::HashSet<u64>,
     cold_evict_scratch: Vec<ColdEvictItem>,
     ghost: retention::GhostRing,
     pub(crate) present_len: usize,
@@ -266,6 +269,7 @@ impl MemoCache {
         self.id_scratch = String::new();
         self.nested_scratch = Vec::new();
         self.live_ids_scratch = crate::runtime::HashSet::default();
+        self.dropped_virtual_rows = crate::runtime::HashSet::default();
         self.cold_evict_scratch = Vec::new();
         self.ghost.clear();
         self.remount_clean_scrollport = None;
@@ -633,7 +637,7 @@ impl Drop for Guard {
 }
 
 pub(crate) fn hash_of(v: &impl Hash) -> u64 {
-    let mut h = rustc_hash::FxHasher::default();
+    let mut h = rune_core::fx::FxHasher::default();
     v.hash(&mut h);
     h.finish()
 }

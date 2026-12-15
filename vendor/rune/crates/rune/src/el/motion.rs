@@ -3,6 +3,14 @@
 use super::*;
 use crate::el::layout::el_cold_setters;
 
+/// How the destination's laid-out children fit inside a moving matched frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FlightFit {
+    Cover,
+    CropLeading,
+    CropCentered,
+}
+
 /// Authored motion traits for [`El::motion_intent`], inherited by descendants. Motion checks
 /// (`rune::motion_gate` and `--trace`) read these marks so deliberate overshoots, kicks, shakes
 /// and discrete typing cuts pass without broad allowlist rules.
@@ -296,7 +304,15 @@ impl El {
     #[doc(hidden)]
     pub fn reflow_motion(mut self, anim: impl Into<Anim>) -> Self {
         self.vis.cold_mut().reflow_motion = true;
-        self.animate_layout().animated_changes().frame_motion(anim)
+        self.animate_layout().frame_motion(anim)
+    }
+
+    /// When these axis pairs change, use them for the next reflow of the frame
+    /// and offset respectively. Ordinary updates keep the fitted spring.
+    #[doc(hidden)]
+    pub fn reflow_turn(mut self, frame: [Spring; 2], offset: [Spring; 2]) -> Self {
+        self.vis.cold_mut().reflow_turn = Some(Box::new([frame, offset]));
+        self
     }
 
     fn set_motion(&mut self, s: Spring, authored_instant: bool) {
@@ -373,7 +389,7 @@ impl El {
         /// instant/settle transactions still land immediately. A new element's entrance runs on
         /// its [`transition`](Self::transition) and multiplies this opacity; hold all of it with
         /// [`enter_delay`](Self::enter_delay).
-        [cold(opacity_motion)] opacity_motion(anim: impl Into<Anim>) => Some(Box::new(anim.into()));
+        [cold(opacity_motion)] opacity_motion(anim: impl Into<Anim>) => { rune_render::layers::register_layer_effects(); Some(Box::new(anim.into())) };
         /// When this element travels, its leading edge moves on `lead` and its trailing edge on `trail`
         /// (width leads).
         [cold(lead)] lead(lead: Spring, trail: Spring) => Some((lead, trail));
@@ -383,7 +399,10 @@ impl El {
         /// fade in children it gains while the row is in place. A row's contents otherwise snap
         /// while the row's height carries the motion, so a label that changes width in place jumps
         /// its neighbours. Vertical place stays with the row's growth.
-        [el_flag(ANIMATE_LAYOUT)] animate_layout();
+        [el(e)] animate_layout() => {
+            rune_render::layers::register_layer_effects();
+            e.flags.set(ElFlags::ANIMATE_LAYOUT, true);
+        };
         /// Land every change inside this element at once, as a [`Tx::instant`] commit would, even
         /// in a commit that animates the rest of the window: its own and its subtree's layout,
         /// opacity and transforms, the elements it gains or loses, and growth rows. Its own entrance
@@ -393,7 +412,10 @@ impl El {
         /// Stop an ancestor's [`Self::instant_changes`] at this element: it and what it holds enter,
         /// exit and change on their own motion again. A favicon that fades in as it loads, inside a
         /// panel whose contents land at once.
-        [cold(animated_changes)] animated_changes() => true;
+        [cold(animated_changes)] animated_changes() => {
+            rune_render::layers::register_layer_effects();
+            true
+        };
         /// Mount what this element and its subtree gain whole, as on a first frame, in any commit:
         /// no entrance effect, whatever their transitions. Exits keep their transition (a closing
         /// popover still fades), and layout, matched flights and colours keep their motion, unlike
@@ -424,7 +446,7 @@ impl El {
         /// their height, and text it mounts shows whole. Motion already running keeps running, and
         /// streaming growth and loops keep moving. A handler that means the motion anyway calls
         /// [`Tx::animated`](crate::Tx::animated).
-        [cold(transition)] transition(t: Transition) => Some(Box::new(t));
+        [cold(transition)] transition(t: Transition) => { rune_render::layers::register_layer_effects(); Some(Box::new(t)) };
         /// Override the enter and exit curves for this element's presence [`transition`](Self::transition),
         /// accepting any [`Anim`] (including timed [`Curve::tween`](crate::Curve::tween) curves and
         /// [`Anim::INSTANT`]) in place of `Transition::springs`.
@@ -445,8 +467,10 @@ impl El {
         ///     );
         /// # let _ = menu;
         /// ```
-        [cold(transition_motion)] transition_motion(enter: impl Into<Anim>, exit: impl Into<Anim>) =>
-            Some(Box::new((enter.into(), exit.into())));
+        [cold(transition_motion)] transition_motion(enter: impl Into<Anim>, exit: impl Into<Anim>) => {
+            rune_render::layers::register_layer_effects();
+            Some(Box::new((enter.into(), exit.into())))
+        };
         /// Override the enter and exit curves for the non-spatial effects lanes of this element's
         /// presence [`transition`](Self::transition) — `opacity` (including
         /// [`Effect::opacity_window`](rune_motion::Effect::opacity_window) /
@@ -478,8 +502,10 @@ impl El {
         ///     );
         /// # drop(dialog);
         /// ```
-        [cold(transition_opacity_motion)] transition_opacity_motion(enter: impl Into<Anim>, exit: impl Into<Anim>) =>
-            Some(Box::new((enter.into(), exit.into())));
+        [cold(transition_opacity_motion)] transition_opacity_motion(enter: impl Into<Anim>, exit: impl Into<Anim>) => {
+            rune_render::layers::register_layer_effects();
+            Some(Box::new((enter.into(), exit.into())))
+        };
         /// Play this element's entrance [`transition`](Self::transition) even in a
         /// [`Tx::instant`](crate::Tx::instant) commit, while its layout still snaps immediately and
         /// removals in an instant commit still unmount at once.
@@ -497,7 +523,10 @@ impl El {
         ///     .enter_in_instant();
         /// # let _ = dialog;
         /// ```
-        [cold(enter_in_instant)] enter_in_instant() => true;
+        [cold(enter_in_instant)] enter_in_instant() => {
+            rune_render::layers::register_layer_effects();
+            true
+        };
         /// Shared-element motion (SwiftUI `matchedGeometryEffect`, Motion `layoutId`). When an
         /// element with `id` leaves the tree in the same commit that another with `id` mounts
         /// somewhere else, the new one starts exactly where the old one was seen, with its
@@ -513,7 +542,7 @@ impl El {
         /// [`motion`](Self::motion) sets one. Under Reduce Motion nothing is matched: the old one
         /// exits and the new one enters by their own transitions, in place.
         /// When two elements share an id in one tree, the last one in tree order is matched.
-        [cold(matched)] matched(id: impl Into<String>) => Some(Rc::from(id.into()));
+        [cold(matched)] matched(id: impl Into<String>) => { rune_render::layers::register_layer_effects(); Some(Rc::from(id.into())) };
         /// Override the curve this [`matched`](Self::matched) element flies on, accepting any
         /// [`Anim`] (a spring, a timed [`Curve::tween`](crate::Curve::tween), or [`Anim::INSTANT`]).
         ///
@@ -537,7 +566,11 @@ impl El {
         /// height, cropped to it, rather than scaled to cover it: for a row whose width changes as
         /// it flies, as a tab moving between a titlebar's strip and a sidebar, whose avatar and title
         /// would otherwise scale up or slide off its leading edge.
-        [vis_cold(flight_crop)] matched_crop() => true;
+        [vis_cold(flight_fit)] matched_crop() => FlightFit::CropLeading;
+        /// Like [`matched_crop`](Self::matched_crop), but centre the children on both axes
+        /// of the moving frame. They keep their final layout and size as the frame grows or
+        /// shrinks around them, so a centred label stays centred throughout the flight.
+        [vis_cold(flight_fit)] matched_crop_centered() => FlightFit::CropCentered;
         /// Keep this [`matched`](Self::matched) element in its destination's paint order and
         /// ancestor compositing layers (clips, rounded clips, opacity, blur and turns) while it
         /// flies, instead of lifting it above the whole window.
@@ -558,6 +591,11 @@ impl El {
         /// # let _ = pill;
         /// ```
         [vis_cold(flight_in_place)] matched_in_place() => true;
+        /// Start the destination's fill at `color` instead of transparent when this keyed element
+        /// is the source of [`Tx::launch`](crate::Tx::launch) or [`Tx::launch_gated`](crate::Tx::launch_gated).
+        /// The flight's spring takes it to the destination's own fill, including its alpha.
+        /// A fully transparent destination stays clear: its children may own the visible surface.
+        [vis_cold(launch_fill)] launch_fill(color: Color) => Some(color);
         /// When an animated commit changes this element's width (a side panel springing open
         /// beside a column of text), it and everything in it take the layout they land at in
         /// that frame, so text wraps once rather than on every frame of the travel, and the whole
@@ -577,7 +615,10 @@ impl El {
         /// A renderer-owned periodic or finite presentation track, on the shared clock. Reduced
         /// motion holds it at its calm pose unless the spec is
         /// [`LoopSpec::essential`](rune_motion::LoopSpec::essential).
-        [cold(looping)] looping(spec: rune_motion::LoopSpec) => Some(Box::new(spec));
+        [cold(looping)] looping(spec: rune_motion::LoopSpec) => {
+            rune_render::layers::register_layer_effects();
+            Some(Box::new(spec))
+        };
         /// Play a slide ([`LoopSpec::slide`](rune_motion::LoopSpec::slide)), conic-angle
         /// ([`LoopSpec::conic_angle`](rune_motion::LoopSpec::conic_angle)), or dash-phase
         /// ([`LoopSpec::dash_phase`](rune_motion::LoopSpec::dash_phase)) loop `times` periods and
@@ -613,7 +654,7 @@ impl El {
         /// When combined with [`Self::motion_blur`], that spec's `shutter_angle`, `frame_dt`,
         /// `max_radius`, and `smooth_shutter` scale and clamp the live vector. At `[0.0, 0.0]` or
         /// under Reduce Motion, skips offscreen isolation with zero GPU overhead.
-        [live(MotionBlur)] live_motion_blur(value: impl Into<crate::live::Binding<[f32; 2]>>);
+        [el(e)] live_motion_blur(value: impl Into<crate::live::Binding<[f32; 2]>>) => { rune_render::layers::register_layer_effects(); e.bind_live(crate::live::Bound::new(value, crate::live::Property::MotionBlur)); };
         /// Bind affine shutter motion blur (`[dx, dy, d_angle, d_scale]`: translation in logical
         /// points, clockwise rotation in radians, and fractional scale change `Δs / s` about
         /// [`Self::origin`]) to a latest-wins [`Live`](crate::Live) value or [`Tween`](crate::Tween)
@@ -622,7 +663,7 @@ impl El {
         /// When combined with [`Self::motion_blur`], that spec's `shutter_angle`, `frame_dt`,
         /// `max_radius`, and `smooth_shutter` scale and clamp the live field. At rest or under
         /// Reduce Motion, skips offscreen isolation with zero GPU overhead.
-        [live(MotionBlurAffine)] live_motion_blur_affine(value: impl Into<crate::live::Binding<[f32; 4]>>);
+        [el(e)] live_motion_blur_affine(value: impl Into<crate::live::Binding<[f32; 4]>>) => { rune_render::layers::register_layer_effects(); e.bind_live(crate::live::Bound::new(value, crate::live::Property::MotionBlurAffine)); };
     }
 
     /// An opacity, scale, translate and rotate keyframe sequence ([`Beat`](rune_motion::Beat))
@@ -633,7 +674,7 @@ impl El {
     /// or looping continuously with [`Sequence::repeating`](rune_motion::Sequence::repeating)
     /// (holding its calm first pose under Reduce Motion and cooling smoothly on removal).
     pub fn sequence(self, frames: rune_motion::Sequence) -> Self {
-        self.looping(rune_motion::LoopSpec::sequence(frames))
+        rune_render::layers::register_layer_effects(); self.looping(rune_motion::LoopSpec::sequence(frames))
     }
 
     /// A box-shadow keyframe sequence ([`ShadowBeat`](rune_motion::ShadowBeat)) on the shared
@@ -661,7 +702,7 @@ impl El {
             }
             return self;
         }
-        self.vis.cold_mut().motion_blur = Some(Box::new(blur));
+        rune_render::layers::register_layer_effects(); self.vis.cold_mut().motion_blur = Some(Box::new(blur));
         self
     }
 }

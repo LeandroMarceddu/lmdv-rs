@@ -17,7 +17,7 @@ use std::collections::hash_map::{Entry, RandomState};
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rustc_hash::FxHashMap;
+use rune_core::fx::FxHashMap;
 
 use super::machine::{
     DND_ACTION_COPY, DND_ACTION_MOVE, DND_ACTION_NONE, OfferId, SelectedAction, SurfaceId,
@@ -645,6 +645,11 @@ impl AppDragStepMap {
             .get_mut(&surface)
             .map(|(_, steps)| std::mem::take(steps))
             .unwrap_or_default()
+    }
+
+    /// True if any registered window surface has unconsumed [`AppDragStep`]s waiting to drain.
+    pub(crate) fn has_pending_steps(&self) -> bool {
+        self.entries.values().any(|(_, steps)| !steps.is_empty())
     }
 }
 

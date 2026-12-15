@@ -4,9 +4,10 @@ use super::*;
 
 fn axis_moving(st: &ScrollState, h: bool) -> bool {
     if h {
-        !matches!(st.x.motion, XMotion::Rest)
+        !matches!(st.x.motion, XMotion::Rest) || st.coast_elastic[0]
     } else {
         matches!(st.mode, ScrollMode::Momentum { .. } | ScrollMode::Glide { .. } | ScrollMode::Wheel { .. })
+            || st.coast_elastic[1]
     }
 }
 
@@ -110,12 +111,18 @@ impl RuntimeCore {
         max: f64, initialized: bool, layout_changed: bool, touch: Option<TouchScroll>, instant: bool,
     ) -> (bool, bool, bool) {
         match TouchScroll::hold_for(touch, id, h) {
-            TouchHold::Active => return (false, false, true),
+            TouchHold::Active(_) => return (false, false, true),
             TouchHold::Coasting => {
                 if let Some(st) = self.scroll.scrolls.get_mut(&id) { st.snap.set_was_coasting(h, true); }
                 return (false, false, false);
             }
             TouchHold::None => {}
+        }
+        if let Some(st) = self.scroll.scrolls.get_mut(&id)
+            && st.coast_elastic[if h { 0 } else { 1 }]
+        {
+            st.snap.set_was_coasting(h, true);
+            return (false, false, false);
         }
         let Some((cur, pending, was_coasting, is_snap_glide, moving, prev_target, prev_settled, pinned, cross)) = self.scroll.scrolls.get(&id).map(|st| {
             let sg = if h { matches!(st.x.motion, XMotion::Glide { snap: true, .. }) } else { matches!(st.mode, ScrollMode::Glide { to: GlideTo::Snap(_), .. }) };
@@ -152,8 +159,15 @@ impl RuntimeCore {
             return (false, false, false);
         }
         if was_coasting {
-            if let Some(st) = self.scroll.scrolls.get_mut(&id) { st.snap.set_was_coasting(h, false); }
-            let (a, m) = self.apply_snap_settle(i, id, h, cur, max, SnapStrategy::Nearest { intended: cur }, prev_target, cross, instant, sp.stick_bottom);
+            let keep_reduced = self.scroll.scrolls.get_mut(&id).is_some_and(|st| {
+                st.snap.set_was_coasting(h, false);
+                std::mem::take(&mut st.coast_keep_reduced[usize::from(!h)])
+            });
+            let settle_instant = (self.reduced_motion && !keep_reduced) || self.settled;
+            let (a, m) = self.apply_snap_settle(i, id, h, cur, max, SnapStrategy::Nearest { intended: cur }, prev_target, cross, settle_instant, sp.stick_bottom);
+            if a && let Some(st) = self.scroll.scrolls.get_mut(&id) {
+                st.fling_snap[usize::from(!h)] = true;
+            }
             return (a, m, false);
         }
         if layout_changed && !pinned {

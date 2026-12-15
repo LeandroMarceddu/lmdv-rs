@@ -1,7 +1,6 @@
 //! UI instance-buffer diffing, verified prefix-skip validation dispatch, `24 B` compact
 //! gray-glyph upload coordination, and baseline resets.
 
-use std::ops::Range;
 use std::sync::atomic::Ordering;
 
 use rune_staging::Staging;
@@ -10,30 +9,18 @@ use super::image_fast::SpanImageScan;
 use super::*;
 
 mod env;
+mod flush;
 pub(super) mod spans;
 
+use flush::{WideWriteStats, first_compact_dirty_in_spans, stage_wide};
 use spans::{push_dirty_bytes, slot_in_ranges};
-
-/// Earliest slot in `dirty_spans` overlapping `wide_skipped` or containing a glyph/layer marker
-/// (valid when `prev_len == instances.len()` and `!rebatch`, so `old.params == new.params`).
-#[inline]
-fn first_compact_dirty_in_spans(
-    instances: &[Instance],
-    dirty_spans: &[(Range<usize>, SpanImageScan)],
-    wide_skipped: &[Range<u32>],
-) -> Option<usize> {
-    dirty_spans.iter().find_map(|(span, _)| {
-        (draw::compact_glyph::span_overlaps_ranges(wide_skipped, span)
-            || instances[span.clone()].iter().any(draw::compact_glyph::affects_compact_plan))
-        .then_some(span.start)
-    })
-}
 
 pub(super) struct WriteInstancesOutcome {
     pub(super) matched_ui: bool,
     pub(super) layers_touched: bool,
     pub(super) same_layer_structure: bool,
     pub(super) uploaded_any: bool,
+    pub(super) first_changed: Option<usize>,
     pub(super) installed_proof: Option<prefix::UploadPrefixProof>,
     pub(super) batch_resume: Option<(usize, usize)>,
 }
@@ -56,134 +43,6 @@ impl Uploads {
 }
 
 impl Renderer {
-    /// Whether `self.compact_glyphs` is already synchronized with `instances` for `allow_compact`
-    /// when `dirty_spans` is empty and the instance count is unchanged.
-    #[inline]
-    fn compact_synced_for(&self, allow_compact: bool) -> bool {
-        let effective = allow_compact && self.compact_glyphs_allowed();
-        let effective_lcd = effective && self.compact_lcd_wanted();
-        match &self.compact_glyphs {
-            draw::compact_glyph::CompactGlyphState::Active(cg) => {
-                cg.sync.is_synced()
-                    && if effective {
-                        cg.plan.matches_sync_basis(effective_lcd, cg.can_draw_lcd(self.format))
-                    } else {
-                        cg.plan.is_empty() && cg.wide_skipped.is_empty()
-                    }
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            draw::compact_glyph::CompactGlyphState::Building(_) => !effective,
-            #[cfg(not(target_arch = "wasm32"))]
-            draw::compact_glyph::CompactGlyphState::ActiveBuilding { gpu, .. } => {
-                !effective && gpu.plan.is_empty() && gpu.wide_skipped.is_empty()
-            }
-            draw::compact_glyph::CompactGlyphState::Inactive(scratch) => {
-                !effective || scratch.matches_sync_basis(effective_lcd, false)
-            }
-            draw::compact_glyph::CompactGlyphState::Unsupported => true,
-        }
-    }
-
-    /// Plans and uploads the `24 B` compact gray-glyph delta, flushes `dirty_spans` to wide
-    /// `self.instances` excluding newly compacted runs, repairs any previously skipped slots that
-    /// left compact (`prev_wide_skipped \ new_compact_runs`), and updates `wide_skipped`.
-    fn sync_compact_and_flush_wide(
-        &mut self,
-        device: &wgpu::Device,
-        staging: &Staging,
-        instances: &[Instance],
-        dirty_spans: &[(Range<usize>, SpanImageScan)],
-        allow_compact: bool,
-        first_dirty: usize,
-    ) -> (u64, u64) {
-        let outcome =
-            self.prepare_compact_glyphs(device, staging, instances, allow_compact, first_dirty);
-
-        let (mut prev_skipped, mut new_skipped, mut flushed_ranges) =
-            if let Some(cg) = self.compact_glyphs.active_mut() {
-                (
-                    std::mem::take(&mut cg.wide_skipped),
-                    std::mem::take(&mut cg.new_skipped_scratch),
-                    std::mem::take(&mut cg.flushed_ranges_scratch),
-                )
-            } else {
-                (Vec::new(), Vec::new(), Vec::new())
-            };
-
-        new_skipped.clear();
-        if let Some(cg) = self.compact_glyphs.active()
-            && !cg.plan.is_empty()
-            && cg.sync.is_synced()
-        {
-            new_skipped.reserve(cg.plan.runs.len());
-            for r in &cg.plan.runs {
-                new_skipped.push(r.wide_range());
-            }
-        }
-
-        let inst_buf = self.instances.buffer();
-        let promoted = &mut self.uploads.promoted;
-        for (span, scan) in dirty_spans {
-            if new_skipped.is_empty()
-                || draw::compact_glyph::should_coalesce_wide_span(span, &new_skipped)
-            {
-                image_fast::write_promoted_classified(
-                    inst_buf, staging, promoted, span.start, &instances[span.clone()], *scan,
-                );
-            } else {
-                let flush_sub = |sub: Range<usize>| {
-                    let sub_scan = if sub == *span {
-                        *scan
-                    } else if matches!(scan, SpanImageScan::ProvenNone) {
-                        SpanImageScan::ProvenNone
-                    } else {
-                        SpanImageScan::Unknown
-                    };
-                    image_fast::write_promoted_classified(
-                        inst_buf, staging, promoted, sub.start, &instances[sub], sub_scan,
-                    );
-                };
-                #[cfg(target_arch = "wasm32")]
-                for_each_excluding_coalesced(
-                    span.clone(), &new_skipped, WASM_WIDE_HOLE_COALESCE_MAX, flush_sub,
-                );
-                #[cfg(not(target_arch = "wasm32"))]
-                draw::compact_glyph::for_each_excluding(span.clone(), &new_skipped, flush_sub);
-            }
-        }
-
-        if !prev_skipped.is_empty() {
-            let keep = if outcome.deferred_event.is_none() && first_dirty > 0 && !new_skipped.is_empty() {
-                let c = prev_skipped.partition_point(|r| (r.end as usize) < first_dirty).min(new_skipped.len());
-                if prev_skipped[..c] == new_skipped[..c] { c } else { 0 }
-            } else {
-                0
-            };
-            let (prev_tail, new_tail) = (&prev_skipped[keep..], &new_skipped[keep..]);
-            if !prev_tail.is_empty() {
-                let floor = prev_tail[0].start as usize;
-                flushed_ranges.clear();
-                flushed_ranges.extend(dirty_spans.iter().filter(|(r, _)| r.end > floor).map(|(r, _)| r.clone()));
-                draw::compact_glyph::for_each_repair_range(prev_tail, new_tail, &flushed_ranges, instances.len(), |repair| {
-                    image_fast::write_promoted(inst_buf, staging, &mut self.uploads.promoted, repair.start, &instances[repair]);
-                });
-            }
-        }
-        flushed_ranges.clear();
-
-        if let Some(event) = outcome.deferred_event {
-            self.apply_compact_lifecycle_deferred(event);
-        } else if let Some(cg) = self.compact_glyphs.active_mut() {
-            prev_skipped.clear();
-            cg.wide_skipped = new_skipped;
-            cg.new_skipped_scratch = prev_skipped;
-            cg.flushed_ranges_scratch = flushed_ranges;
-            cg.sync_gauge();
-        }
-
-        (outcome.uploaded_glyphs, outcome.uploaded_style_bytes)
-    }
-
     /// Writes the spans of instances that differ from what the buffer holds, comparing a block
     /// at a time. Spans less than a block apart merge, so a scroll writes one span and a frame
     /// where a few instances move writes only those. Root-level contiguous eligible gray-glyph
@@ -220,6 +79,8 @@ impl Renderer {
             .glyph_pack
             .is_enabled()
             .then(|| staging.stats());
+        let track_pack = before_staging.is_some();
+        let mut wide_writes = WideWriteStats::default();
         self.uploads.patched = false;
         let (occ_valid, was_batched) = (self.uploads.occlusion.is_valid(), self.uploads.batched);
         let layer_scopes = self.layers.top_scopes_for(instances.len());
@@ -236,36 +97,16 @@ impl Renderer {
                     if *held_paint == Some(*paint) && instances.len() == held.len()
             )
         {
-            let touches_compact = {
+            let touches_compact = !self.compact_synced_for(allow_compact) || {
                 let held_slice = self.uploads.shadow_instances().unwrap_or(&[]);
-                match self.compact_glyphs.active() {
-                    Some(cg) => {
-                        !self.compact_synced_for(allow_compact)
-                            || patched.iter().any(|&slot| {
-                                let i = slot as usize;
-                                slot_in_ranges(&cg.wide_skipped, slot)
-                                    || instances
-                                        .get(i)
-                                        .is_some_and(draw::compact_glyph::affects_compact_plan)
-                                    || held_slice
-                                        .get(i)
-                                        .is_some_and(draw::compact_glyph::affects_compact_plan)
-                            })
-                    }
-                    None => {
-                        !self.compact_synced_for(allow_compact)
-                            || (compact_allowed
-                                && patched.iter().any(|&slot| {
-                                    let i = slot as usize;
-                                    instances
-                                        .get(i)
-                                        .is_some_and(draw::compact_glyph::affects_compact_plan)
-                                        || held_slice
-                                            .get(i)
-                                            .is_some_and(draw::compact_glyph::affects_compact_plan)
-                                }))
-                    }
-                }
+                let active_skipped = self.compact_glyphs.active().map(|cg| cg.wide_skipped.as_slice());
+                (active_skipped.is_some() || compact_allowed)
+                    && patched.iter().any(|&slot| {
+                        let i = slot as usize;
+                        active_skipped.is_some_and(|ws| slot_in_ranges(ws, slot))
+                            || instances.get(i).is_some_and(draw::compact_glyph::affects_compact_plan)
+                            || held_slice.get(i).is_some_and(draw::compact_glyph::affects_compact_plan)
+                    })
             };
             let prev_len = instances.len();
             let prev_scratch_caps = (
@@ -295,15 +136,11 @@ impl Renderer {
                         |off, bytes| push_dirty_bytes(&mut dirty_spans, off, bytes.len()),
                     )
                 } else {
-                    write_patched_slots(
-                        self.instances.buffer(),
-                        held,
-                        &mut self.uploads.promoted,
-                        staging,
-                        instances,
-                        patched,
-                        occ_valid,
-                        layer_scopes,
+                    let inst_buf = self.instances.buffer();
+                    let mut batch = staging.write_batch();
+                    block_hash::write_patched_slots_with(
+                        held, &mut self.uploads.promoted, instances, patched, occ_valid, layer_scopes,
+                        |off, bytes| stage_wide(&mut batch, inst_buf, &mut wide_writes, track_pack, off, bytes),
                     )
                 }
             };
@@ -372,6 +209,8 @@ impl Renderer {
                     &dirty_spans,
                     allow_compact,
                     first_dirty,
+                    track_pack,
+                    &mut wide_writes,
                 )
             } else {
                 (0, 0)
@@ -385,7 +224,11 @@ impl Renderer {
             );
             self.uploads.batched &= !diff.rebatch;
             if diff.invalidate_occlusion {
-                self.uploads.occlusion.invalidate();
+                if let Some(fc) = diff.first_changed.filter(|&fc| fc > 0 && occ_valid) {
+                    self.uploads.occlusion.invalidate_from(fc);
+                } else {
+                    self.uploads.occlusion.invalidate();
+                }
             }
             if (
                 self.uploads.promoted.capacity(),
@@ -399,8 +242,8 @@ impl Renderer {
                     before,
                     staging.stats(),
                     instances,
-                    diff.uploaded_spans,
-                    diff.uploaded_instances,
+                    wide_writes.spans,
+                    wide_writes.instances(),
                     self.uploads.baseline.heap_bytes() as u64,
                     self.instances.buffer().size(),
                     compact_glyphs,
@@ -419,6 +262,7 @@ impl Renderer {
                     && !diff.layer_structure_changed
                     && has_layer_scopes,
                 uploaded_any: diff.uploaded_instances > 0,
+                first_changed: diff.first_changed,
                 installed_proof,
                 batch_resume,
             };
@@ -594,13 +438,16 @@ impl Renderer {
                     }
                     r
                 } else {
-                    diff_with_hashes(
-                        self.instances.buffer(),
+                    let inst_buf = self.instances.buffer();
+                    let mut batch = staging.write_batch();
+                    block_hash::diff_with_hashes_with(
                         digests,
                         &mut self.uploads.promoted,
-                        staging,
                         instances,
                         prev_len,
+                        |off, bytes| {
+                            stage_wide(&mut batch, inst_buf, &mut wide_writes, track_pack, off, bytes);
+                        },
                     )
                 };
                 // Stay in compact `Baseline::Hashes` for a single identical no-op wake redraw
@@ -655,12 +502,15 @@ impl Renderer {
                     }
                     r
                 } else {
-                    baseline.diff_non_ui(
-                        self.instances.buffer(),
+                    let inst_buf = self.instances.buffer();
+                    let mut batch = staging.write_batch();
+                    baseline.diff_non_ui_with(
                         &mut self.uploads.promoted,
-                        staging,
                         instances,
                         self.uploads.batched,
+                        |off, bytes| {
+                            stage_wide(&mut batch, inst_buf, &mut wide_writes, track_pack, off, bytes);
+                        },
                     )
                 };
                 (res, 0)
@@ -675,21 +525,17 @@ impl Renderer {
                 &dirty_spans,
                 allow_compact,
                 compact_first_dirty,
+                track_pack,
+                &mut wide_writes,
             )
         } else {
-            if !dirty_spans.is_empty() {
-                let inst_buf = self.instances.buffer();
-                for (span, scan) in &dirty_spans {
-                    image_fast::write_promoted_classified(
-                        inst_buf,
-                        staging,
-                        &mut self.uploads.promoted,
-                        span.start,
-                        &instances[span.clone()],
-                        *scan,
-                    );
-                }
-            }
+            self.flush_wide_dirty_spans(
+                staging,
+                instances,
+                &dirty_spans,
+                track_pack,
+                &mut wide_writes,
+            );
             (0, 0)
         };
         dirty_spans.clear();
@@ -705,7 +551,11 @@ impl Renderer {
         );
         self.uploads.batched &= !diff.rebatch;
         if diff.invalidate_occlusion {
-            self.uploads.occlusion.invalidate();
+            if let Some(fc) = shadow_prev_len.filter(|_| occ_valid).and(diff.first_changed).filter(|&fc| fc > 0) {
+                self.uploads.occlusion.invalidate_from(fc);
+            } else {
+                self.uploads.occlusion.invalidate();
+            }
         } else if occ_empty_valid {
             self.uploads.occlusion.keep_empty_for(instances.len());
         }
@@ -722,8 +572,8 @@ impl Renderer {
                 before,
                 staging.stats(),
                 instances,
-                diff.uploaded_spans,
-                diff.uploaded_instances,
+                wide_writes.spans,
+                wide_writes.instances(),
                 self.uploads.baseline.heap_bytes() as u64,
                 self.instances.buffer().size(),
                 compact_glyphs,
@@ -747,6 +597,7 @@ impl Renderer {
                 && !diff.layer_structure_changed
                 && has_layer_scopes,
             uploaded_any: diff.uploaded_instances > 0,
+            first_changed: diff.first_changed,
             installed_proof,
             batch_resume,
         }
@@ -764,6 +615,21 @@ impl Renderer {
                 ..
             } if *held_paint == Some(paint) && instances.len() == len => Some(&instances[..]),
             _ => None,
+        }
+    }
+    /// Whether the renderer's current upload baseline matches a just-prepared UI pass for
+    /// `(paint, len)` — either `Baseline::Shadow` holding `paint` with `len` instances, or a
+    /// compact `Baseline::Hashes` wake baseline with `gpu_len == len`.
+    #[doc(hidden)]
+    pub fn matches_prepared_ui_baseline(&self, paint: u64, len: usize) -> bool {
+        match &self.uploads.baseline {
+            Baseline::Shadow {
+                instances,
+                held_paint,
+                ..
+            } => *held_paint == Some(paint) && instances.len() == len,
+            Baseline::Hashes { gpu_len, .. } => *gpu_len == len,
+            Baseline::Empty => false,
         }
     }
     /// Tags the next `prepare` matching `instances`'s `(ptr, len)` as live UI `paint` (with optional `patched` slots).

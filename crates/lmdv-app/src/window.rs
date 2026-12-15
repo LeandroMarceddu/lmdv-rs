@@ -4677,6 +4677,11 @@ impl WindowState {
         if tx.focused() != self.ui.focused_key.as_deref() {
             self.ui.focused_key = tx.focused().map(str::to_owned);
             changed = true;
+            // Rune owns `TextEdit::focused` now (it writes it on focus sync), so the active
+            // block follows the runtime's focused field key instead.
+            if let Some(key) = self.ui.focused_key.clone() {
+                changed |= self.note_focused_block(&key);
+            }
         }
         if tx.focus_visible() != self.ui.focus_visible {
             self.ui.focus_visible = tx.focus_visible();

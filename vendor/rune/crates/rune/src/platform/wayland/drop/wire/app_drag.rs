@@ -5,7 +5,7 @@
 //! controller's active private MIME are accepted directly without `wl_data_offer.receive`, and
 //! any unexpected external `wl_data_source.send` immediately closes the pipe descriptor with EOF.
 
-use rustc_hash::FxHashMap;
+use rune_core::fx::FxHashMap;
 use wayland_backend::client::ObjectId;
 use wayland_client::protocol::wl_data_device_manager::DndAction;
 use wayland_client::protocol::wl_data_source::{self, WlDataSource};
@@ -41,6 +41,11 @@ impl AppDragWire {
     #[inline]
     pub(super) fn is_active(&self) -> bool {
         self.state.is_active()
+    }
+
+    #[inline]
+    pub(super) fn has_pending_steps(&self) -> bool {
+        self.steps.has_pending_steps()
     }
 
     #[inline]
@@ -313,7 +318,7 @@ impl QueueState {
         }
     }
 
-    fn step_app_drag(&mut self, event: AdEvent) {
+    pub(super) fn step_app_drag(&mut self, event: AdEvent) {
         let effects = app_drag::step(&mut self.app_drag.state, event);
         for effect in effects {
             self.apply_app_drag_effect(effect);

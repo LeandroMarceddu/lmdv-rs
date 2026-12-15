@@ -78,10 +78,10 @@
                                 "children": [
                                   {
                                     "bounds": [
-                                      84.0,
-                                      23.3,
-                                      38.5,
-                                      17.5
+                                      8.0,
+                                      8.0,
+                                      114.5,
+                                      48.0
                                     ],
                                     "children": [
                                       {
@@ -100,15 +100,15 @@
                                   },
                                   {
                                     "bounds": [
-                                      130.5,
-                                      23.3,
-                                      554.7,
-                                      17.5
+                                      456.6,
+                                      8.0,
+                                      134.7,
+                                      48.0
                                     ],
                                     "children": [
                                       {
                                         "bounds": [
-                                          348.5,
+                                          464.6,
                                           23.3,
                                           118.7,
                                           17.5
@@ -124,9 +124,9 @@
                                   {
                                     "bounds": [
                                       693.2,
-                                      20.0,
-                                      334.8,
-                                      24.0
+                                      8.0,
+                                      346.8,
+                                      48.0
                                     ],
                                     "children": [
                                       {
@@ -207,7 +207,7 @@
                                       },
                                       {
                                         "bounds": [
-                                          842.2,
+                                          842.1,
                                           20.0,
                                           24.0,
                                           24.0
@@ -220,7 +220,7 @@
                                               "expand"
                                             ],
                                             "bounds": [
-                                              842.2,
+                                              842.1,
                                               20.0,
                                               24.0,
                                               24.0
@@ -245,7 +245,7 @@
                                           "focus"
                                         ],
                                         "bounds": [
-                                          870.2,
+                                          870.1,
                                           20.0,
                                           40.9,
                                           24.0
@@ -368,11 +368,6 @@
                                         ],
                                         "children": [
                                           {
-                                            "actions": [
-                                              "scroll-up",
-                                              "scroll-down",
-                                              "set-scroll-offset"
-                                            ],
                                             "bounds": [
                                               16.0,
                                               62.0,
@@ -382,7 +377,9 @@
                                             "children": [
                                               {
                                                 "actions": [
-                                                  "scroll-into-view"
+                                                  "scroll-up",
+                                                  "scroll-down",
+                                                  "set-scroll-offset"
                                                 ],
                                                 "bounds": [
                                                   16.0,
@@ -393,8 +390,6 @@
                                                 "children": [
                                                   {
                                                     "actions": [
-                                                      "focus",
-                                                      "context-menu",
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
@@ -406,48 +401,65 @@
                                                     "children": [
                                                       {
                                                         "actions": [
-                                                          "click",
+                                                          "focus",
+                                                          "context-menu",
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          216.0,
-                                                          66.0,
-                                                          20.0,
-                                                          20.0
+                                                          16.0,
+                                                          62.0,
+                                                          224.0,
+                                                          28.0
                                                         ],
-                                                        "name": "Close tab",
-                                                        "role": "button"
+                                                        "children": [
+                                                          {
+                                                            "actions": [
+                                                              "click",
+                                                              "scroll-into-view"
+                                                            ],
+                                                            "bounds": [
+                                                              216.0,
+                                                              66.0,
+                                                              20.0,
+                                                              20.0
+                                                            ],
+                                                            "name": "Close tab",
+                                                            "role": "button"
+                                                          }
+                                                        ],
+                                                        "controls": [
+                                                          "shell"
+                                                        ],
+                                                        "description": "2 min read · 278 words",
+                                                        "key": "t-tab-3",
+                                                        "name": "The quiet page",
+                                                        "position": 1,
+                                                        "role": "tab",
+                                                        "states": [
+                                                          "selected"
+                                                        ]
                                                       }
                                                     ],
-                                                    "controls": [
-                                                      "shell"
-                                                    ],
-                                                    "description": "2 min read · 278 words",
-                                                    "key": "t-tab-3",
-                                                    "name": "The quiet page",
-                                                    "position": 1,
-                                                    "role": "tab",
-                                                    "states": [
-                                                      "selected"
-                                                    ]
+                                                    "key": "tabs-list",
+                                                    "name": "Open documents",
+                                                    "role": "tab-list",
+                                                    "setSize": 1
                                                   }
                                                 ],
-                                                "key": "tabs-list",
-                                                "name": "Open documents",
-                                                "role": "tab-list",
-                                                "setSize": 1
+                                                "key": "tabs-scroll",
+                                                "role": "scroll-view",
+                                                "scroll": [
+                                                  0.0,
+                                                  0.0,
+                                                  0.0
+                                                ],
+                                                "states": [
+                                                  "clips"
+                                                ]
                                               }
                                             ],
-                                            "key": "tabs-scroll",
-                                            "role": "scroll-view",
-                                            "scroll": [
-                                              0.0,
-                                              0.0,
-                                              0.0
-                                            ],
-                                            "states": [
-                                              "clips"
-                                            ]
+                                            "key": "tabs-scroll-overflow",
+                                            "role": "group"
                                           },
                                           {
                                             "actions": [
@@ -708,7 +720,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i0",
-                                                                    "name": "headings one to four, with their levels kept for the outline",
                                                                     "position": 1,
                                                                     "role": "list-item"
                                                                   },
@@ -754,7 +765,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i1",
-                                                                    "name": "paragraphs, lists and quotes",
                                                                     "position": 2,
                                                                     "role": "list-item"
                                                                   },
@@ -800,7 +810,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i2",
-                                                                    "name": "fenced code and a GFM table",
                                                                     "position": 3,
                                                                     "role": "list-item"
                                                                   },
@@ -846,7 +855,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i3",
-                                                                    "name": "math, callouts, footnotes and a remembered reading position",
                                                                     "position": 4,
                                                                     "role": "list-item"
                                                                   }
@@ -976,7 +984,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i0",
-                                                                    "name": "Parse the document without blocking the frame Parse the document without blocking the frame",
                                                                     "position": 1,
                                                                     "role": "list-item"
                                                                   },
@@ -1041,7 +1048,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i1",
-                                                                    "name": "Draw formulas with lmdv-math Draw formulas with lmdv-math",
                                                                     "position": 2,
                                                                     "role": "list-item"
                                                                   },
@@ -1106,7 +1112,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i2",
-                                                                    "name": "Make task ticks live in the viewer Make task ticks live in the viewer",
                                                                     "position": 3,
                                                                     "role": "list-item"
                                                                   }
@@ -1959,9 +1964,9 @@
                                                                       "scroll-into-view"
                                                                     ],
                                                                     "bounds": [
-                                                                      806.0,
+                                                                      762.0,
                                                                       1394.6,
-                                                                      46.0,
+                                                                      90.0,
                                                                       24.0
                                                                     ],
                                                                     "children": [
@@ -1972,7 +1977,7 @@
                                                                           "scroll-into-view"
                                                                         ],
                                                                         "bounds": [
-                                                                          808.0,
+                                                                          764.0,
                                                                           1396.6,
                                                                           20.0,
                                                                           20.0
@@ -1989,7 +1994,24 @@
                                                                           "scroll-into-view"
                                                                         ],
                                                                         "bounds": [
-                                                                          830.0,
+                                                                          786.0,
+                                                                          1396.6,
+                                                                          20.0,
+                                                                          20.0
+                                                                        ],
+                                                                        "description": "Edit table",
+                                                                        "key": "table-edit-b15",
+                                                                        "name": "Edit table",
+                                                                        "role": "button"
+                                                                      },
+                                                                      {
+                                                                        "actions": [
+                                                                          "click",
+                                                                          "focus",
+                                                                          "scroll-into-view"
+                                                                        ],
+                                                                        "bounds": [
+                                                                          808.0,
                                                                           1396.6,
                                                                           20.0,
                                                                           20.0
@@ -1997,6 +2019,23 @@
                                                                         "description": "Open preview",
                                                                         "key": "table-preview-b15",
                                                                         "name": "Open preview",
+                                                                        "role": "button"
+                                                                      },
+                                                                      {
+                                                                        "actions": [
+                                                                          "click",
+                                                                          "focus",
+                                                                          "scroll-into-view"
+                                                                        ],
+                                                                        "bounds": [
+                                                                          830.0,
+                                                                          1396.6,
+                                                                          20.0,
+                                                                          20.0
+                                                                        ],
+                                                                        "description": "Table tools",
+                                                                        "key": "table-tools-b15",
+                                                                        "name": "Table tools",
                                                                         "role": "button"
                                                                       }
                                                                     ],
@@ -2237,7 +2276,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i0",
-                                                                    "name": "editing, save and drafts",
                                                                     "position": 1,
                                                                     "role": "list-item"
                                                                   },
@@ -2283,7 +2321,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i1",
-                                                                    "name": "multi-window and session restore",
                                                                     "position": 2,
                                                                     "role": "list-item"
                                                                   },
@@ -2329,7 +2366,6 @@
                                                                       }
                                                                     ],
                                                                     "key": "i2",
-                                                                    "name": "export and the remaining parity extras",
                                                                     "position": 3,
                                                                     "role": "list-item"
                                                                   }
@@ -3299,11 +3335,12 @@
     "role": "window"
   },
   "anim_t": 0.0,
-  "animating": false,
+  "animating": true,
   "dark_system": false,
   "elements": [
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3327,6 +3364,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#f0f1f4ff",
       "focusVisible": false,
@@ -3350,6 +3388,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3374,6 +3413,7 @@
     {
       "backdropBlur": 0.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -3397,6 +3437,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3461,6 +3502,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3507,6 +3549,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3530,6 +3573,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3553,7 +3597,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -3600,6 +3646,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 8.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3646,6 +3693,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3669,8 +3717,10 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -3693,6 +3743,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3717,6 +3768,30 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0",
+      "radius": 0.0,
+      "rect": [
+        8.0,
+        8.0,
+        448.64,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3727,19 +3802,20 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/leading",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0/leading",
       "radius": 0.0,
       "rect": [
-        84.0,
-        23.25,
-        38.54,
-        17.5
+        8.0,
+        8.0,
+        114.54,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -3750,7 +3826,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/leading/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0/leading/#0",
       "radius": 0.0,
       "rect": [
         84.0,
@@ -3761,6 +3837,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "lmdv",
+      "textSize": [
+        38.54,
+        17.5
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3772,7 +3852,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -3785,16 +3867,39 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
       "radius": 0.0,
       "rect": [
-        130.54,
-        23.25,
-        554.69,
-        17.5
+        456.64,
+        8.0,
+        134.73,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/#0",
+      "radius": 0.0,
+      "rect": [
+        456.64,
+        32.0,
+        8.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3810,7 +3915,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
       "radius": 0.0,
       "rect": [
-        348.52,
+        464.64,
         23.25,
         118.73,
         17.5
@@ -3818,6 +3923,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The quiet page",
+      "textSize": [
+        118.73,
+        17.5
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3825,10 +3934,57 @@
         "size": 14.0,
         "tracking": 0.0,
         "weight": 600.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/#2",
+      "radius": 0.0,
+      "rect": [
+        583.37,
+        32.0,
+        8.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 40.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2",
+      "radius": 0.0,
+      "rect": [
+        591.37,
+        8.0,
+        448.64,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3839,19 +3995,20 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing",
       "radius": 0.0,
       "rect": [
         693.23,
-        20.0,
-        334.77,
-        24.0
+        8.0,
+        346.77,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Toggle file browser",
       "expanded": false,
@@ -3866,7 +4023,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-browser",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser",
       "radius": 6.0,
       "rect": [
         693.23,
@@ -3890,7 +4047,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-browser/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser/icon",
       "radius": 0.0,
       "rect": [
         697.23,
@@ -3903,6 +4060,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Open file…",
       "fill": "#00000000",
@@ -3916,7 +4074,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/open-file-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar",
       "radius": 6.0,
       "rect": [
         721.23,
@@ -3940,7 +4098,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/open-file-toolbar/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar/icon",
       "radius": 0.0,
       "rect": [
         725.23,
@@ -3953,6 +4111,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Edit",
       "expanded": false,
@@ -3967,7 +4126,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/edit-toggle",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle",
       "radius": 6.0,
       "rect": [
         749.23,
@@ -3991,7 +4150,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/edit-toggle/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle/icon",
       "radius": 0.0,
       "rect": [
         753.23,
@@ -4004,6 +4163,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "description": "Save",
       "fill": "#00000000",
@@ -4017,7 +4177,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/save-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar",
       "radius": 6.0,
       "rect": [
         777.23,
@@ -4030,6 +4190,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -4041,7 +4202,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/save-toolbar/label",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar/label",
       "radius": 0.0,
       "rect": [
         789.23,
@@ -4052,6 +4213,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Save",
+      "textSize": [
+        31.91,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4073,7 +4238,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toolbar-separator-1",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-1",
       "radius": 0.0,
       "rect": [
         837.14,
@@ -4086,6 +4251,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4096,7 +4262,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger",
       "radius": 0.0,
       "rect": [
         842.14,
@@ -4109,6 +4275,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Share menu",
       "expanded": false,
@@ -4123,7 +4290,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger/share",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share",
       "radius": 6.0,
       "rect": [
         842.14,
@@ -4147,7 +4314,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger/share/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share/icon",
       "radius": 0.0,
       "rect": [
         846.14,
@@ -4160,6 +4327,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "description": "Reading settings",
       "fill": "#00000000",
@@ -4173,7 +4341,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/reading-settings-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar",
       "radius": 6.0,
       "rect": [
         870.14,
@@ -4186,6 +4354,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -4196,7 +4365,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/reading-settings-toolbar/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar/#0",
       "radius": 0.0,
       "rect": [
         882.14,
@@ -4207,6 +4376,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Aa",
+      "textSize": [
+        16.86,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4218,6 +4391,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Keep on top of other windows",
       "expanded": false,
@@ -4232,7 +4406,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/pin-toggle",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle",
       "radius": 6.0,
       "rect": [
         915.0,
@@ -4256,7 +4430,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/pin-toggle/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle/icon",
       "radius": 0.0,
       "rect": [
         919.0,
@@ -4279,7 +4453,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toolbar-separator-2",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-2",
       "radius": 0.0,
       "rect": [
         943.0,
@@ -4292,6 +4466,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Keyboard shortcuts",
       "fill": "#00000000",
@@ -4305,7 +4480,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/help",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help",
       "radius": 6.0,
       "rect": [
         948.0,
@@ -4329,7 +4504,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/help/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help/icon",
       "radius": 0.0,
       "rect": [
         952.0,
@@ -4342,6 +4517,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Toggle outline",
       "expanded": true,
@@ -4356,7 +4532,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-outline",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline",
       "radius": 6.0,
       "rect": [
         976.0,
@@ -4380,7 +4556,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-outline/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline/icon",
       "radius": 0.0,
       "rect": [
         980.0,
@@ -4393,6 +4569,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Settings",
       "expanded": false,
@@ -4407,7 +4584,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/settings-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar",
       "radius": 6.0,
       "rect": [
         1004.0,
@@ -4431,7 +4608,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/settings-toolbar/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar/icon",
       "radius": 0.0,
       "rect": [
         1008.0,
@@ -4444,6 +4621,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4467,6 +4645,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4490,6 +4669,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4513,17 +4693,18 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
       "focused": false,
       "inert": false,
-      "key": "tabs-scroll",
+      "key": "tabs-scroll-overflow",
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow",
       "radius": 0.0,
       "rect": [
         16.0,
@@ -4536,6 +4717,32 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "clips": true,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "tabs-scroll",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        224.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4547,7 +4754,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list",
       "radius": 0.0,
       "rect": [
         16.0,
@@ -4560,6 +4767,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "2 min read · 278 words",
       "fill": "#00000000",
@@ -4574,7 +4782,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3",
       "radius": 0.0,
       "rect": [
         16.0,
@@ -4587,6 +4795,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#14161b1f",
       "focusVisible": false,
@@ -4597,7 +4806,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill",
       "radius": 6.0,
       "rect": [
         16.0,
@@ -4610,6 +4819,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4620,7 +4830,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/avatar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/avatar",
       "radius": 0.0,
       "rect": [
         22.0,
@@ -4644,7 +4854,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/avatar/tab-clipboard-tab-3",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/avatar/tab-clipboard-tab-3",
       "radius": 0.0,
       "rect": [
         22.0,
@@ -4657,6 +4867,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4667,7 +4878,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/title",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/title",
       "radius": 0.0,
       "rect": [
         44.0,
@@ -4680,6 +4891,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4691,7 +4903,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/title/label",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/title/label",
       "radius": 0.0,
       "rect": [
         44.0,
@@ -4701,7 +4913,12 @@
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "The quiet page  2 min read",
+      "text": "⁨The quiet page  2 min read⁩",
+      "textCut": true,
+      "textSize": [
+        176.7,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4709,7 +4926,8 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
@@ -4723,7 +4941,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status",
       "radius": 0.0,
       "rect": [
         216.0,
@@ -4746,7 +4964,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/ground",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/ground",
       "radius": 0.0,
       "rect": [
         216.0,
@@ -4759,6 +4977,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4769,7 +4988,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close",
       "radius": 0.0,
       "rect": [
         216.0,
@@ -4782,6 +5001,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4792,7 +5012,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0",
       "radius": 4.0,
       "rect": [
         216.0,
@@ -4816,7 +5036,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0/icon",
       "radius": 0.0,
       "rect": [
         218.0,
@@ -4829,6 +5049,101 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "overflow-start",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-start",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-start/#0",
+      "radius": 0.0,
+      "rect": [
+        22.0,
+        68.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "overflow-end",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-end",
+      "radius": 0.0,
+      "rect": [
+        212.0,
+        62.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-end/#0",
+      "radius": 0.0,
+      "rect": [
+        218.0,
+        68.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "New tab",
       "fill": "#00000000",
@@ -4880,6 +5195,29 @@
     {
       "backdropBlur": 0.0,
       "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "tabs-list-incoming-dwell",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-list-incoming-dwell",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        1.0,
+        1.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
       "fill": "#00000021",
       "focusVisible": false,
       "focusable": false,
@@ -4902,6 +5240,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4925,6 +5264,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4948,7 +5288,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -4971,6 +5313,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4994,6 +5337,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5017,6 +5361,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5040,6 +5385,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5063,6 +5409,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5086,6 +5433,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "The quiet page",
+      "textSize": [
+        257.8,
+        39.52
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5097,6 +5448,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 206.52,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5120,6 +5472,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 206.52,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5142,6 +5495,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A native Markdown reader should disappear while you read. This page is parsed by lmdv-md on a background job and drawn by lmdv-render: the same pipeline that renders every file the reader opens.",
+      "textSize": [
+        660.7,
+        81.6
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5153,6 +5510,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 338.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5176,6 +5534,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 338.13,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -5200,6 +5559,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "What this page shows",
+      "textSize": [
+        278.62,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5211,6 +5574,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5234,6 +5598,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5257,6 +5622,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5280,6 +5646,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -5301,6 +5668,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "•",
+      "textSize": [
+        9.44,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5312,6 +5683,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5335,6 +5707,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5357,6 +5730,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 393.74,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5379,6 +5753,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "headings one to four, with their levels kept for the outline",
+      "textSize": [
+        462.86,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5390,6 +5768,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 422.95,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5413,6 +5792,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 422.95,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -5434,6 +5814,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "•",
+      "textSize": [
+        9.44,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5445,6 +5829,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 422.95,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5468,6 +5853,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 422.95,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5490,6 +5876,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 422.95,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5512,6 +5899,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "paragraphs, lists and quotes",
+      "textSize": [
+        228.34,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5523,6 +5914,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 452.15,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5546,6 +5938,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 452.15,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -5567,6 +5960,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "•",
+      "textSize": [
+        9.44,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5578,6 +5975,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 452.15,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5601,6 +5999,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 452.15,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5623,6 +6022,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 452.15,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5645,6 +6045,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "fenced code and a GFM table",
+      "textSize": [
+        234.27,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5656,6 +6060,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 481.35,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5679,6 +6084,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 481.35,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -5700,6 +6106,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "•",
+      "textSize": [
+        9.44,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5711,6 +6121,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 481.35,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5734,6 +6145,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 481.35,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5756,6 +6168,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 481.35,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5778,6 +6191,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "math, callouts, footnotes and a remembered reading position",
+      "textSize": [
+        492.84,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5789,6 +6206,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 520.55,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5812,6 +6230,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 520.55,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5834,6 +6253,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Task checkboxes render in the viewer; ticking them writes the file once the editor slice lands.",
+      "textSize": [
+        652.86,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5845,6 +6268,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 592.14,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5868,6 +6292,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 592.14,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5891,6 +6316,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 592.14,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5914,6 +6340,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 592.14,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5936,6 +6363,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 592.14,
       "blur": 0.0,
       "borderColor": "#0e66c8ff",
       "fill": "#0e66c8ff",
@@ -5984,6 +6412,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 594.95,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6007,6 +6436,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 594.95,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6029,6 +6459,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 594.95,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6051,6 +6482,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Parse the document without blocking the frame",
+      "textSize": [
+        382.04,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6062,6 +6497,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 621.34,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6085,6 +6521,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 621.34,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6107,6 +6544,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 621.34,
       "blur": 0.0,
       "borderColor": "#0e66c8ff",
       "fill": "#0e66c8ff",
@@ -6155,6 +6593,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 624.16,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6178,6 +6617,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 624.16,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6200,6 +6640,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 624.16,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6222,6 +6663,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Draw formulas with lmdv-math",
+      "textSize": [
+        238.79,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6233,6 +6678,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 650.55,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6256,6 +6702,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 650.55,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6278,6 +6725,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 650.55,
       "blur": 0.0,
       "borderColor": "#606369ff",
       "fill": "#00000000",
@@ -6326,6 +6774,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 653.36,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6349,6 +6798,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 653.36,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6371,6 +6821,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 653.36,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6393,6 +6844,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Make task ticks live in the viewer",
+      "textSize": [
+        265.77,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6404,6 +6859,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 720.06,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6427,6 +6883,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 720.06,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6450,6 +6907,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "A first section",
+      "textSize": [
+        147.05,
+        24.31
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6461,6 +6922,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 754.88,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6484,6 +6946,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 754.88,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6506,6 +6969,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The reading column is 760 points wide, with generous side padding. Long lines wrap at the column, not at the window. Inline math such as ￼ sits in the line, and a display formula gets its own centred row:",
+      "textSize": [
+        632.77,
+        81.6
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6517,6 +6984,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 885.63,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6540,6 +7008,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 885.63,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6564,7 +7033,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 885.63,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -6587,6 +7058,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 885.63,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6631,6 +7103,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 941.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6654,6 +7127,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 941.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6677,6 +7151,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "A fourth-level heading",
+      "textSize": [
+        202.36,
+        20.8
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6688,6 +7166,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 973.43,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6711,6 +7190,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 973.43,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6733,6 +7213,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Fourth-level headings are the deepest the outline lists (O-01).",
+      "textSize": [
+        495.59,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6744,6 +7228,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1039.23,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6767,6 +7252,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1039.23,
       "blur": 0.0,
       "borderColor": "#116bb5ff",
       "fill": "#f8f9fbff",
@@ -6792,6 +7278,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1039.23,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6838,6 +7325,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1036.13,
       "blur": 0.0,
       "color": "#116bb5ff",
       "fill": "#00000000",
@@ -6859,6 +7347,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Note",
+      "textSize": [
+        40.2,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6870,6 +7362,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1071.84,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6893,6 +7386,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1071.84,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6915,6 +7409,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1071.84,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6937,6 +7432,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The outline is a map of the page, not a second table of contents.",
+      "textSize": [
+        519.51,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6948,6 +7447,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1123.04,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6971,6 +7471,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1123.04,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6993,6 +7494,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A footnote reference follows this sentence.1",
+      "textSize": [
+        350.66,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7004,6 +7509,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1185.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7027,6 +7533,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1185.74,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#f0f1f4ff",
@@ -7051,6 +7558,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1185.74,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7073,6 +7581,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1185.74,
       "blur": 0.0,
       "color": "#606369cc",
       "fill": "#00000000",
@@ -7095,6 +7604,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "rust",
+      "textSize": [
+        23.5,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7106,6 +7619,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1185.74,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#14161b21",
@@ -7127,6 +7641,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Copy",
+      "textSize": [
+        30.45,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7138,7 +7656,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1213.24,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -7161,6 +7681,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1213.24,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7183,6 +7704,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "fn main() {\n    println!(\"the reader is native\");\n}",
+      "textSize": [
+        299.7,
+        62.77
+      ],
       "textStyle": {
         "family": "Noto Sans Mono",
         "italic": false,
@@ -7194,6 +7719,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1346.02,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7217,6 +7743,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1346.02,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -7241,6 +7768,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "A table",
+      "textSize": [
+        89.87,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7252,6 +7783,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7275,6 +7807,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7298,6 +7831,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7323,6 +7857,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#14161b21",
@@ -7347,6 +7882,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7371,6 +7907,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7393,6 +7930,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Surface",
+      "textSize": [
+        68.9,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7404,6 +7945,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7427,6 +7969,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1415.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7449,6 +7992,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "State",
+      "textSize": [
+        48.47,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7460,6 +8007,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7483,6 +8031,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7506,6 +8055,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7530,6 +8080,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7552,6 +8103,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Parser",
+      "textSize": [
+        50.07,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7563,6 +8118,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7586,6 +8142,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1452.84,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7608,6 +8165,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "lmdv-md",
+      "textSize": [
+        60.48,
+        27.2
+      ],
       "textStyle": {
         "family": "Noto Sans Mono",
         "italic": false,
@@ -7619,6 +8180,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1490.54,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7643,6 +8205,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1490.54,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7667,6 +8230,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1490.54,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7689,6 +8253,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Renderer",
+      "textSize": [
+        73.03,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7700,6 +8268,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1490.54,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7723,6 +8292,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1490.54,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7745,6 +8315,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "lmdv-render",
+      "textSize": [
+        95.05,
+        27.2
+      ],
       "textStyle": {
         "family": "Noto Sans Mono",
         "italic": false,
@@ -7756,6 +8330,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1528.24,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7780,6 +8355,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1528.24,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7804,6 +8380,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1528.24,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7826,6 +8403,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Editor",
+      "textSize": [
+        47.35,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7837,6 +8418,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1528.24,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7860,6 +8442,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1528.24,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7882,6 +8465,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "P3",
+      "textSize": [
+        19.83,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7893,6 +8480,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1414.63,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#f0f1f4ff",
@@ -7907,9 +8495,9 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15",
       "radius": 8.0,
       "rect": [
-        806.0,
+        762.0,
         1394.63,
-        46.0,
+        90.0,
         24.0
       ],
       "role": "group",
@@ -7917,6 +8505,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1414.63,
       "blur": 0.0,
       "description": "Copy table (for Excel)",
       "fill": "#00000000",
@@ -7933,7 +8522,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-copy-b15",
       "radius": 4.0,
       "rect": [
-        808.0,
+        764.0,
         1396.63,
         20.0,
         20.0
@@ -7957,7 +8546,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-copy-b15/icon",
       "radius": 0.0,
       "rect": [
-        810.0,
+        766.0,
         1398.63,
         16.0,
         16.0
@@ -7967,6 +8556,58 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1414.63,
+      "blur": 0.0,
+      "description": "Edit table",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Edit table",
+      "inert": false,
+      "key": "table-edit-b15",
+      "label": "Edit table",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-edit-b15",
+      "radius": 4.0,
+      "rect": [
+        786.0,
+        1396.63,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#606369ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-edit-b15/icon",
+      "radius": 0.0,
+      "rect": [
+        788.0,
+        1398.63,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 1414.63,
       "blur": 0.0,
       "description": "Open preview",
       "fill": "#00000000",
@@ -7983,7 +8624,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-preview-b15",
       "radius": 4.0,
       "rect": [
-        830.0,
+        808.0,
         1396.63,
         20.0,
         20.0
@@ -8007,6 +8648,57 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-preview-b15/icon",
       "radius": 0.0,
       "rect": [
+        810.0,
+        1398.63,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 1414.63,
+      "blur": 0.0,
+      "description": "Table tools",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": true,
+      "focused": false,
+      "help": "Table tools",
+      "inert": false,
+      "key": "table-tools-b15",
+      "label": "Table tools",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-tools-b15",
+      "radius": 4.0,
+      "rect": [
+        830.0,
+        1396.63,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#606369ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b15/table-block-b15/table-actions-b15/table-tools-b15/icon",
+      "radius": 0.0,
+      "rect": [
         832.0,
         1398.63,
         16.0,
@@ -8017,6 +8709,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1604.45,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8040,6 +8733,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1604.45,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8063,6 +8757,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Another nested section",
+      "textSize": [
+        246.35,
+        24.31
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8074,6 +8772,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1639.26,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8097,6 +8796,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1639.26,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8119,6 +8819,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A table keeps its header while the page scrolls.",
+      "textSize": [
+        378.09,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8130,6 +8834,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1716.46,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8153,6 +8858,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1716.46,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -8177,6 +8883,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Reading positions",
+      "textSize": [
+        226.54,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8188,6 +8898,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1764.08,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8211,6 +8922,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1764.08,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8233,6 +8945,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The viewport remembers where you stopped. Switching tabs keeps each document’s place, and reopening a file returns to it.",
+      "textSize": [
+        583.18,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8244,6 +8960,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1857.98,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8267,6 +8984,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1857.98,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8290,6 +9008,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "What comes next",
+      "textSize": [
+        182.75,
+        24.31
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8301,6 +9023,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8324,6 +9047,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8347,6 +9071,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8370,6 +9095,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8391,6 +9117,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "1.",
+      "textSize": [
+        15.27,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8402,6 +9132,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8425,6 +9156,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8447,6 +9179,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1900.79,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8469,6 +9202,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "editing, save and drafts",
+      "textSize": [
+        189.86,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8480,6 +9217,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1929.99,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8503,6 +9241,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1929.99,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8524,6 +9263,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2.",
+      "textSize": [
+        15.27,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8535,6 +9278,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1929.99,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8558,6 +9302,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1929.99,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8580,6 +9325,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1929.99,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8602,6 +9348,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "multi-window and session restore",
+      "textSize": [
+        268.49,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8613,6 +9363,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1959.2,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8636,6 +9387,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1959.2,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8657,6 +9409,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "3.",
+      "textSize": [
+        15.27,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8668,6 +9424,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1959.2,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8691,6 +9448,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1959.2,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8713,6 +9471,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 1959.2,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8735,6 +9494,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "export and the remaining parity extras",
+      "textSize": [
+        311.16,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8746,6 +9509,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2036.4,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8769,6 +9533,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2036.4,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -8793,6 +9558,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Seven",
+      "textSize": [
+        77.07,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8804,6 +9573,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2084.02,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8827,6 +9597,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2084.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8849,6 +9620,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A seventh section.",
+      "textSize": [
+        147.88,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8860,6 +9635,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2150.72,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8883,6 +9659,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2150.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8906,6 +9683,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Seven point one",
+      "textSize": [
+        171.09,
+        24.31
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8917,6 +9698,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2185.53,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8940,6 +9722,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2185.53,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8962,6 +9745,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A nested section.",
+      "textSize": [
+        138.42,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8973,6 +9760,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2262.73,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8996,6 +9784,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2262.73,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -9020,6 +9809,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Eight",
+      "textSize": [
+        65.67,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9031,6 +9824,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2310.35,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9054,6 +9848,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2310.35,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9076,6 +9871,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "An eighth section.",
+      "textSize": [
+        144.97,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9087,6 +9886,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2387.55,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9110,6 +9910,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2387.55,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -9134,6 +9935,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Nine",
+      "textSize": [
+        57.57,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9145,6 +9950,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2435.17,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9168,6 +9974,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2435.17,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9190,6 +9997,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A ninth section.",
+      "textSize": [
+        124.97,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9201,6 +10012,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2512.38,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9224,6 +10036,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2512.38,
       "blur": 0.0,
       "borderColor": "#00000021",
       "color": "#1a1c1fff",
@@ -9248,6 +10061,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Ten",
+      "textSize": [
+        43.45,
+        29.12
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9259,6 +10076,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2559.99,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9282,6 +10100,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2559.99,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9304,6 +10123,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A tenth section closes the page.",
+      "textSize": [
+        257.52,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9315,6 +10138,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2588.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9338,6 +10162,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2588.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9385,6 +10210,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2620.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9408,6 +10234,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2620.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9432,6 +10259,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2620.7,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -9453,6 +10281,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "1.",
+      "textSize": [
+        11.45,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9464,6 +10296,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2623.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9487,6 +10320,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2623.7,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9509,6 +10343,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2623.7,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9531,6 +10366,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Footnotes are collected at the end with their backlinks.",
+      "textSize": [
+        441.27,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9542,6 +10381,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 2620.7,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#14161b21",
@@ -9563,6 +10403,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "↩",
+      "textSize": [
+        10.05,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9575,6 +10419,445 @@
     {
       "backdropBlur": 0.0,
       "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap",
+      "radius": 0.0,
+      "rect": [
+        1032.0,
+        97.0,
+        8.0,
+        795.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-0",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-0",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        97.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-1",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-1",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        150.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00792fff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-2",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-2",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        238.34,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00792fff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-3",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-3",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        247.16,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00792fff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-4",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-4",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        256.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-5",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-5",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        273.66,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-6",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-6",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        362.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#606369ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-7",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-7",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        441.5,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-8",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-8",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        494.5,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-9",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-9",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        512.16,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-10",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-10",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        565.16,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-11",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-11",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        600.5,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-12",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-12",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        644.66,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-13",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-13",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        715.34,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-14",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-14",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        750.66,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-15",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-15",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        786.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-16",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-16",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        821.34,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "article-minimap-tick-17",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-17",
+      "radius": 1.0,
+      "rect": [
+        1033.0,
+        856.66,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 8.0,
+      "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9598,6 +10881,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9621,6 +10905,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9644,6 +10929,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9667,6 +10953,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9690,6 +10977,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "description": "13 items",
       "fill": "#00000000",
@@ -9715,6 +11003,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9738,6 +11027,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -9759,6 +11049,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Outline",
+      "textSize": [
+        43.41,
+        18.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9766,10 +11060,12 @@
         "size": 12.0,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 28.0,
       "blur": 0.0,
       "color": "#606369cc",
       "fill": "#00000000",
@@ -9792,6 +11088,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "13",
+      "textSize": [
+        15.27,
+        18.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9826,6 +11126,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 52.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9849,7 +11150,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 52.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9894,6 +11197,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 56.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9917,6 +11221,10 @@
       "role": "textbox",
       "scale": 1.0,
       "text": "",
+      "textSize": [
+        0.0,
+        16.0
+      ],
       "textStyle": {
         "italic": false,
         "lineHeight": 16.0,
@@ -9927,6 +11235,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 60.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9974,7 +11283,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 92.5,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9997,6 +11308,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 92.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10021,6 +11333,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 92.5,
       "blur": 0.0,
       "fill": "#14161b1f",
       "focusVisible": false,
@@ -10046,6 +11359,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 92.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -10068,6 +11382,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The quiet page",
+      "textSize": [
+        98.11,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10075,10 +11393,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 120.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10103,6 +11423,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 120.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10125,6 +11446,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "What this page shows",
+      "textSize": [
+        143.12,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10132,10 +11457,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 148.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10160,6 +11487,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 148.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10182,6 +11510,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A first section",
+      "textSize": [
+        89.38,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10189,10 +11521,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 176.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10217,6 +11551,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 176.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10239,6 +11574,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A fourth-level heading",
+      "textSize": [
+        144.77,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10246,10 +11585,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 204.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10274,6 +11615,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 204.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10296,6 +11638,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A table",
+      "textSize": [
+        45.95,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10303,10 +11649,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 232.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10331,6 +11679,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 232.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10353,6 +11702,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Another nested section",
+      "textSize": [
+        151.21,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10360,10 +11713,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 260.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10388,6 +11743,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 260.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10410,6 +11766,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Reading positions",
+      "textSize": [
+        115.17,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10417,10 +11777,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 288.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10445,6 +11807,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 288.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10467,6 +11830,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "What comes next",
+      "textSize": [
+        113.76,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10474,10 +11841,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 316.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10502,6 +11871,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 316.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10524,6 +11894,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Seven",
+      "textSize": [
+        40.19,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10531,10 +11905,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 344.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10559,6 +11935,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 344.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10581,6 +11958,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Seven point one",
+      "textSize": [
+        105.8,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10588,10 +11969,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 372.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10616,6 +11999,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 372.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10638,6 +12022,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Eight",
+      "textSize": [
+        33.41,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10645,10 +12033,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 400.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10673,6 +12063,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 400.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10695,6 +12086,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Nine",
+      "textSize": [
+        29.58,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10702,10 +12097,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 428.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -10730,6 +12127,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 428.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -10752,6 +12150,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Ten",
+      "textSize": [
+        21.97,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -10759,7 +12161,8 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,

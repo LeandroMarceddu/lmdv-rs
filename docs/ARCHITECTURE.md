@@ -98,19 +98,19 @@ lmdv attaches images with `El::inline_image` and exposes `MathImage`. Seven smal
 local rune-kit patches at `39a8c3fb` carry T-01/T-03/D-04; upstream feature tests
 and the patch proof both run.
 
-Root `[patch.crates-io]` must repeat Rune's eight vendored crates:
+Root `[patch.crates-io]` must repeat Rune's five vendored crates:
 
 ```toml
 [patch.crates-io]
+wgpu = { path = "vendor/rune/vendor/wgpu" }
 wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
 naga = { path = "vendor/rune/vendor/naga" }
 winit = { path = "vendor/rune/vendor/winit" }
-sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
 parley_engine = { path = "vendor/rune/vendor/parley_engine" }
-accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
-accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }
-accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
 ```
+
+Rune's accesskit adapters and `resvg`/`usvg` are path dependencies inside Rune's
+own manifests, not root patches.
 
 ## 5. Core domain model
 

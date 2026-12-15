@@ -223,7 +223,7 @@ fn surface_renderer_shares_cache_between_prepare_and_surface_texture() {
     assert_eq!(renderer.cached_import_count(), 0);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[test]
 fn surface_importer_imports_macos_iosurface_pixel_buffer_zero_copy() {
     let Some(gpu) = Gpu::headless_wgpu() else { return };
@@ -602,7 +602,7 @@ pub(super) fn headless_wgpu_with_16bit_norm() -> Option<(wgpu::Device, wgpu::Que
             .using_resolution(adapter_limits.clone())
             .using_alignment(adapter_limits)
     };
-    pollster::block_on(pick.adapter.request_device(&wgpu::DeviceDescriptor {
+    rune_core::task::block_on(pick.adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("rune-media-p010-test"),
         required_features,
         required_limits,

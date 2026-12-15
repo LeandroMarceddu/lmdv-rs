@@ -70,6 +70,8 @@ pub(crate) use family_names::{
     emoji_family_list, family_list, named_list, named_list_uses_system_mono, names_system_mono,
     present_families,
 };
+#[cfg(test)]
+pub(crate) use family_names::family_list_for;
 use script_fallbacks::{is_cjk, shared_primary_family_ids};
 #[cfg(test)]
 use script_fallbacks::register_system_cjk;
@@ -246,7 +248,7 @@ impl Fallbacks {
 
 /// Characters no font is looked up for: controls, joiners, bidi marks, variation selectors,
 /// tags and private-use icons (an app's icon font has them or nothing does).
-fn needs_no_font(ch: char) -> bool {
+pub(crate) fn needs_no_font(ch: char) -> bool {
     ch.is_control()
         || matches!(ch as u32,
             0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF
@@ -340,16 +342,46 @@ impl TextSystem {
         }
         #[cfg(target_vendor = "apple")]
         if !self.fallbacks.slot_fallback && !self.fallbacks.symbols {
-            self.fallbacks.slot_fallback = true;
-            self.load_font_files(core_text::family_files(SLOT_FALLBACK_FAMILIES));
-            for name in self.present_font_families(SLOT_FALLBACK_FAMILIES) {
-                self.push_symbol_family(name, false);
-            }
+            let _ = self.load_slot_fallback_maybe_async();
         }
         #[cfg(not(any(windows, target_vendor = "apple")))]
         if !self.fallbacks.symbols {
             let _ = self.load_symbol_families_maybe_async(false);
         }
+    }
+
+    #[cfg(target_vendor = "apple")]
+    pub(super) fn finish_slot_fallback(&mut self, source: FontSource) -> bool {
+        let was_pending = self.fallbacks.async_load.mark_loaded(async_load::FallbackSlot::SlotFallback);
+        self.fallbacks.slot_fallback = true;
+        self.load_font_source(source);
+        for name in self.present_font_families(SLOT_FALLBACK_FAMILIES) {
+            self.push_symbol_family(name, false);
+        }
+        was_pending
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn load_slot_fallback_maybe_async(&mut self) -> bool {
+        if self.fallbacks.slot_fallback || self.fallbacks.symbols {
+            return true;
+        }
+        if self.is_slot_pending(async_load::FallbackSlot::SlotFallback) {
+            return false;
+        }
+        let cached =
+            dispatch::try_cached_family_entries(SLOT_FALLBACK_FAMILIES).map(FontSource::Preloaded);
+        self.resolve_three_tier(
+            Some(async_load::FallbackSlot::SlotFallback),
+            (),
+            cached,
+            |_, ()| async_load::FallbackJob::SlotFallback,
+            |()| FontSource::Paths(core_text::family_files(SLOT_FALLBACK_FAMILIES)),
+            |ts, src| {
+                ts.finish_slot_fallback(src);
+                false
+            },
+        )
     }
 
     /// Adds `name` to `symbol_families`, keeping colour emoji families at the end so a symbol

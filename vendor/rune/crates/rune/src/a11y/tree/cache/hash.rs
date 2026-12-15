@@ -4,7 +4,7 @@
 use std::hash::{Hash, Hasher};
 
 use accesskit::Role;
-use rustc_hash::FxHasher;
+use rune_core::fx::FxHasher;
 
 use super::super::super::node::A11yModalMask;
 use super::super::{Slot, Walk, scroll};
@@ -169,6 +169,7 @@ pub(super) fn step_child_inh(
     up: &InhState,
     post: Walk,
     slots: &[Slot],
+    has_exiting: bool,
 ) -> InhState {
     let nodes = view.nodes();
     let pn = &nodes[p];
@@ -177,7 +178,8 @@ pub(super) fn step_child_inh(
         ..post
     };
     let p_role = (slots[post.slot].element == Some(p)).then_some(slots[post.slot].role);
-    scroll::enter(view, p, p_role, &mut cw);
+    let anc_exiting = up.flags.has(InhFlags::ANC_EXITING) || (has_exiting && view.is_exiting(pn.id));
+    scroll::enter_with_exiting(view, p, p_role, anc_exiting, &mut cw);
     let anc_a11y_disabled = up.flags.has(InhFlags::ANC_A11Y_DISABLED) || pn.a11y.disabled;
     let anc_secondary_press = view.allowed(p)
         && ((!(pn.input.is_some() && anc_a11y_disabled)
@@ -213,7 +215,7 @@ pub(super) fn step_child_inh(
     if up.flags.has(InhFlags::ANC_INVISIBLE) || pn.inert() || pn.hidden() || pn.vis.opacity <= 0.0 {
         raw |= InhFlags::ANC_INVISIBLE;
     }
-    if up.flags.has(InhFlags::ANC_EXITING) || view.is_exiting(pn.id) {
+    if anc_exiting {
         raw |= InhFlags::ANC_EXITING;
     }
     if up.flags.has(InhFlags::ANC_READ_ONLY) || pn.a11y.more.as_ref().is_some_and(|m| m.read_only) {
@@ -245,6 +247,10 @@ pub(super) fn step_child_inh(
 
 #[inline]
 pub(super) fn input_focus_hash(view: SemanticView<'_>, n: &Node) -> u64 {
+    crate::runtime::hooks::a11y_input_focus_hash(view, n)
+}
+
+pub(crate) fn input_focus_hash_impl(view: SemanticView<'_>, n: &Node) -> u64 {
     let Some(input) = n.input.as_deref() else {
         return 0;
     };
@@ -252,7 +258,7 @@ pub(super) fn input_focus_hash(view: SemanticView<'_>, n: &Node) -> u64 {
     let mut h = FxHasher::default();
     let spell_state = (!e.is_secure() && input.spellcheck).then(|| {
         (
-            crate::spell::revision(),
+            crate::runtime::hooks::spell_revision(),
             if e.focused {
                 view.spell_pause_caret(&n.path, e.range())
             } else {
@@ -322,6 +328,7 @@ pub(super) fn node_geom_hash(
     modal_mask: Option<&A11yModalMask>,
     has_sticky: bool,
     is_exiting: bool,
+    in_scene: bool,
     entering_shift: [f64; 2],
     is_tf: bool,
     in_sticky: bool,
@@ -383,7 +390,7 @@ pub(super) fn node_geom_hash(
     let has_sticky_own = view.has_anchor(i) || (has_sticky && view.has_sticky_at(i));
     pack_bits(&[
         is_exiting,
-        view.scene_contains(n.id),
+        in_scene,
         n.is_moved_stub(),
         has_sticky_own,
         modal_mask.is_none_or(|m| m.visible(i)),

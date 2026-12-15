@@ -14,6 +14,7 @@ use super::*;
 pub use copy_rect::{CopyRect, clamp_copy_rect};
 pub use retention::{BACKDROP_IDLE_FRAMES, BackdropRetention, BackdropRetentionEffect, BackdropRetentionEvent};
 pub use split::SplitFailure;
+pub(crate) use split::report_missing_backdrop_copy_usage;
 
 pub struct Backdrop {
     pub format: wgpu::TextureFormat,
@@ -159,6 +160,8 @@ pub struct BorrowedPass<'a, 'p> {
     /// Non-zero pyramid epoch that `draw_backdrop_blur` may composite directly inside this
     /// partial-damage pass without splitting (`ActivePass::split`).
     cached_blur_epoch: Option<u64>,
+    /// Set once any `draw_backdrop_blur` in this pass sampled the cached pyramid directly.
+    reused_blur: bool,
     /// Tracked GPU bindings and last applied scissor for pass-wide deduplication.
     render_state: PassRenderState,
 }
@@ -195,6 +198,13 @@ pub struct OpenPass<'a, 'p> {
     /// ID of the `backdrop_blur` batch whose shared pyramid was most recently encoded in this
     /// pass. Cleared whenever the pass splits again (for another blur batch or an effect hook).
     pub blur_batch: Option<u32>,
+    /// Non-zero pyramid epoch that `draw_backdrop_blur` may composite directly inside this
+    /// whole-frame pass without splitting (`ActivePass::split`).
+    pub cached_blur_epoch: Option<u64>,
+    /// Canonicalized `LoadOp::Clear` color bits for an unsplit whole-frame root pass.
+    pub root_clear_bits: Option<[u64; 4]>,
+    /// Set once any `draw_backdrop_blur` in this pass sampled the cached pyramid directly.
+    pub reused_blur: bool,
     /// Tracked GPU bindings and last applied scissor for pass-wide deduplication.
     render_state: PassRenderState,
 }
@@ -209,6 +219,7 @@ impl<'a, 'p> ActivePass<'a, 'p> {
                 opaque: false,
                 unscaled_viewport: false,
                 cached_blur_epoch: None,
+                reused_blur: false,
                 render_state: PassRenderState::default(),
             },
         }
@@ -224,6 +235,7 @@ impl<'a, 'p> ActivePass<'a, 'p> {
                 opaque: false,
                 unscaled_viewport: false,
                 cached_blur_epoch: None,
+                reused_blur: false,
                 render_state: PassRenderState::default(),
             },
         }
@@ -252,6 +264,9 @@ impl<'a, 'p> ActivePass<'a, 'p> {
             opaque: false,
             unscaled_viewport: false,
             blur_batch: None,
+            cached_blur_epoch: None,
+            root_clear_bits: None,
+            reused_blur: false,
             render_state: PassRenderState::default(),
         })
     }
@@ -299,18 +314,65 @@ impl<'a, 'p> ActivePass<'a, 'p> {
         }
     }
 
-    /// Allows a partial-damage `Borrowed` pass to composite cached `BackdropBlur` tiles matching
-    /// `epoch` directly without splitting.
+    /// Allows a `Borrowed` partial-damage pass or an `Owned` whole-frame pass to composite
+    /// cached `BackdropBlur` tiles matching `epoch` directly without splitting.
     pub fn with_cached_blur_epoch(mut self, epoch: Option<u64>) -> Self {
-        if let ActivePass::Borrowed { state } = &mut self { state.cached_blur_epoch = epoch; }
+        match &mut self {
+            ActivePass::Borrowed { state } => state.cached_blur_epoch = epoch,
+            ActivePass::Owned(owned) => owned.cached_blur_epoch = epoch,
+            ActivePass::Parked => {}
+        }
         self
     }
 
-    /// Cached `BackdropBlur` pyramid epoch reusable inside this `Borrowed` pass, if any.
+    /// Cached `BackdropBlur` pyramid epoch reusable inside this pass, if any.
     pub fn cached_blur_epoch(&self) -> Option<u64> {
         match self {
             ActivePass::Borrowed { state } => state.cached_blur_epoch,
-            ActivePass::Owned(_) | ActivePass::Parked => None,
+            ActivePass::Owned(owned) => owned.cached_blur_epoch,
+            ActivePass::Parked => None,
+        }
+    }
+
+    /// Records the canonicalized `LoadOp::Clear` color bits for an unsplit whole-frame `Owned` pass.
+    pub fn with_root_clear_bits(mut self, clear_bits: Option<[u64; 4]>) -> Self {
+        if let ActivePass::Owned(owned) = &mut self {
+            owned.root_clear_bits = clear_bits;
+        }
+        self
+    }
+
+    /// Canonicalized `LoadOp::Clear` color bits for an unsplit whole-frame `Owned` pass, if any.
+    pub fn root_clear_bits(&self) -> Option<[u64; 4]> {
+        match self {
+            ActivePass::Owned(owned) => owned.root_clear_bits,
+            ActivePass::Borrowed { .. } | ActivePass::Parked => None,
+        }
+    }
+
+    /// Whether this pass is renderer-owned (`ActivePass::Owned`) and can split if needed.
+    #[inline]
+    pub fn is_owned(&self) -> bool {
+        matches!(self, ActivePass::Owned(_))
+    }
+
+    /// Notes that this pass sampled the resident backdrop-blur pyramid without re-encoding it.
+    #[inline]
+    pub fn mark_reused_blur(&mut self) {
+        match self {
+            ActivePass::Owned(owned) => owned.reused_blur = true,
+            ActivePass::Borrowed { state } => state.reused_blur = true,
+            ActivePass::Parked => {}
+        }
+    }
+
+    /// Whether any draw in this pass sampled the resident backdrop-blur pyramid without encoding it.
+    #[inline]
+    pub fn reused_blur(&self) -> bool {
+        match self {
+            ActivePass::Owned(owned) => owned.reused_blur,
+            ActivePass::Borrowed { state } => state.reused_blur,
+            ActivePass::Parked => false,
         }
     }
 
@@ -323,11 +385,19 @@ impl<'a, 'p> ActivePass<'a, 'p> {
         }
     }
 
-    /// Clears the opaque guarantee after an external effect hook draws into the target.
+    /// Clears the opaque guarantee and cached backdrop-blur reuse state after an external effect
+    /// hook draws into the target.
     pub fn mark_translucent(&mut self) {
         match self {
-            ActivePass::Owned(owned) => owned.opaque = false,
-            ActivePass::Borrowed { state } => state.opaque = false,
+            ActivePass::Owned(owned) => {
+                owned.opaque = false;
+                owned.cached_blur_epoch = None;
+                owned.root_clear_bits = None;
+            }
+            ActivePass::Borrowed { state } => {
+                state.opaque = false;
+                state.cached_blur_epoch = None;
+            }
             ActivePass::Parked => {}
         }
     }
@@ -509,7 +579,7 @@ impl Renderer {
             if let Some(blur) = &mut self.backdrop_blur
                 && !blur.first.iter().any(|(f, _)| *f == format)
             {
-                blur.bind_backdrop(device, format, &b.view);
+                super::backdrop_blur::hooks::bind_backdrop(blur, device, format, &b.view);
             }
             return;
         }
@@ -537,7 +607,9 @@ impl Renderer {
             view_formats: &[],
         }));
         let view = texture.create_view(&Default::default());
-        if let Some(blur) = &mut self.backdrop_blur { blur.bind_backdrop(device, format, &view); }
+        if let Some(blur) = &mut self.backdrop_blur {
+            super::backdrop_blur::hooks::bind_backdrop(blur, device, format, &view);
+        }
         let entry = Backdrop {
             format,
             texture,
@@ -583,6 +655,34 @@ pub fn apply_subrect_viewport(
         return verified_mip0 && cw == vw && ch == vh;
     }
     verified_mip0
+}
+
+impl Renderer {
+    /// Whether this frame contains at least one active, non-occluded `Kind::BackdropBlur`.
+    #[inline]
+    pub(crate) fn has_active_backdrop_blur(&self, viewport: (u32, u32), cull_root_blurs: bool) -> bool {
+        if let Some(h) = backdrop_blur::hooks::get() {
+            (h.has_active_backdrop_blur)(self, viewport, cull_root_blurs)
+        } else {
+            debug_assert!(
+                !self.effects.iter().any(|(_, i)| i.kind() == Some(Kind::BackdropBlur)),
+                "Kind::BackdropBlur queried without BACKDROP_BLUR_HOOK registered"
+            );
+            false
+        }
+    }
+
+    pub(crate) fn has_active_backdrop_blur_impl(&self, (vw, vh): (u32, u32), cull_root_blurs: bool) -> bool {
+        vw > 0
+            && vh > 0
+            && self.effects.iter().any(|(at, i)| {
+                i.kind() == Some(Kind::BackdropBlur)
+                    && self.effect_target(*at).is_some_and(|(target, _)| {
+                        !(target.is_none() && self.root_blur_occluded(*at, cull_root_blurs))
+                    })
+                    && backdrop_blur::plan_region(i, (vw, vh)).is_some()
+            })
+    }
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rustc_hash::FxHashMap;
+use rune_core::fx::FxHashMap;
 
 use super::text::{TextEncoding, TextMime, record_text_mime};
 use crate::drag_out::{DragOperation, DragOperations};
@@ -320,6 +320,11 @@ impl WindowMap {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.windows.is_empty()
+    }
+
+    #[cfg_attr(not(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
+    pub(crate) fn has_pending_steps(&self) -> bool {
+        self.windows.values().any(|w| !w.steps.is_empty())
     }
 }
 

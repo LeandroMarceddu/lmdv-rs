@@ -3,6 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::path::PathBuf;
+
 /// Default toast icon filename shipped beside the app inside the install root.
 pub const DEFAULT_NOTIFICATION_ICON: &str = "notification-icon.png";
 
@@ -24,6 +26,9 @@ pub struct ProductIdentity {
 pub struct ProductSpec {
     /// Human-readable display name (Start menu shortcut, Apps & features, toast sender).
     pub name: String,
+    /// Optional custom Start menu / Desktop / Taskbar shortcut basename (without `.lnk`).
+    /// Defaults to `name` when `None` or blank.
+    pub shortcut_basename: Option<String>,
     /// Install folder name under `%LOCALAPPDATA%\Programs\` (e.g. `"MyApp"` or `"com.example.app"`).
     pub folder: String,
     /// AppUserModelID and `HKCU\...\Uninstall\<app_id>` registry key name.
@@ -54,6 +59,12 @@ pub struct ProductSpec {
     pub homepage: String,
     /// Optional toast notification icon filename inside the install root.
     pub notification_icon: String,
+    /// Additional accepted `install.json` artifact names (for mixed-version or renamed artifacts).
+    pub accepted_artifacts: Vec<String>,
+    /// Additional executable filenames permitted to coexist inside the install root.
+    pub allowed_existing_exes: Vec<String>,
+    /// Application data directories that install-location validation must never overlap.
+    pub protected_data_dirs: Vec<PathBuf>,
 }
 
 impl ProductSpec {
@@ -71,6 +82,7 @@ impl ProductSpec {
         Self {
             publisher: name.clone(),
             name,
+            shortcut_basename: None,
             folder,
             family_prefix: app_id.clone(),
             family_ids: Vec::new(),
@@ -85,7 +97,23 @@ impl ProductSpec {
             build_channel: "stable".to_owned(),
             homepage: String::new(),
             notification_icon: DEFAULT_NOTIFICATION_ICON.to_owned(),
+            accepted_artifacts: Vec::new(),
+            allowed_existing_exes: Vec::new(),
+            protected_data_dirs: Vec::new(),
         }
+    }
+
+    pub fn with_shortcut_basename(mut self, basename: impl Into<String>) -> Self {
+        self.shortcut_basename = Some(basename.into());
+        self
+    }
+
+    /// Validates and returns `<shortcut_basename>.lnk` (or `<name>.lnk` when `shortcut_basename`
+    /// is `None`) as a single legal Windows filename.
+    pub fn shortcut_file_name(&self) -> Result<String, String> {
+        let raw = self.shortcut_basename.as_deref().unwrap_or(&self.name);
+        let stem = validate_windows_filename_stem(raw)?;
+        Ok(format!("{stem}.lnk"))
     }
 
     pub fn with_folder(mut self, folder: impl Into<String>) -> Self {
@@ -144,6 +172,21 @@ impl ProductSpec {
         self
     }
 
+    pub fn with_accepted_artifacts(mut self, artifacts: Vec<String>) -> Self {
+        self.accepted_artifacts = artifacts;
+        self
+    }
+
+    pub fn with_allowed_existing_exes(mut self, exes: Vec<String>) -> Self {
+        self.allowed_existing_exes = exes;
+        self
+    }
+
+    pub fn with_protected_data_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.protected_data_dirs = dirs;
+        self
+    }
+
     pub fn identity(&self) -> ProductIdentity {
         ProductIdentity {
             app_name: self.name.clone(),
@@ -183,6 +226,69 @@ impl ProductSpec {
             h & 0xffff_ffff_ffff
         )
     }
+}
+
+fn is_reserved_windows_device_name(stem: &str) -> bool {
+    let head = stem.split('.').next().unwrap_or(stem);
+    matches!(
+        head.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn validate_windows_filename_stem(raw: &str) -> Result<&str, String> {
+    if raw.ends_with(' ') || raw.ends_with('.') {
+        return Err(format!(
+            "shortcut basename {raw:?} must not end with a space or dot"
+        ));
+    }
+    let stem = raw.trim();
+    if stem.is_empty() || stem == "." || stem == ".." {
+        return Err(format!("shortcut basename {raw:?} is empty or relative"));
+    }
+    if stem.ends_with('.') {
+        return Err(format!(
+            "shortcut basename {raw:?} must not end with a trailing dot"
+        ));
+    }
+    if stem.chars().any(|c| {
+        c == '/'
+            || c == '\\'
+            || c == '\0'
+            || (c as u32) < 0x20
+            || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return Err(format!(
+            "shortcut basename {raw:?} contains illegal path or Windows filename characters"
+        ));
+    }
+    if is_reserved_windows_device_name(stem) {
+        return Err(format!(
+            "shortcut basename {raw:?} uses a reserved Windows device name"
+        ));
+    }
+    Ok(stem)
 }
 
 /// Derives a safe folder name from a display name by removing parentheses and normalizing spaces.

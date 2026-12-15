@@ -11,7 +11,13 @@ pub(crate) fn names_system_mono(list: &str) -> bool {
 
 /// Whether a `Family::Named` CSS list (containing a comma) names unquoted `ui-monospace`.
 pub(crate) fn named_list_uses_system_mono(list: &str) -> bool {
-    list.contains(',') && names_system_mono(list)
+    const NEEDLE: &[u8] = b"ui-monospace";
+    list.contains(',')
+        && list
+            .as_bytes()
+            .windows(NEEDLE.len())
+            .any(|w| w.eq_ignore_ascii_case(NEEDLE))
+        && names_system_mono(list)
 }
 
 /// Parses `list`, replacing unquoted `ui-monospace` with `system_mono`, returning `(out, saw)`.
@@ -29,15 +35,37 @@ fn expand_ui_monospace<'a>(list: &'a str, system_mono: &'a [String]) -> (Vec<Fon
     (out, saw)
 }
 
-/// `list` parsed, with `ui-monospace` replaced by the installed `Family::SystemMono` families.
-/// When that leaves no named family (no monospace font installed, or the web), `sans` follows,
-/// so text still finds a font.
-pub(crate) fn family_list<'a>(list: &'a str, system_mono: &'a [String], sans: &'a str) -> Vec<FontFamilyName<'a>> {
+/// `list` parsed, with `ui-monospace` replaced by the installed `Family::SystemMono` families on
+/// native targets, or preserved as `GenericFamily::UiMonospace` when `has_platform_face` is `true`
+/// (browser `wasm32` with `web-browser`, where the browser's `platform_face` resolves generic CSS
+/// monospace stacks directly instead of falling back to proportional `sans`).
+pub(crate) fn family_list_for<'a>(
+    list: &'a str,
+    system_mono: &'a [String],
+    sans: &'a str,
+    has_platform_face: bool,
+) -> Vec<FontFamilyName<'a>> {
+    if has_platform_face {
+        return FontFamilyName::parse_css_list(list).flatten().collect();
+    }
     let (mut out, system) = expand_ui_monospace(list, system_mono);
     if system && !out.iter().any(|f| matches!(f, FontFamilyName::Named(_))) {
         out.extend(FontFamilyName::parse_css_list(sans).flatten());
     }
     out
+}
+
+/// `list` parsed, with `ui-monospace` replaced by the installed `Family::SystemMono` families.
+/// On browser `wasm32` (`web-browser`), `ui-monospace` is preserved for the browser `platform_face`
+/// instead of appending proportional `sans`. Otherwise, when expansion leaves no named family,
+/// `sans` follows so text still finds a font.
+pub(crate) fn family_list<'a>(list: &'a str, system_mono: &'a [String], sans: &'a str) -> Vec<FontFamilyName<'a>> {
+    family_list_for(
+        list,
+        system_mono,
+        sans,
+        cfg!(all(target_arch = "wasm32", target_os = "unknown", feature = "web-browser")),
+    )
 }
 
 /// The families from `names` present in `collection`, in order.

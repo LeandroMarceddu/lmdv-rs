@@ -33,6 +33,15 @@ impl StageStep {
     }
 }
 
+/// Structured metadata from the most recent failed apply attempt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastApplyFailure {
+    pub version: String,
+    pub digest: Option<String>,
+    pub kind: crate::store::ApplyFailureKind,
+    pub message: String,
+}
+
 /// Callback hearing staging step progress `(step, bytes_done, bytes_total)`.
 pub type Report<'a> = &'a dyn Fn(StageStep, u64, u64);
 
@@ -69,6 +78,13 @@ pub trait Platform: Send + Sync + 'static {
         Err("External installer is unavailable".to_owned())
     }
 
+    /// Opens an already-preflighted external download URL via the OS default opener without
+    /// re-running per-platform hooks (used by [`crate::service::UpdaterService`] after its
+    /// authoritative [`crate::hooks::UpdateHooks`] returned `ExternalOpen::UseSystemDefault`).
+    fn external_install_system(&self, url: &str) -> Result<(), String> {
+        self.external_install(url)
+    }
+
     fn fallback_download_url(&self) -> Option<String> {
         None
     }
@@ -79,6 +95,82 @@ pub trait Platform: Send + Sync + 'static {
 
     fn take_last_error(&self) -> Option<String> {
         None
+    }
+
+    /// Reads structured failure metadata from the most recent failed apply attempt WITHOUT
+    /// deleting any on-disk receipt. Call [`Self::clear_last_apply_failure`] strictly after
+    /// durable persistence succeeds.
+    fn peek_last_apply_failure(&self) -> Option<LastApplyFailure> {
+        self.take_last_apply_failure()
+    }
+
+    /// Removes any pending apply-failure receipt previously read via
+    /// [`Self::peek_last_apply_failure`].
+    fn clear_last_apply_failure(&self) {}
+
+    /// Consumes structured failure metadata from the most recent failed apply attempt, defaulting
+    /// to [`Self::take_last_error`] classified as [`crate::store::ApplyFailureKind::MechanismBlocked`].
+    fn take_last_apply_failure(&self) -> Option<LastApplyFailure> {
+        self.take_last_error().map(|message| LastApplyFailure {
+            version: String::new(),
+            digest: None,
+            kind: crate::store::ApplyFailureKind::MechanismBlocked,
+            message,
+        })
+    }
+
+    /// Version and optional SHA-256 digest of the most recently checked release candidate.
+    fn pending_version_digest(&self) -> Option<(String, Option<String>)> {
+        None
+    }
+
+    /// Actual SHA-256 digest of the payload currently staged on disk/in memory (whether primary
+    /// archive or fallback payload).
+    fn staged_digest(&self) -> Option<String> {
+        None
+    }
+
+    /// Returns `true` when the previous installation is still intact at its install path.
+    fn is_install_intact(&self) -> bool {
+        true
+    }
+
+    /// Returns whether the most recent [`Self::stage`] failure may degrade to a manual external
+    /// download link (`Event::StageFallback`). Returns `false` for verification, signature,
+    /// rollback, downgrade, equivocation, or crash-quarantine rejections.
+    fn stage_allows_external_fallback(&self) -> bool {
+        true
+    }
+}
+
+/// Returns `false` for verification, signature, rollback, downgrade, equivocation, or
+/// crash-quarantine rejections that must never degrade to a manual external download link.
+pub fn stage_error_allows_fallback(err: &crate::model::UpdateError) -> bool {
+    !matches!(
+        err.kind(),
+        crate::model::UpdateErrorKind::Verification(_)
+            | crate::model::UpdateErrorKind::DowngradeRejected { .. }
+            | crate::model::UpdateErrorKind::EquivocationRejected { .. }
+            | crate::model::UpdateErrorKind::RollbackFailed(_)
+    )
+}
+
+/// Validates `url` through [`crate::hooks::UpdateHooks::preflight_external_url`] strictly once,
+/// then dispatches to [`crate::hooks::UpdateHooks::open_external_url`], invoking `os_opener` only
+/// when the hook returns `Ok(ExternalOpen::UseSystemDefault)`.
+pub fn open_external_with_hooks(
+    url: &str,
+    hooks: &dyn crate::hooks::UpdateHooks,
+    os_opener: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let clean = url.trim();
+    if clean.is_empty() {
+        return Err("External download URL is empty".to_owned());
+    }
+    hooks.preflight_external_url(clean)?;
+    match hooks.open_external_url(clean)? {
+        crate::hooks::ExternalOpen::Handled => Ok(()),
+        crate::hooks::ExternalOpen::UseSystemDefault => os_opener(clean),
     }
 }
 

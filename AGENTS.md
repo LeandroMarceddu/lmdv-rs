@@ -158,7 +158,7 @@ Owned files: <exact paths/globs. Nothing else may be edited.>
 Do not touch: shared files, other crates, vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev 39a8c3fb; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
+- Rune pinned rev per `docs/RUNE_PIN.md`; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Run targeted tests only; never the workspace suite, a whole-crate suite, or `scripts/run-gates.sh`.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.

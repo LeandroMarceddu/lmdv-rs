@@ -151,6 +151,8 @@ pub(crate) fn group_border(paint: &crate::DiagramStyle) -> Color {
 #[derive(Default)]
 pub(crate) struct Canvas {
     pub(crate) ops: Vec<Op>,
+    /// First op, optional far-side range and exact ports in draw order.
+    pub(crate) routes: Vec<(usize, Option<std::ops::Range<usize>>, super::model::RouteInk)>,
     /// Preserved exact Bézier/polygon specs for opt-in analytic fills, sorted by index in `ops`
     /// (empty / 0 B unless `DiagramStyle::analytic_fills` is enabled).
     pub(crate) op_paths: Vec<(usize, [f32; 2], rune::shape::DiagramPathSpec)>,
@@ -163,8 +165,7 @@ pub(crate) struct Canvas {
     /// Where each node, edge and frame's drawing starts ([`Canvas::part`]), and their names.
     pub(crate) marks: Vec<Mark>,
     pub(crate) names: Names,
-    /// A horizontal diagram turned vertical to fit: its edges are keyed apart from the
-    /// horizontal ones'.
+    /// A horizontal diagram turned vertical to fit. Its origin changes, not its identity.
     pub(crate) turned: bool,
 }
 
@@ -342,6 +343,7 @@ impl Canvas {
         );
         self.op_paths
             .extend(other.op_paths.into_iter().map(|(i, o, s)| (i + base, o, s)));
+        self.routes.extend(other.routes.into_iter().map(|(i, cut, ink)| (i + base, cut, ink)));
         self.ops.extend(other.ops);
         self.labels.extend(other.labels);
         self.traces.extend(other.traces.into_iter().map(|t| Trace {
@@ -438,6 +440,7 @@ impl Canvas {
         let size = [full[0] * scale, full[1] * scale];
         let lit = self.hover.map_or(Color::TRANSPARENT, |h| h.1);
         Some(Scene {
+            turned: self.turned,
             pill,
             title: None,
             title_size: None,

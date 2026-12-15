@@ -34,6 +34,7 @@ mod measurer;
 #[doc(hidden)]
 pub mod outline;
 mod paragraphs;
+mod path_stroke;
 mod positioned;
 #[doc(hidden)]
 pub mod profile;
@@ -219,7 +220,11 @@ pub use layout::decorations::Deco;
 pub use layout::decorations::DecoPattern;
 #[doc(hidden)]
 pub use layout::decorations::PaintedDeco;
+#[doc(hidden)]
+pub use layout::decorations::PaintedDecoKind;
 pub use layout::decorations::SPAN_RADIUS;
+#[doc(hidden)]
+pub use layout::decorations::wrapped_edge_pads;
 #[doc(hidden)]
 pub use layout::hash::byte_ordered;
 #[doc(hidden)]
@@ -345,7 +350,6 @@ pub use layout::underline::underline_edges;
 pub use layout::underline::underline_edges_with_end;
 pub use measure::FamiliesGuard;
 pub use measure::FontsGuard;
-#[doc(hidden)]
 pub use measure::MeasuredLineMetrics;
 pub use measure::MiddleFit;
 pub use measure::MiddleTruncate;
@@ -373,17 +377,14 @@ pub use measure::measure_byte_x_with;
 pub use measure::measure_byte_x_with_measurer;
 pub use measure::measure_inline;
 pub use measure::measure_inline_with;
-#[doc(hidden)]
 pub use measure::measure_line_metrics;
-#[doc(hidden)]
+pub use measure::measure_line_metrics_styled;
 pub use measure::measure_line_metrics_with;
-#[doc(hidden)]
 pub use measure::measure_lines;
-#[doc(hidden)]
+pub use measure::measure_lines_styled;
 pub use measure::measure_lines_with;
 pub use measure::measure_styled;
 pub use measure::measure_with;
-#[doc(hidden)]
 pub use measure::primary_extents;
 pub use measure::with_families;
 pub use measure::with_fonts;
@@ -440,6 +441,8 @@ pub use raster::subpixel::SubpixelOrder;
 pub use raster::support::SmoothingSupport;
 #[doc(hidden)]
 pub use raster::support::note_dual_source;
+#[doc(hidden)]
+pub use raster::support::with_dual_source_for_test;
 pub use rune_motion::AnimLoop;
 pub use rune_motion::AnimPlayback;
 pub use rune_motion::AnimRate;
@@ -454,9 +457,8 @@ use atlas::{AtlasGlyph, COLOR_GLYPH_BUDGET, ColorGlyph, GlyphKey, GlyphMap, Icon
 use atlas::MAX_STEADY_PAGES;
 use atlas::{glyph_cache, glyph_emit};
 use atlas::glyph_emit::Face;
-use fonts::default_fonts::DEFAULT_FONTS;
 use fonts::hidden_axes::hidden_axes;
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
 use fonts::platform_face;
 #[cfg(test)]
 use fonts::fallback::{self, Route};
@@ -488,6 +490,9 @@ pub struct TextSystem {
     layout_cx: layout::shaper_gauge::TrackedLayoutCx,
     layout_cx_scratch: layout::cache::LayoutCxScratch,
     layouts: Cache<Rc<Layout<Ink>>>,
+    /// Bounded LRU cache for non-redacted `layout_grid_spec` (`GridRow`) layouts, isolated from
+    /// `layouts`, `shapes`, and `layout_ids`.
+    grid_layouts: layout::cache::GridLayoutCache,
     /// The `layouts` key of the latest layout of each shaping (see `layout_blocks_inner`), whose
     /// glyphs a new width re-breaks instead of shaping the text again. Backed by `CACHES_GAUGE`.
     shapes: layout::cache::ShapeIndex,
@@ -512,6 +517,9 @@ pub struct TextSystem {
     /// Incremented whenever [`Self::drop_shaped`] clears shaped caches so stale
     /// [`ParagraphLayout`]s are not reused.
     shaped_epoch: u64,
+    /// Inclusive epoch chain `(base, head)` connected solely by additive system fallback
+    /// registrations; layouts built in `base..head` can be validated instead of rebuilt.
+    pub(crate) fallback_chain: (u64, u64),
     /// Whether any layout shaped in the current `shaped_epoch` produced a `.notdef` glyph or
     /// deferred an async fallback lookup. Synchronous fallback registration only invalidates
     /// earlier shaped caches and advances `shaped_epoch` when this is set.
@@ -534,7 +542,7 @@ pub struct TextSystem {
     #[cfg(test)]
     local_embedded_inter: Option<std::sync::Arc<fonts::full_faces::EmbeddedInterDemand>>,
     /// Browser `document.fonts` generation last observed on `wasm32` (`platform_face`).
-    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    #[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
     platform_font_gen: u32,
     pub sans: String,
     pub mono: String,
@@ -696,3 +704,6 @@ mod rewrap_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod web_browser_tests;

@@ -180,12 +180,8 @@ fn cold_launch_share_buffers_and_flushes_before_first_frame_on_page_stack() {
     }));
     stack.set_initial(vec![WindowSpec::from_app("main", app).into()]);
 
-    assert!(seen.lock().unwrap().is_empty());
+    // Startup `set_initial` pumps buffered cold-launch shares before the first frame draws.
     assert_eq!(view_calls.load(Ordering::SeqCst), 0);
-    assert!(
-        stack.pump(),
-        "buffered cold-launch shares should mark the page stack changed"
-    );
 
     {
         let received = seen.lock().unwrap();
@@ -471,5 +467,5 @@ fn sanitize_shared_uri_and_mime_enforce_bounds() {
 #[test]
 fn el_and_node_64bit_sizes_unchanged() {
     assert_eq!(std::mem::size_of::<El>(), 160, "El must remain 160 bytes");
-    assert_eq!(std::mem::size_of::<Node>(), 144, "Node must remain 144 bytes");
+    assert_eq!(std::mem::size_of::<Node>(), 136, "Node must remain 136 bytes");
 }

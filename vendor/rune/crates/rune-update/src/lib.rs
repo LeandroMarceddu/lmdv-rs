@@ -15,18 +15,33 @@
 //! - [`tx`]: persistent install locking and transactional bundle swap skeleton.
 //! - [`tar_zst`] (desktop, `feature = "tar-zst"`): safe streaming `.tar.zst` unpacker (and packer under `feature = "packaging"`).
 //! - [`delta`] (desktop, `feature = "delta"`): dual-magic (`rnpatch-v1` + `ocpatch-v1`) binary delta engine.
+//! - [`packaging`] (desktop, `feature = "manifest-sign"` / `feature = "packaging"`): macOS `Info.plist` XML generator and Ed25519-signed `schema: 1` manifest builder.
 
+#[cfg(feature = "runtime")]
 pub mod config;
+#[cfg(feature = "runtime")]
 pub mod fault;
+#[cfg(feature = "runtime")]
 pub mod feed;
+#[cfg(feature = "runtime")]
 pub mod handoff;
+#[cfg(feature = "runtime")]
 pub mod hooks;
+#[cfg(feature = "runtime")]
 pub mod machine;
+#[cfg(feature = "runtime")]
 pub mod model;
+#[cfg(feature = "runtime")]
 pub mod policy;
+#[cfg(feature = "runtime")]
 pub mod store;
+#[cfg(feature = "runtime")]
 pub mod transport;
+#[cfg(feature = "runtime")]
 pub mod trust;
+
+#[cfg(feature = "runtime")]
+pub use crate::trust::{MacCertificate, MacTeamPolicy};
 
 #[cfg(feature = "in-app")]
 pub mod apply;
@@ -60,8 +75,24 @@ pub mod tar_zst;
 ))]
 pub mod delta;
 
+#[cfg(all(
+    feature = "manifest-sign",
+    not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+))]
+pub mod packaging;
+
 #[cfg(all(target_os = "linux", feature = "in-app"))]
 pub mod linux;
+
+#[cfg(any(
+    all(target_os = "macos", feature = "in-app"),
+    all(
+        test,
+        feature = "runtime",
+        not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
+    )
+))]
+pub(crate) mod plist_read;
 
 #[cfg(all(target_os = "macos", feature = "in-app"))]
 pub mod macos;
@@ -72,7 +103,7 @@ pub mod windows;
 #[cfg(all(windows, feature = "authenticode"))]
 pub mod authenticode;
 
-#[cfg(any(all(windows, feature = "win-install"), feature = "win-resources"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 pub mod win_install;
 
 /// Returns `true` on desktop targets where native in-app staging and binary patching are supported.
@@ -84,5 +115,5 @@ pub const fn is_desktop_target() -> bool {
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime"))]
 mod tests;

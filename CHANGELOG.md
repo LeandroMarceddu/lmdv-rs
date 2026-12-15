@@ -5,6 +5,21 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Changed
+
+- Rune pin moved from `6ddd9948` to `f968704` (448 commits, including rune#7579):
+  the reusable `EditableGrid`/`GridEditState` and 2D TSV codec are now available,
+  `TextInput::on_key_preview` and 1-based table ARIA coordinates are built in,
+  Rune draws its own GPU Wayland CSD frame (`sctk-adwaita` retired, #7558), and
+  `tiny-skia-path` is retired (#7559). The root `[patch.crates-io]` now repeats
+  `wgpu`, `wgpu-hal`, `naga`, `winit` and `parley_engine`.
+- The active block follows Rune's focused field key, because Rune now writes
+  `TextEdit::focused` on focus sync; the table preview's viewport takes the
+  modal's initial focus instead of its first zoom button.
+- The committed golden corpus was regenerated at this pin (it was stale since
+  v0.11); captures now document the empty-`XDG_*` recipe so a themed prefs store
+  cannot leak into the images.
+
 ## [0.15.0] — 2026-12-15
 
 ### Added

@@ -123,26 +123,42 @@ fn kind_for(event: &KeyEvent) -> BlockEditKind {
 }
 
 impl WindowState {
-    /// The `on_edit` accessor of block `index`. Rune calls it for the focused
-    /// field; when that field owns the focus, this is also where a pointer
-    /// click lands, so the block becomes the active one for format, find,
-    /// go-to-line and `/` commands.
+    /// The `on_edit` accessor of block `index`. Rune calls it whenever it needs the field's
+    /// model (typing, IME and focus sync). Since Rune now writes `TextEdit::focused` itself,
+    /// this must not infer the active block from that flag: the active block follows the
+    /// runtime's focused key (`note_focused_block`) and every explicit move.
     pub(crate) fn active_block_edit(&mut self, index: usize) -> &mut TextEdit {
         let active = self.active;
         let tabs = &mut self.tabs;
         if let Some(tab) = tabs.get_mut(active)
             && let Some(editor) = tab.view.editor.as_mut()
+            && let Some(field) = editor.block_editor_mut().and_then(|blocks| blocks.block_mut(index))
         {
-            let focused =
-                editor.block_editor().and_then(|blocks| blocks.block(index)).is_some_and(|block| block.edit.focused);
-            if focused {
-                editor.set_active_block(Some(index));
-            }
-            if let Some(field) = editor.block_editor_mut().and_then(|blocks| blocks.block_mut(index)) {
-                return field;
-            }
+            return field;
         }
         &mut self.editor.scratch
+    }
+
+    /// Follows the runtime focus into block mode: a block field's key makes its block the
+    /// active one (a pointer click, `Tx::focus`, or keyboard traversal). Returns whether the
+    /// active block moved.
+    pub(crate) fn note_focused_block(&mut self, key: &str) -> bool {
+        let Some(index) = key.strip_prefix(BLOCK_FIELD_PREFIX).and_then(|rest| rest.parse::<usize>().ok()) else {
+            return false;
+        };
+        let Some(tab) = self.active_tab() else { return false };
+        let Some(editor) = tab.view.editor.as_ref() else { return false };
+        if !editor.block_mode_active() || editor.active_block() == Some(index) {
+            return false;
+        }
+        let len = editor.block_editor().map_or(0, |blocks| blocks.blocks().len());
+        if index >= len {
+            return false;
+        }
+        let Some(tab) = self.active_tab_mut() else { return false };
+        let Some(editor) = tab.view.editor.as_mut() else { return false };
+        editor.set_active_block(Some(index));
+        true
     }
 
     /// A block field changed through its `on_edit` binding: make it the active

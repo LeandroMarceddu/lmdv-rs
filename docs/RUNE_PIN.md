@@ -1,13 +1,17 @@
 # Rune pin
 
 - Repository: https://github.com/anomalyco/rune
-- Snapshot commit: `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
+- Snapshot commit: `f968704c7b090a72d2f222aec126313176602ca1`
 - Branch: `dev`
-- Snapshot date: 2026-12-13
-- Upstream head checked 2026-12-13: `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
-  (same as the pin; includes the merged kit changes #6729 — flexible
-  `Toolbar::center` + `Toolbar::label` — and #6781 — `TabItemStatus::Saved`,
-  `ShrinkThenScroll` intrinsic widths and configurable drag slop)
+- Snapshot date: 2026-12-15
+- The pin is the merge commit of #7579 (reusable `EditableGrid`,
+  `GridEditState`, 2D TSV codec, `TextInput::on_key_preview`, always-on 1-based
+  table ARIA coordinates). Upstream head at the time was `1cea1088`.
+- Since `6ddd9948` the tree also carries #7558 (retired vendored
+  `sctk-adwaita` for Rune's GPU Wayland CSD frame; `wayland-csd-frame` /
+  `wayland-csd-title` stay as no-op compatibility features) and #7559 (retired
+  `tiny-skia-path`). The root workspace therefore patches only `wgpu`,
+  `wgpu-hal`, `naga`, `winit` and `parley_engine`.
 - License: MIT
 - Toolchain pinned by upstream: Rust `1.99.1` (`rust-toolchain.toml`)
 

@@ -15,6 +15,9 @@ impl SurfaceImporter {
         {
             let mut evicted = Vec::new();
             self.trim_unused_with(|_| false, None, &mut evicted);
+            if self.cache.is_empty() && !self.has_pending_submit() {
+                self.completion.retire_when_idle();
+            }
         }
     }
 
@@ -22,7 +25,7 @@ impl SurfaceImporter {
     pub(in crate::native_surface::pipeline) fn trim_unused_with(
         &mut self,
         is_shown: impl Fn(usize) -> bool,
-        completion: Option<&CompletionWorker>,
+        completion: Option<&CompletionSlot>,
         evicted_out: &mut Vec<wgpu::Texture>,
     ) {
         #[cfg(target_os = "windows")]
@@ -92,6 +95,7 @@ impl SurfaceImporter {
             let actual_rev = if Arc::ptr_eq(&imported.frame, &frame) {
                 #[cfg(any(
                     target_os = "macos",
+                    target_os = "ios",
                     target_os = "linux",
                     target_os = "android",
                     target_os = "windows"
@@ -103,6 +107,7 @@ impl SurfaceImporter {
             } else {
                 #[cfg(any(
                     target_os = "macos",
+                    target_os = "ios",
                     target_os = "linux",
                     target_os = "android",
                     target_os = "windows"
@@ -112,6 +117,7 @@ impl SurfaceImporter {
                 }
                 #[cfg(not(any(
                     target_os = "macos",
+                    target_os = "ios",
                     target_os = "linux",
                     target_os = "android",
                     target_os = "windows"
@@ -126,7 +132,11 @@ impl SurfaceImporter {
         let staging_lost = staging.map_or(0, rune_staging::Staging::lost);
         #[allow(irrefutable_let_patterns)]
         let staging_coherent = if let Source::Bytes(b) = &frame.source {
-            byte_rings.is_frame_valid(key, &frame, b, staging_lost)
+            if byte_rings.contains(key) {
+                byte_rings.is_frame_valid(key, &frame, b, staging_lost)
+            } else {
+                staging_lost == 0
+            }
         } else {
             true
         };
@@ -136,6 +146,7 @@ impl SurfaceImporter {
         {
             #[cfg(any(
                 target_os = "macos",
+                target_os = "ios",
                 target_os = "linux",
                 target_os = "android",
                 target_os = "windows"
@@ -163,6 +174,7 @@ impl SurfaceImporter {
                     not(target_arch = "wasm32"),
                     any(
                         target_os = "macos",
+                        target_os = "ios",
                         target_os = "linux",
                         target_os = "android",
                         target_os = "windows",
@@ -178,6 +190,7 @@ impl SurfaceImporter {
                         imported: imported.clone(),
                         #[cfg(any(
                             target_os = "macos",
+                            target_os = "ios",
                             target_os = "linux",
                             target_os = "android",
                             target_os = "windows"
@@ -198,6 +211,7 @@ impl SurfaceImporter {
             }
             #[cfg(any(
                 target_os = "macos",
+                target_os = "ios",
                 target_os = "linux",
                 target_os = "android",
                 target_os = "windows"
@@ -214,6 +228,7 @@ impl SurfaceImporter {
                     not(target_arch = "wasm32"),
                     any(
                         target_os = "macos",
+                        target_os = "ios",
                         target_os = "linux",
                         target_os = "android",
                         target_os = "windows",
@@ -240,7 +255,7 @@ impl SurfaceImporter {
         byte_rings: &mut ByteRingPool,
         retired_out: &mut Option<wgpu::Texture>,
         surface: &NativeSurface,
-        #[cfg(not(target_arch = "wasm32"))] completion: Option<&CompletionWorker>,
+        #[cfg(not(target_arch = "wasm32"))] completion: Option<&CompletionSlot>,
     ) -> Result<Option<ImportedSurface>, String> {
         #[cfg(not(target_arch = "wasm32"))]
         self.prune_stale_with(completion);
@@ -253,6 +268,7 @@ impl SurfaceImporter {
                 not(target_arch = "wasm32"),
                 any(
                     target_os = "macos",
+                    target_os = "ios",
                     target_os = "linux",
                     target_os = "android",
                     target_os = "windows",
@@ -272,7 +288,11 @@ impl SurfaceImporter {
         let staging_lost = staging.map_or(0, rune_staging::Staging::lost);
         #[allow(irrefutable_let_patterns)]
         let staging_coherent = if let Source::Bytes(b) = &frame.source {
-            byte_rings.is_frame_valid(key, &frame, b, staging_lost)
+            if byte_rings.contains(key) {
+                byte_rings.is_frame_valid(key, &frame, b, staging_lost)
+            } else {
+                staging_lost == 0
+            }
         } else {
             true
         };
@@ -282,6 +302,7 @@ impl SurfaceImporter {
         {
             #[cfg(any(
                 target_os = "macos",
+                target_os = "ios",
                 target_os = "linux",
                 target_os = "android",
                 target_os = "windows"
@@ -326,6 +347,7 @@ impl SurfaceImporter {
                     not(target_arch = "wasm32"),
                     any(
                         target_os = "macos",
+                        target_os = "ios",
                         target_os = "linux",
                         target_os = "android",
                         target_os = "windows",
@@ -342,6 +364,7 @@ impl SurfaceImporter {
                         imported: imported.clone(),
                         #[cfg(any(
                             target_os = "macos",
+                            target_os = "ios",
                             target_os = "linux",
                             target_os = "android",
                             target_os = "windows"
@@ -371,6 +394,7 @@ impl SurfaceImporter {
             }
             #[cfg(any(
                 target_os = "macos",
+                target_os = "ios",
                 target_os = "linux",
                 target_os = "android",
                 target_os = "windows"
@@ -397,6 +421,7 @@ impl SurfaceImporter {
                     not(target_arch = "wasm32"),
                     any(
                         target_os = "macos",
+                        target_os = "ios",
                         target_os = "linux",
                         target_os = "android",
                         target_os = "windows",
@@ -681,7 +706,7 @@ impl SurfaceImporter {
                 );
                 ([tex.clone(), tex], true, None)
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             Source::PixelBuffer(b) => {
                 if self.macos.is_none() {
                     self.macos = Some(macos::Importer::new(device)?);
@@ -745,6 +770,7 @@ pub(super) enum ImportResult {
     Ready(Imported),
     #[cfg(any(
         target_os = "macos",
+        target_os = "ios",
         target_os = "linux",
         target_os = "android",
         target_os = "windows"

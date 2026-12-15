@@ -330,6 +330,10 @@ fn preview_grid(preview: &TablePreview, kit: &Kit) -> El {
         .grow(1.0)
         .min_h(0.0)
         .focusable(true)
+        // The modal's first focusable control is its zoom-out button; the table viewport must
+        // take the initial focus instead (the same target `open_table_preview` requests), on the
+        // first frame too, so the scene and a real open agree.
+        .autofocus()
         .no_focus_ring()
         .scroll_xy()
         .scroll_edge_fade(12.0)

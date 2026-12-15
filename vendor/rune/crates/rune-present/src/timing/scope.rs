@@ -4,7 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::timing::encoded::{FrameEncoded, SavedAttempt};
+use crate::timing::build::{
+    LayerTargetAllocEvent, ObserverSession, PipelineBuildEvent,
+    drain_background_pipeline_builds_for, has_pending_background_pipeline_builds,
+    register_observer, unregister_observer,
+};
+use crate::timing::encoded::{CompletedPresentTime, FrameEncoded, FramePacingCode, SavedAttempt};
 use crate::timing::fast_paths::FrameFastPaths;
 use crate::timing::gpu::{CompletedGpuTime, GpuMeta};
 use crate::timing::stage::{
@@ -42,11 +47,17 @@ impl ObservationSlot {
     }
 
     pub(super) fn with_instance(instance_id: u64, reg: ObservationRegistration) -> Self {
+        register_observer(instance_id, reg.gate.downgrade());
         Self {
             instance_id,
             gate: reg.gate,
             hook: Rc::new(RefCell::new(Some(reg.hook))),
         }
+    }
+
+    #[inline]
+    pub fn observer_id(&self) -> u64 {
+        self.instance_id
     }
 
     #[inline]
@@ -87,6 +98,7 @@ impl ObservationSlot {
         });
         if let Some(sink) = outer {
             ACTIVE.set(false);
+            OBS_ACTIVE.set(false);
             let mut restore = RestoreSink(Some(sink));
             if let Some(sink) = restore.0.as_mut()
                 && let Some(hook) = sink.obs_hook.as_mut()
@@ -120,10 +132,51 @@ impl ObservationSlot {
     pub fn deliver_gpu_meta(&self, meta: &GpuMeta) {
         self.deliver_with(FrameObservation::GpuMeta(meta), true);
     }
+
+    /// Delivers `FrameObservation::PresentedTime(completed)` outside any `RefCell` borrow,
+    /// including when invoked while this window's own `FrameStageScope` is open.
+    pub fn deliver_presented_time(&self, completed: CompletedPresentTime) {
+        self.deliver_with(FrameObservation::PresentedTime(completed), true);
+    }
+
+    /// Delivers `FrameObservation::GateSkip(code)` outside any `RefCell` borrow, including
+    /// when invoked while this window's own `FrameStageScope` is open.
+    pub fn deliver_gate_skip(&self, code: FramePacingCode) {
+        self.deliver_with(FrameObservation::GateSkip(code), true);
+    }
+
+    /// Delivers `FrameObservation::PipelineBuilt(event)` outside any `RefCell` borrow, including
+    /// when invoked while this window's own `FrameStageScope` is open.
+    pub fn deliver_pipeline_built(&self, event: &PipelineBuildEvent) {
+        self.deliver_with(FrameObservation::PipelineBuilt(event), true);
+    }
+
+    /// Delivers `FrameObservation::LayerTargetAllocated(event)` outside any `RefCell` borrow,
+    /// including when invoked while this window's own `FrameStageScope` is open.
+    pub fn deliver_layer_target_allocated(&self, event: &LayerTargetAllocEvent) {
+        self.deliver_with(FrameObservation::LayerTargetAllocated(event), true);
+    }
+
+    /// Drains any pending off-UI-thread `PipelineBuildEvent`s belonging to this observer's active
+    /// `(observer_id, epoch)` session and delivers them when this window's gate is enabled.
+    pub fn drain_background_pipeline_builds(&self) {
+        let (enabled, epoch) = self.gate.state();
+        if !enabled || !has_pending_background_pipeline_builds() {
+            return;
+        }
+        let session = ObserverSession {
+            observer_id: self.instance_id,
+            epoch,
+        };
+        drain_background_pipeline_builds_for(session, |ev| {
+            self.deliver_pipeline_built(&ev);
+        });
+    }
 }
 
 struct ActiveSink {
     instance_id: u64,
+    obs_epoch: Option<u64>,
     stage_hook: Option<OnFrameStage>,
     obs_hook: Option<OnFrameObservation>,
     window: Option<Rc<str>>,
@@ -133,6 +186,7 @@ struct ActiveSink {
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static OBS_ACTIVE: Cell<bool> = const { Cell::new(false) };
     static SINK: RefCell<Option<ActiveSink>> = const { RefCell::new(None) };
 }
 
@@ -141,8 +195,10 @@ struct RestoreSink(Option<ActiveSink>);
 impl Drop for RestoreSink {
     fn drop(&mut self) {
         if let Some(sink) = self.0.take() {
+            let has_obs = sink.obs_hook.is_some();
             SINK.with_borrow_mut(|slot| *slot = Some(sink));
             ACTIVE.set(true);
+            OBS_ACTIVE.set(has_obs);
         }
     }
 }
@@ -154,6 +210,14 @@ struct HostObservabilityInner {
     obs: Option<ObservationSlot>,
     on_key: Option<OnWindowKey>,
     on_focus: Option<OnWindowFocus>,
+}
+
+impl Drop for HostObservabilityInner {
+    fn drop(&mut self) {
+        if self.obs.is_some() {
+            unregister_observer(self.instance_id);
+        }
+    }
 }
 
 /// Live per-window observability hooks owned by a window host.
@@ -212,6 +276,15 @@ impl HostObservability {
         self.0.as_deref().and_then(|inner| inner.obs.clone())
     }
 
+    /// Monotonic observer ID for this host when `on_frame_observation_when` is registered.
+    #[inline]
+    pub fn observer_id(&self) -> Option<u64> {
+        self.0
+            .as_deref()
+            .filter(|inner| inner.obs.is_some())
+            .map(|inner| inner.instance_id)
+    }
+
     /// Samples gate(s) once at redraw entry, latches encoded demand into `reports`, opens the
     /// thread-local stage scope for `reports.next_seq()`, and enters `FrameStage::Redraw`.
     #[inline]
@@ -221,9 +294,9 @@ impl HostObservability {
     ) -> FrameStageScope {
         let want_stage = self.want_stage();
         let obs_state = self.obs_slot().map(|slot| slot.gate.state());
-        let want_obs = obs_state.is_some_and(|(enabled, _)| enabled);
+        let obs_epoch = obs_state.and_then(|(enabled, epoch)| enabled.then_some(epoch));
         let saved_attempt = reports.begin_attempt(obs_state);
-        let scope = self.scope_stages_with(reports.next_seq(), want_stage, want_obs);
+        let scope = self.scope_stages_with(reports.next_seq(), want_stage, obs_epoch);
         let redraw = StageGuard::enter(FrameStage::Redraw);
         FrameStageScope {
             redraw,
@@ -237,8 +310,11 @@ impl HostObservability {
     #[inline]
     pub fn scope_stages(&self, seq: Option<u64>) -> StageScopeGuard {
         let want_stage = self.want_stage();
-        let want_obs = self.obs_slot().is_some_and(|slot| slot.gate.enabled());
-        self.scope_stages_with(seq, want_stage, want_obs)
+        let obs_epoch = self.obs_slot().and_then(|slot| {
+            let (enabled, epoch) = slot.gate.state();
+            enabled.then_some(epoch)
+        });
+        self.scope_stages_with(seq, want_stage, obs_epoch)
     }
 
     #[inline]
@@ -257,12 +333,12 @@ impl HostObservability {
         &self,
         seq: Option<u64>,
         want_stage: bool,
-        want_obs: bool,
+        obs_epoch: Option<u64>,
     ) -> StageScopeGuard {
-        if !want_stage && !want_obs && !ACTIVE.get() {
+        if !want_stage && obs_epoch.is_none() && !ACTIVE.get() {
             return StageScopeGuard(None);
         }
-        self.scope_stages_slow(seq, want_stage, want_obs)
+        self.scope_stages_slow(seq, want_stage, obs_epoch)
     }
 
     #[cold]
@@ -271,10 +347,12 @@ impl HostObservability {
         &self,
         seq: Option<u64>,
         want_stage: bool,
-        want_obs: bool,
+        obs_epoch: Option<u64>,
     ) -> StageScopeGuard {
+        let want_obs = obs_epoch.is_some();
         let prev = SINK.with_borrow_mut(Option::take);
         ACTIVE.set(false);
+        OBS_ACTIVE.set(false);
         let instance_id = self.0.as_deref().map_or(0, |inner| inner.instance_id);
         let stage_slot_ref = self.0.as_deref().and_then(|inner| inner.stages.as_ref());
         let stage_slot_ref = stage_slot_ref.map(|s| &s.hook);
@@ -286,7 +364,7 @@ impl HostObservability {
                         borrow_or_lend(want_stage, &mut outer.stage_hook, stage_slot_ref);
                     let (obs_hook, obs_slot, return_obs_to_prev) =
                         borrow_or_lend(want_obs, &mut outer.obs_hook, obs_slot_ref);
-                    self.install_if_any(stage_hook, obs_hook, seq);
+                    self.install_if_any(stage_hook, obs_hook, obs_epoch, seq);
                     return StageScopeGuard(Some(Box::new(StageScopeInner {
                         stage_slot,
                         obs_slot,
@@ -301,7 +379,7 @@ impl HostObservability {
                 let prev = prev.map(notify_interrupted);
                 let (stage_hook, stage_slot) = take_slot(want_stage, stage_slot_ref);
                 let (obs_hook, obs_slot) = take_slot(want_obs, obs_slot_ref);
-                if !self.install_if_any(stage_hook, obs_hook, seq) && prev.is_none() {
+                if !self.install_if_any(stage_hook, obs_hook, obs_epoch, seq) && prev.is_none() {
                     return StageScopeGuard(None);
                 }
                 StageScopeGuard::lend(stage_slot, obs_slot, prev)
@@ -313,15 +391,18 @@ impl HostObservability {
         &self,
         stage_hook: Option<OnFrameStage>,
         obs_hook: Option<OnFrameObservation>,
+        obs_epoch: Option<u64>,
         seq: Option<u64>,
     ) -> bool {
         let any = stage_hook.is_some() || obs_hook.is_some();
         let Some(inner) = self.0.as_deref().filter(|_| any) else {
             return false;
         };
+        let has_obs = obs_hook.is_some();
         SINK.with_borrow_mut(|cur| {
             *cur = Some(ActiveSink {
                 instance_id: inner.instance_id,
+                obs_epoch: obs_epoch.filter(|_| has_obs),
                 stage_hook,
                 obs_hook,
                 window: inner.window.clone(),
@@ -330,6 +411,7 @@ impl HostObservability {
             })
         });
         ACTIVE.set(true);
+        OBS_ACTIVE.set(has_obs);
         true
     }
 
@@ -387,6 +469,7 @@ pub fn mask_outer_scope() -> StageScopeGuard {
 fn mask_outer_scope_slow() -> StageScopeGuard {
     let outer = SINK.with_borrow_mut(Option::take);
     ACTIVE.set(false);
+    OBS_ACTIVE.set(false);
     match outer {
         Some(outer) => StageScopeGuard::lend(None, None, Some(notify_interrupted(outer))),
         None => StageScopeGuard(None),
@@ -463,36 +546,69 @@ impl StageScopeGuard {
     }
 }
 
-impl Drop for StageScopeGuard {
+struct RestoreScopeOnExit {
+    inner: Box<StageScopeInner>,
+    sink: Option<ActiveSink>,
+}
+
+impl Drop for RestoreScopeOnExit {
     fn drop(&mut self) {
-        let Some(mut inner) = self.0.take() else {
-            return;
-        };
-        let current = SINK.with_borrow_mut(Option::take);
-        if let Some(mut sink) = current {
-            if inner.return_stage_to_prev
-                && let Some(prev) = inner.prev.as_mut()
+        if let Some(mut sink) = self.sink.take() {
+            if self.inner.return_stage_to_prev
+                && let Some(prev) = self.inner.prev.as_mut()
             {
                 prev.stage_hook = sink.stage_hook.take();
-            } else if let Some(slot) = inner.stage_slot.take()
+            } else if let Some(slot) = self.inner.stage_slot.take()
                 && let Some(hook) = sink.stage_hook.take()
             {
                 *slot.borrow_mut() = Some(hook);
             }
-            if inner.return_obs_to_prev
-                && let Some(prev) = inner.prev.as_mut()
+            if self.inner.return_obs_to_prev
+                && let Some(prev) = self.inner.prev.as_mut()
             {
                 prev.obs_hook = sink.obs_hook.take();
-            } else if let Some(slot) = inner.obs_slot.take()
+            } else if let Some(slot) = self.inner.obs_slot.take()
                 && let Some(hook) = sink.obs_hook.take()
             {
                 *slot.borrow_mut() = Some(hook);
             }
         }
-        let prev = inner.prev.take();
+        let prev = self.inner.prev.take();
         let has_prev = prev.is_some();
+        let has_obs = prev.as_ref().is_some_and(|s| s.obs_hook.is_some());
         SINK.with_borrow_mut(|cur| *cur = prev);
         ACTIVE.set(has_prev);
+        OBS_ACTIVE.set(has_obs);
+    }
+}
+
+impl Drop for StageScopeGuard {
+    fn drop(&mut self) {
+        let Some(inner) = self.0.take() else {
+            return;
+        };
+        let current = SINK.with_borrow_mut(Option::take);
+        ACTIVE.set(false);
+        OBS_ACTIVE.set(false);
+        let mut restore = RestoreScopeOnExit {
+            inner,
+            sink: current,
+        };
+        if !std::thread::panicking()
+            && has_pending_background_pipeline_builds()
+            && let Some(sink) = restore.sink.as_mut()
+            && sink.seq.is_some()
+            && let Some(epoch) = sink.obs_epoch
+            && let Some(obs) = sink.obs_hook.as_mut()
+        {
+            let session = ObserverSession {
+                observer_id: sink.instance_id,
+                epoch,
+            };
+            drain_background_pipeline_builds_for(session, |ev| {
+                obs(FrameObservation::PipelineBuilt(&ev));
+            });
+        }
     }
 }
 
@@ -523,6 +639,96 @@ pub fn active() -> bool {
     ACTIVE.get()
 }
 
+/// Returns `true` strictly when a gated `FrameObservation` consumer is active on this thread
+/// (and `false` when disabled or when only a standalone `on_frame_stage` hook is installed).
+#[inline(always)]
+pub fn obs_active() -> bool {
+    OBS_ACTIVE.get()
+}
+
+/// Returns the active UI-thread observer's monotonic ID when an observation scope is open on this
+/// thread, or `None` after one TLS `bool` load when inactive.
+#[inline(always)]
+pub fn current_observer_id() -> Option<u64> {
+    if !OBS_ACTIVE.get() {
+        return None;
+    }
+    SINK.with_borrow(|s| s.as_ref().map(|sink| sink.instance_id))
+}
+
+/// Returns the active UI-thread observer's `(observer_id, epoch)` session when an observation
+/// scope is open on this thread, or `None` after one TLS `bool` load when inactive.
+#[inline(always)]
+pub fn current_observer_session() -> Option<ObserverSession> {
+    if !OBS_ACTIVE.get() {
+        return None;
+    }
+    SINK.with_borrow(|s| {
+        s.as_ref().and_then(|sink| {
+            sink.obs_epoch.map(|epoch| ObserverSession {
+                observer_id: sink.instance_id,
+                epoch,
+            })
+        })
+    })
+}
+
+/// Emits `FrameObservation::PipelineBuilt` to the active UI-thread observation sink when one
+/// is open on this thread. Costs one TLS `bool` load when inactive.
+#[inline(always)]
+pub fn emit_pipeline_built(event: PipelineBuildEvent) {
+    if OBS_ACTIVE.get() {
+        emit_pipeline_built_slow(event);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn emit_pipeline_built_slow(mut event: PipelineBuildEvent) {
+    let Some(sink) = SINK.with_borrow_mut(Option::take) else {
+        return;
+    };
+    ACTIVE.set(false);
+    OBS_ACTIVE.set(false);
+    if event.seq.is_none() && !event.warm_thread {
+        event.seq = sink.seq;
+    }
+    let mut restore = RestoreSink(Some(sink));
+    if let Some(sink) = restore.0.as_mut()
+        && let Some(obs) = sink.obs_hook.as_mut()
+    {
+        obs(FrameObservation::PipelineBuilt(&event));
+    }
+}
+
+/// Emits `FrameObservation::LayerTargetAllocated` to the active UI-thread observation sink
+/// when one is open on this thread. Costs one TLS `bool` load when inactive.
+#[inline(always)]
+pub fn emit_layer_target_allocated(event: LayerTargetAllocEvent) {
+    if OBS_ACTIVE.get() {
+        emit_layer_target_allocated_slow(event);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn emit_layer_target_allocated_slow(mut event: LayerTargetAllocEvent) {
+    let Some(sink) = SINK.with_borrow_mut(Option::take) else {
+        return;
+    };
+    ACTIVE.set(false);
+    OBS_ACTIVE.set(false);
+    if event.seq.is_none() {
+        event.seq = sink.seq;
+    }
+    let mut restore = RestoreSink(Some(sink));
+    if let Some(sink) = restore.0.as_mut()
+        && let Some(obs) = sink.obs_hook.as_mut()
+    {
+        obs(FrameObservation::LayerTargetAllocated(&event));
+    }
+}
+
 #[inline(always)]
 pub fn emit(stage: FrameStage, boundary: StageBoundary) {
     if ACTIVE.get() {
@@ -537,6 +743,7 @@ fn emit_slow(stage: FrameStage, boundary: StageBoundary) {
         return;
     };
     ACTIVE.set(false);
+    OBS_ACTIVE.set(false);
     let event = FrameStageEvent {
         at: rune_core::time::now(),
         stage,

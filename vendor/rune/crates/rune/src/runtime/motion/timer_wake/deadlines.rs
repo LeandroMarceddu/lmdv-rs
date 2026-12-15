@@ -144,6 +144,11 @@ impl FrameState {
     }
 
     #[inline]
+    pub(in crate::runtime) fn virtual_wall_now(&self, clock: f64) -> Option<crate::time::SystemTime> {
+        self.wall_wakes.virtual_now(clock)
+    }
+
+    #[inline]
     pub(in crate::runtime) fn set_virtual_wall_time(
         &mut self,
         at: crate::time::SystemTime,
@@ -164,11 +169,6 @@ impl FrameState {
     #[inline]
     pub(in crate::runtime) fn set_view_wall_wake(&mut self, deadline_ns: Option<i128>) {
         self.wall_wakes.set_view_deadline(deadline_ns);
-    }
-
-    #[inline]
-    pub(in crate::runtime) fn view_wall_wake(&self) -> Option<i128> {
-        self.wall_wakes.view_deadline()
     }
 
     #[inline]
@@ -356,7 +356,7 @@ impl FrameState {
         self.keyed_wake_mutations
     }
 
-    #[cfg(test)]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     #[inline]
     pub(in crate::runtime) fn has_wall_wakes(&self) -> bool {
         self.wall_wakes.has_any()

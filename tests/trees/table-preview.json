@@ -658,7 +658,7 @@
                                               "scroll-into-view"
                                             ],
                                             "bounds": [
-                                              487.2,
+                                              487.1,
                                               169.5,
                                               286.8,
                                               39.5
@@ -669,7 +669,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  499.7,
+                                                  499.6,
                                                   177.1,
                                                   261.3,
                                                   24.4
@@ -716,7 +716,7 @@
                                               "scroll-into-view"
                                             ],
                                             "bounds": [
-                                              1060.7,
+                                              1060.6,
                                               169.5,
                                               286.8,
                                               39.5
@@ -727,7 +727,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  1073.2,
+                                                  1073.1,
                                                   177.1,
                                                   261.3,
                                                   24.4
@@ -907,7 +907,7 @@
                                               "scroll-into-view"
                                             ],
                                             "bounds": [
-                                              487.2,
+                                              487.1,
                                               209.5,
                                               286.8,
                                               39.5
@@ -918,7 +918,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  499.7,
+                                                  499.6,
                                                   217.1,
                                                   261.3,
                                                   24.4
@@ -965,7 +965,7 @@
                                               "scroll-into-view"
                                             ],
                                             "bounds": [
-                                              1060.7,
+                                              1060.6,
                                               209.5,
                                               286.8,
                                               39.5
@@ -976,7 +976,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  1073.2,
+                                                  1073.1,
                                                   217.1,
                                                   261.3,
                                                   24.4
@@ -1044,6 +1044,7 @@
                               0.0
                             ],
                             "states": [
+                              "focused",
                               "clips"
                             ]
                           }
@@ -1065,7 +1066,6 @@
             "name": "Table",
             "role": "dialog",
             "states": [
-              "focused",
               "modal"
             ]
           }
@@ -1095,6 +1095,7 @@
   "elements": [
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1118,6 +1119,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#f0f1f4ff",
       "focusVisible": false,
@@ -1141,6 +1143,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 900.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1165,6 +1168,7 @@
     {
       "backdropBlur": 0.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -1188,6 +1192,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1252,6 +1257,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1298,6 +1304,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1321,6 +1328,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1344,7 +1352,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 64.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -1391,6 +1401,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 8.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1437,6 +1448,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1460,8 +1472,10 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -1484,6 +1498,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1508,6 +1523,30 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0",
+      "radius": 0.0,
+      "rect": [
+        8.0,
+        8.0,
+        599.08,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1518,19 +1557,20 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/leading",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0/leading",
       "radius": 0.0,
       "rect": [
-        84.0,
-        23.25,
-        38.54,
-        17.5
+        8.0,
+        8.0,
+        114.54,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -1541,7 +1581,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/leading/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#0/leading/#0",
       "radius": 0.0,
       "rect": [
         84.0,
@@ -1552,6 +1592,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "lmdv",
+      "textSize": [
+        38.54,
+        17.5
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -1563,7 +1607,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 32.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -1576,16 +1622,39 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
       "radius": 0.0,
       "rect": [
-        130.54,
-        23.25,
-        786.69,
-        17.5
+        607.08,
+        8.0,
+        65.84,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/#0",
+      "radius": 0.0,
+      "rect": [
+        607.08,
+        32.0,
+        8.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 36.75,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -1601,7 +1670,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
       "radius": 0.0,
       "rect": [
-        498.96,
+        615.08,
         23.25,
         49.84,
         17.5
@@ -1609,6 +1678,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Tables",
+      "textSize": [
+        49.84,
+        17.5
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -1616,10 +1689,57 @@
         "size": 14.0,
         "tracking": 0.0,
         "weight": 600.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/#2",
+      "radius": 0.0,
+      "rect": [
+        664.92,
+        32.0,
+        8.0,
+        0.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 40.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2",
+      "radius": 0.0,
+      "rect": [
+        672.92,
+        8.0,
+        599.08,
+        48.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1630,19 +1750,20 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing",
       "radius": 0.0,
       "rect": [
         925.23,
-        20.0,
-        334.77,
-        24.0
+        8.0,
+        346.77,
+        48.0
       ],
       "role": "group",
       "scale": 1.0
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Toggle file browser",
       "expanded": false,
@@ -1657,7 +1778,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-browser",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser",
       "radius": 6.0,
       "rect": [
         925.23,
@@ -1681,7 +1802,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-browser/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-browser/icon",
       "radius": 0.0,
       "rect": [
         929.23,
@@ -1694,6 +1815,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Open file…",
       "fill": "#00000000",
@@ -1707,7 +1829,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/open-file-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar",
       "radius": 6.0,
       "rect": [
         953.23,
@@ -1731,7 +1853,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/open-file-toolbar/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/open-file-toolbar/icon",
       "radius": 0.0,
       "rect": [
         957.23,
@@ -1744,6 +1866,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Edit",
       "expanded": false,
@@ -1758,7 +1881,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/edit-toggle",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle",
       "radius": 6.0,
       "rect": [
         981.23,
@@ -1782,7 +1905,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/edit-toggle/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/edit-toggle/icon",
       "radius": 0.0,
       "rect": [
         985.23,
@@ -1795,6 +1918,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "description": "Save",
       "fill": "#00000000",
@@ -1808,7 +1932,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/save-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar",
       "radius": 6.0,
       "rect": [
         1009.23,
@@ -1821,6 +1945,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -1832,7 +1957,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/save-toolbar/label",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/save-toolbar/label",
       "radius": 0.0,
       "rect": [
         1021.23,
@@ -1843,6 +1968,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Save",
+      "textSize": [
+        31.91,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -1864,7 +1993,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toolbar-separator-1",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-1",
       "radius": 0.0,
       "rect": [
         1069.14,
@@ -1877,6 +2006,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -1887,7 +2017,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger",
       "radius": 0.0,
       "rect": [
         1074.14,
@@ -1900,6 +2030,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Share menu",
       "expanded": false,
@@ -1914,7 +2045,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger/share",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share",
       "radius": 6.0,
       "rect": [
         1074.14,
@@ -1938,7 +2069,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/share-trigger/share/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/share-trigger/share/icon",
       "radius": 0.0,
       "rect": [
         1078.14,
@@ -1951,6 +2082,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "description": "Reading settings",
       "fill": "#00000000",
@@ -1964,7 +2096,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/reading-settings-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar",
       "radius": 6.0,
       "rect": [
         1102.14,
@@ -1977,6 +2109,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 36.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -1987,7 +2120,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/reading-settings-toolbar/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/reading-settings-toolbar/#0",
       "radius": 0.0,
       "rect": [
         1114.14,
@@ -1998,6 +2131,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Aa",
+      "textSize": [
+        16.86,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -2009,6 +2146,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Keep on top of other windows",
       "expanded": false,
@@ -2023,7 +2161,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/pin-toggle",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle",
       "radius": 6.0,
       "rect": [
         1147.0,
@@ -2047,7 +2185,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/pin-toggle/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/pin-toggle/icon",
       "radius": 0.0,
       "rect": [
         1151.0,
@@ -2070,7 +2208,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toolbar-separator-2",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toolbar-separator-2",
       "radius": 0.0,
       "rect": [
         1175.0,
@@ -2083,6 +2221,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Keyboard shortcuts",
       "fill": "#00000000",
@@ -2096,7 +2235,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/help",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help",
       "radius": 6.0,
       "rect": [
         1180.0,
@@ -2120,7 +2259,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/help/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/help/icon",
       "radius": 0.0,
       "rect": [
         1184.0,
@@ -2133,6 +2272,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Toggle outline",
       "expanded": false,
@@ -2147,7 +2287,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-outline",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline",
       "radius": 6.0,
       "rect": [
         1208.0,
@@ -2171,7 +2311,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/toggle-outline/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/toggle-outline/icon",
       "radius": 0.0,
       "rect": [
         1212.0,
@@ -2184,6 +2324,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 40.0,
       "blur": 0.0,
       "description": "Settings",
       "expanded": false,
@@ -2198,7 +2339,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/settings-toolbar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar",
       "radius": 6.0,
       "rect": [
         1236.0,
@@ -2222,7 +2363,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/trailing/settings-toolbar/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/#2/trailing/settings-toolbar/icon",
       "radius": 0.0,
       "rect": [
         1240.0,
@@ -2235,6 +2376,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2258,6 +2400,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2281,6 +2424,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2304,7 +2448,33 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "tabs-scroll-overflow",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        177.0,
+        28.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -2314,12 +2484,12 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll",
       "radius": 0.0,
       "rect": [
         16.0,
         62.0,
-        176.98,
+        177.0,
         28.0
       ],
       "role": "group",
@@ -2327,6 +2497,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2338,12 +2509,12 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list",
       "radius": 0.0,
       "rect": [
         16.0,
         62.0,
-        176.98,
+        177.0,
         28.0
       ],
       "role": "tablist",
@@ -2351,6 +2522,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "1 min read · 198 words",
       "fill": "#00000000",
@@ -2365,12 +2537,12 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3",
       "radius": 0.0,
       "rect": [
         16.0,
         62.0,
-        176.98,
+        177.0,
         28.0
       ],
       "role": "tab",
@@ -2378,6 +2550,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#14161b1f",
       "focusVisible": false,
@@ -2388,12 +2561,12 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill",
       "radius": 6.0,
       "rect": [
         16.0,
         62.0,
-        176.98,
+        177.0,
         28.0
       ],
       "role": "group",
@@ -2401,6 +2574,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2411,7 +2585,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/avatar",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/avatar",
       "radius": 0.0,
       "rect": [
         22.0,
@@ -2435,7 +2609,7 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/avatar/tab-clipboard-tab-3",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/avatar/tab-clipboard-tab-3",
       "radius": 0.0,
       "rect": [
         22.0,
@@ -2448,6 +2622,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2458,12 +2633,12 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/title",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/title",
       "radius": 0.0,
       "rect": [
         44.0,
         68.0,
-        118.98,
+        119.0,
         16.0
       ],
       "role": "group",
@@ -2471,6 +2646,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -2482,17 +2658,21 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/title/label",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/title/label",
       "radius": 0.0,
       "rect": [
         44.0,
         68.0,
-        118.98,
+        119.0,
         16.0
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "Tables  1 min read",
+      "text": "⁨Tables  1 min read⁩",
+      "textSize": [
+        118.98,
+        16.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -2500,7 +2680,8 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
@@ -2514,10 +2695,10 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status",
       "radius": 0.0,
       "rect": [
-        168.98,
+        169.0,
         66.0,
         20.0,
         20.0
@@ -2537,10 +2718,10 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/ground",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/ground",
       "radius": 0.0,
       "rect": [
-        168.98,
+        169.0,
         66.0,
         20.0,
         20.0
@@ -2550,6 +2731,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2560,10 +2742,10 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close",
       "radius": 0.0,
       "rect": [
-        168.98,
+        169.0,
         66.0,
         20.0,
         20.0
@@ -2573,6 +2755,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2583,10 +2766,10 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0",
       "radius": 4.0,
       "rect": [
-        168.98,
+        169.0,
         66.0,
         20.0,
         20.0
@@ -2607,10 +2790,10 @@
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 0.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0/icon",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0/icon",
       "radius": 0.0,
       "rect": [
-        170.98,
+        171.0,
         68.0,
         16.0,
         16.0
@@ -2620,6 +2803,101 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "overflow-start",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-start",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-start/#0",
+      "radius": 0.0,
+      "rect": [
+        22.0,
+        68.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "overflow-end",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-end",
+      "radius": 0.0,
+      "rect": [
+        165.0,
+        62.0,
+        28.0,
+        28.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll-overflow/overflow-end/#0",
+      "radius": 0.0,
+      "rect": [
+        171.0,
+        68.0,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "New tab",
       "fill": "#00000000",
@@ -2636,7 +2914,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/new-tab",
       "radius": 6.0,
       "rect": [
-        198.98,
+        199.0,
         64.0,
         24.0,
         24.0
@@ -2660,12 +2938,35 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/new-tab/icon",
       "radius": 0.0,
       "rect": [
-        202.98,
+        203.0,
         68.0,
         16.0,
         16.0
       ],
       "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "tabs-list-incoming-dwell",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-list-incoming-dwell",
+      "radius": 0.0,
+      "rect": [
+        16.0,
+        62.0,
+        1.0,
+        1.0
+      ],
+      "role": "group",
       "scale": 1.0
     },
     {
@@ -2693,6 +2994,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2716,6 +3018,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2739,7 +3042,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -2762,6 +3067,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2785,6 +3091,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2808,6 +3115,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2831,6 +3139,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2854,6 +3163,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 159.0,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -2877,6 +3187,10 @@
       "role": "heading",
       "scale": 1.0,
       "text": "Tables",
+      "textSize": [
+        108.23,
+        39.52
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -2888,6 +3202,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 206.52,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2911,6 +3226,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 206.52,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -2933,6 +3249,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "A page about tables. Every table has a hover action bar with Copy table (for Excel) and Open preview; the preview filters, sorts and holds its header.",
+      "textSize": [
+        626.83,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -2944,6 +3264,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2967,6 +3288,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -2990,7 +3312,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -3013,6 +3337,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3038,6 +3363,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#14161b21",
@@ -3062,6 +3388,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3086,6 +3413,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3108,6 +3436,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Name",
+      "textSize": [
+        51.71,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3119,6 +3451,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3143,6 +3476,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3165,6 +3499,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Owner",
+      "textSize": [
+        58.52,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3176,6 +3514,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3200,6 +3539,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3222,6 +3562,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Amount",
+      "textSize": [
+        70.48,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3233,6 +3577,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3257,6 +3602,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3279,6 +3625,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Updated",
+      "textSize": [
+        76.65,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3290,6 +3640,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3314,6 +3665,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3336,6 +3688,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Notes",
+      "textSize": [
+        52.41,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3347,6 +3703,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3371,6 +3728,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3393,6 +3751,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Reference",
+      "textSize": [
+        91.45,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3404,6 +3766,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3428,6 +3791,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3450,6 +3814,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Summary",
+      "textSize": [
+        85.38,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3461,6 +3829,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3484,6 +3853,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 294.42,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3506,6 +3876,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Status",
+      "textSize": [
+        58.53,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3517,6 +3891,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3540,6 +3915,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3563,6 +3939,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3587,6 +3964,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3609,6 +3987,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha one",
+      "textSize": [
+        80.35,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3620,6 +4002,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3644,6 +4027,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3666,6 +4050,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Ana",
+      "textSize": [
+        30.89,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3677,6 +4065,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3701,6 +4090,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3723,6 +4113,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "1,200",
+      "textSize": [
+        45.8,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3734,6 +4128,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3758,6 +4153,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3780,6 +4176,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-01-04",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3791,6 +4191,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3815,6 +4216,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3837,6 +4239,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta notes: a long explanation that makes this table wider than the preview on a laptop screen.",
+      "textSize": [
+        332.72,
+        81.6
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3848,6 +4254,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3872,6 +4279,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3894,6 +4302,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0001-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3905,6 +4317,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -3929,6 +4342,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -3951,6 +4365,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -3962,6 +4380,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -3985,6 +4404,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 332.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4007,6 +4427,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        42.73,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4018,6 +4442,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4042,6 +4467,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4066,6 +4492,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4088,6 +4515,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Beta two",
+      "textSize": [
+        71.13,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4099,6 +4530,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4123,6 +4555,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4145,6 +4578,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Bea",
+      "textSize": [
+        30.63,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4156,6 +4593,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4180,6 +4618,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4202,6 +4641,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "10",
+      "textSize": [
+        20.36,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4213,6 +4656,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4237,6 +4681,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4259,6 +4704,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-02-11",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4270,6 +4719,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4294,6 +4744,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4316,6 +4767,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Beta gamma only; this row has no match for the first word.",
+      "textSize": [
+        329.78,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4327,6 +4782,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4351,6 +4807,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4373,6 +4830,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0002-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4384,6 +4845,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4408,6 +4870,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4430,6 +4893,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4441,6 +4908,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4464,6 +4932,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 424.23,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4486,6 +4955,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Closed",
+      "textSize": [
+        53.74,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4497,6 +4970,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4521,6 +4995,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4545,6 +5020,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4567,6 +5043,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta three",
+      "textSize": [
+        134.07,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4578,6 +5058,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4602,6 +5083,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4624,6 +5106,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Cid",
+      "textSize": [
+        25.77,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4635,6 +5121,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4659,6 +5146,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4681,6 +5169,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "100",
+      "textSize": [
+        30.54,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4692,6 +5184,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4716,6 +5209,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4738,6 +5232,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-03-02",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4749,6 +5247,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4773,6 +5272,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4795,6 +5295,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta again, with a second matching row and a considerably longer note text.",
+      "textSize": [
+        337.68,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4806,6 +5310,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4830,6 +5335,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4852,6 +5358,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0003-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4863,6 +5373,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -4887,6 +5398,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4909,6 +5421,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4920,6 +5436,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -4943,6 +5460,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 489.13,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -4965,6 +5483,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        42.73,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -4976,6 +5498,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5000,6 +5523,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5024,6 +5548,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5046,6 +5571,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Gamma four",
+      "textSize": [
+        100.41,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5057,6 +5586,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5081,6 +5611,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5103,6 +5634,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Dee",
+      "textSize": [
+        32.01,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5114,6 +5649,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5138,6 +5674,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5160,6 +5697,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "80",
+      "textSize": [
+        20.36,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5171,6 +5712,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5195,6 +5737,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5217,6 +5760,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-04-19",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5228,6 +5775,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5252,6 +5800,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5274,6 +5823,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Gamma delta notes stay out of the filter.",
+      "textSize": [
+        326.29,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5285,6 +5838,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5309,6 +5863,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5331,6 +5886,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0004-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5342,6 +5901,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5366,6 +5926,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5388,6 +5949,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5399,6 +5964,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5422,6 +5988,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 554.02,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5444,6 +6011,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        42.73,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5455,6 +6026,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5479,6 +6051,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5503,6 +6076,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5525,6 +6099,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Delta five",
+      "textSize": [
+        77.16,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5536,6 +6114,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5560,6 +6139,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5582,6 +6162,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Eve",
+      "textSize": [
+        29.42,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5593,6 +6177,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5617,6 +6202,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5639,6 +6225,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "1,050",
+      "textSize": [
+        45.8,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5650,6 +6240,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5674,6 +6265,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5696,6 +6288,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-05-23",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5707,6 +6303,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5731,6 +6328,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5753,6 +6351,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "More prose to push the natural width past the window, one more time.",
+      "textSize": [
+        336.57,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5764,6 +6366,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5788,6 +6391,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5810,6 +6414,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0005-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5821,6 +6429,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5845,6 +6454,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5867,6 +6477,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5878,6 +6492,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -5901,6 +6516,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 618.92,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -5923,6 +6539,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Closed",
+      "textSize": [
+        53.74,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -5934,6 +6554,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5958,6 +6579,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -5982,6 +6604,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6004,6 +6627,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Epsilon six",
+      "textSize": [
+        84.76,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6015,6 +6642,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6039,6 +6667,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6061,6 +6690,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Fay",
+      "textSize": [
+        27.01,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6072,6 +6705,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6096,6 +6730,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6118,6 +6753,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "7",
+      "textSize": [
+        10.18,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6129,6 +6768,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6153,6 +6793,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6175,6 +6816,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-06-08",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6186,6 +6831,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6210,6 +6856,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6232,6 +6879,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Another long note, making the horizontal scroll real and visible.",
+      "textSize": [
+        330.27,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6243,6 +6894,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6267,6 +6919,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6289,6 +6942,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0006-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6300,6 +6957,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6324,6 +6982,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6346,6 +7005,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6357,6 +7020,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6380,6 +7044,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 683.82,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6402,6 +7067,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        42.73,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6413,6 +7082,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6437,6 +7107,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6461,6 +7132,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6483,6 +7155,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Zeta seven",
+      "textSize": [
+        89.6,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6494,6 +7170,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6518,6 +7195,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6540,6 +7218,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Gus",
+      "textSize": [
+        30.88,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6551,6 +7233,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6575,6 +7258,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6597,6 +7281,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "300",
+      "textSize": [
+        30.54,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6608,6 +7296,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6632,6 +7321,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6654,6 +7344,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-07-14",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6665,6 +7359,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6689,6 +7384,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6711,6 +7407,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Nothing to see here beyond the width of the table.",
+      "textSize": [
+        323.99,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6722,6 +7422,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6746,6 +7447,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6768,6 +7470,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0007-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6779,6 +7485,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6803,6 +7510,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6825,6 +7533,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6836,6 +7548,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -6859,6 +7572,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 748.72,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6881,6 +7595,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Closed",
+      "textSize": [
+        53.74,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6892,6 +7610,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6916,6 +7635,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6940,6 +7660,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -6962,6 +7683,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Eta eight",
+      "textSize": [
+        72.13,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -6973,6 +7698,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -6997,6 +7723,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7019,6 +7746,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Hal",
+      "textSize": [
+        26.28,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7030,6 +7761,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7054,6 +7786,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7076,6 +7809,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "42",
+      "textSize": [
+        20.36,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7087,6 +7824,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7111,6 +7849,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7133,6 +7872,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-08-30",
+      "textSize": [
+        92.98,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7144,6 +7887,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7168,6 +7912,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7190,6 +7935,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "The last row, still wide enough to overflow the preview.",
+      "textSize": [
+        338.79,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7201,6 +7950,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7225,6 +7975,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7247,6 +7998,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0008-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textSize": [
+        332.31,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7258,6 +8013,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#00000000",
@@ -7282,6 +8038,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7304,6 +8061,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textSize": [
+        319.46,
+        54.4
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7315,6 +8076,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7338,6 +8100,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 813.62,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7360,6 +8123,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        42.73,
+        27.2
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7371,6 +8138,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 293.92,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#f0f1f4ff",
@@ -7385,9 +8153,9 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2",
       "radius": 8.0,
       "rect": [
-        922.0,
+        878.0,
         273.92,
-        46.0,
+        90.0,
         24.0
       ],
       "role": "group",
@@ -7395,6 +8163,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 293.92,
       "blur": 0.0,
       "description": "Copy table (for Excel)",
       "fill": "#00000000",
@@ -7411,7 +8180,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-copy-b2",
       "radius": 4.0,
       "rect": [
-        924.0,
+        880.0,
         275.92,
         20.0,
         20.0
@@ -7435,7 +8204,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-copy-b2/icon",
       "radius": 0.0,
       "rect": [
-        926.0,
+        882.0,
         277.92,
         16.0,
         16.0
@@ -7445,6 +8214,58 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 293.92,
+      "blur": 0.0,
+      "description": "Edit table",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Edit table",
+      "inert": true,
+      "key": "table-edit-b2",
+      "label": "Edit table",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-edit-b2",
+      "radius": 4.0,
+      "rect": [
+        902.0,
+        275.92,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#606369ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-edit-b2/icon",
+      "radius": 0.0,
+      "rect": [
+        904.0,
+        277.92,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 293.92,
       "blur": 0.0,
       "description": "Open preview",
       "fill": "#00000000",
@@ -7461,7 +8282,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-preview-b2",
       "radius": 4.0,
       "rect": [
-        946.0,
+        924.0,
         275.92,
         20.0,
         20.0
@@ -7485,6 +8306,57 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-preview-b2/icon",
       "radius": 0.0,
       "rect": [
+        926.0,
+        277.92,
+        16.0,
+        16.0
+      ],
+      "role": "icon",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "baseline": 293.92,
+      "blur": 0.0,
+      "description": "Table tools",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "help": "Table tools",
+      "inert": true,
+      "key": "table-tools-b2",
+      "label": "Table tools",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-tools-b2",
+      "radius": 4.0,
+      "rect": [
+        946.0,
+        275.92,
+        20.0,
+        20.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#606369ff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "icon",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 0.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-scroll/article-row/article/doc/b2/table-block-b2/table-actions-b2/table-tools-b2/icon",
+      "radius": 0.0,
+      "rect": [
         948.0,
         277.92,
         16.0,
@@ -7496,6 +8368,76 @@
     {
       "backdropBlur": 0.0,
       "blur": 0.0,
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "article-minimap",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap",
+      "radius": 0.0,
+      "rect": [
+        1264.0,
+        97.0,
+        8.0,
+        795.0
+      ],
+      "role": "button",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "article-minimap-tick-0",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-0",
+      "radius": 1.0,
+      "rect": [
+        1265.0,
+        97.0,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "fill": "#0e66c8ff",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": true,
+      "key": "article-minimap-tick-1",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/content-pane/reader-pane/article-minimap/article-minimap-tick-1",
+      "radius": 1.0,
+      "rect": [
+        1265.0,
+        345.44,
+        6.0,
+        2.0
+      ],
+      "role": "group",
+      "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -7519,6 +8461,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 16.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7542,6 +8485,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 16.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7565,6 +8509,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 16.0,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7588,7 +8533,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 16.0,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -7708,7 +8655,7 @@
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
-      "focused": true,
+      "focused": false,
       "inert": false,
       "key": "table-preview",
       "label": "Table",
@@ -7751,6 +8698,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7773,6 +8721,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "borderColor": "#0000001a",
       "fill": "#ffffffff",
@@ -7808,6 +8757,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -7831,6 +8781,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 80.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -7853,6 +8804,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Table: Name, Owner, Amount, Updated, Notes, Reference, Summary, Status",
+      "textSize": [
+        494.46,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -7860,10 +8815,12 @@
         "size": 13.0,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "Zoom out (−)",
       "fill": "#00000000",
@@ -7914,6 +8871,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "Zoom in (+)",
       "fill": "#00000000",
@@ -7964,6 +8922,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "Copy table (for Excel)",
       "fill": "#00000000",
@@ -8014,6 +8973,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 84.0,
       "blur": 0.0,
       "description": "Close (Esc)",
       "fill": "#00000000",
@@ -8064,6 +9024,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 110.5,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8087,6 +9048,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 110.5,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8110,6 +9072,10 @@
       "role": "textbox",
       "scale": 1.0,
       "text": "alpha beta",
+      "textSize": [
+        69.48,
+        20.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8121,6 +9087,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 109.5,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8143,6 +9110,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "2 of 8 rows",
+      "textSize": [
+        60.83,
+        12.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8154,6 +9125,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 109.5,
       "blur": 0.0,
       "color": "#606369cc",
       "fill": "#00000000",
@@ -8176,6 +9148,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Sort by this column: ascending, descending, original order",
+      "textSize": [
+        321.74,
+        12.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8183,7 +9159,8 @@
         "size": 11.0,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
@@ -8209,6 +9186,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8232,6 +9210,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8255,11 +9234,13 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
-      "focused": false,
+      "focused": true,
       "inert": false,
       "key": "table-preview-scroll",
       "label": "Table: Name, Owner, Amount, Updated, Notes, Reference, Summary, Status. Table preview. The arrow keys, Page Up and Page Down scroll; plus and minus change the text size, W fits the width, 1 shows the actual size; Ctrl+F filters the rows; a click on a column's header sorts by it; Escape closes.",
@@ -8279,6 +9260,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8303,6 +9285,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#14161b21",
       "focusVisible": false,
@@ -8326,7 +9309,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#14161b21",
       "focusVisible": false,
       "focusable": true,
@@ -8351,6 +9336,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8373,6 +9359,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -8394,6 +9381,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Name",
+      "textSize": [
+        47.95,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8401,10 +9392,12 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.25,
       "blur": 0.0,
       "color": "#0e66c8ff",
       "fill": "#00000000",
@@ -8427,6 +9420,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "↑",
+      "textSize": [
+        11.52,
+        15.0
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8438,7 +9435,9 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8463,6 +9462,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8485,6 +9485,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8506,6 +9507,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Owner",
+      "textSize": [
+        53.06,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8513,11 +9518,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8542,6 +9550,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8564,6 +9573,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8585,6 +9595,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Amount",
+      "textSize": [
+        63.86,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8592,11 +9606,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8621,6 +9638,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8643,6 +9661,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8664,6 +9683,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Updated",
+      "textSize": [
+        69.17,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8671,11 +9694,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8700,6 +9726,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8722,6 +9749,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8743,6 +9771,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Notes",
+      "textSize": [
+        46.94,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8750,11 +9782,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8779,6 +9814,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8801,6 +9837,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8822,6 +9859,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Reference",
+      "textSize": [
+        81.84,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8829,11 +9870,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8858,6 +9902,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8880,6 +9925,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8901,6 +9947,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Summary",
+      "textSize": [
+        78.53,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8908,11 +9958,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": true,
@@ -8937,6 +9990,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -8959,6 +10013,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 153.56,
       "blur": 0.0,
       "color": "#606369ff",
       "fill": "#00000000",
@@ -8980,6 +10035,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Status",
+      "textSize": [
+        51.78,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -8987,10 +10046,12 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 500.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "fill": "#00000000",
       "focusVisible": false,
@@ -9014,6 +10075,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
       "fill": "#00000000",
@@ -9038,8 +10100,10 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -9062,6 +10126,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9083,6 +10148,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta three",
+      "textCut": true,
+      "textSize": [
+        87.94,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9090,12 +10160,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9118,6 +10191,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9139,6 +10213,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Cid",
+      "textSize": [
+        26.18,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9146,12 +10224,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9174,6 +10255,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9195,6 +10277,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "100",
+      "textSize": [
+        31.02,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9202,12 +10288,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9230,6 +10319,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9251,6 +10341,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-03-02",
+      "textCut": true,
+      "textSize": [
+        90.02,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9258,12 +10353,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9286,6 +10384,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9307,6 +10406,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta again, with a second matching row and a considerably longer note text.",
+      "textCut": true,
+      "textSize": [
+        256.91,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9314,12 +10418,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9342,6 +10449,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9363,6 +10471,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0003-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textCut": true,
+      "textSize": [
+        259.91,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9370,12 +10483,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9398,6 +10514,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9419,6 +10536,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textCut": true,
+      "textSize": [
+        252.84,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9426,11 +10548,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9453,6 +10578,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 194.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9474,6 +10600,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        43.41,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9481,10 +10611,12 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
       "fill": "#00000000",
@@ -9509,8 +10641,10 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#ffffffff",
       "focusVisible": false,
       "focusable": false,
@@ -9533,6 +10667,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9554,6 +10689,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha one",
+      "textSize": [
+        81.61,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9561,12 +10700,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9589,6 +10731,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9610,6 +10753,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Ana",
+      "textSize": [
+        31.38,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9617,12 +10764,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9645,6 +10795,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9666,6 +10817,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "1,200",
+      "textSize": [
+        46.52,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9673,12 +10828,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9701,6 +10859,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9722,6 +10881,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "2026-01-04",
+      "textCut": true,
+      "textSize": [
+        90.02,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9729,12 +10893,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9757,6 +10924,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9778,6 +10946,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "Alpha beta notes: a long explanation that makes this table wider than the preview on a laptop screen.",
+      "textCut": true,
+      "textSize": [
+        254.66,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9785,12 +10958,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9813,6 +10989,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9834,6 +11011,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "REF-2026-0001-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
+      "textCut": true,
+      "textSize": [
+        259.91,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9841,12 +11023,15 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "borderColor": "#00000021",
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9869,6 +11054,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9890,6 +11076,11 @@
       "role": "text",
       "scale": 1.0,
       "text": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
+      "textCut": true,
+      "textSize": [
+        252.84,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9897,11 +11088,14 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
+      "clips": true,
       "fill": "#00000000",
       "focusVisible": false,
       "focusable": false,
@@ -9924,6 +11118,7 @@
     },
     {
       "backdropBlur": 0.0,
+      "baseline": 234.56,
       "blur": 0.0,
       "color": "#1a1c1fff",
       "fill": "#00000000",
@@ -9945,6 +11140,10 @@
       "role": "text",
       "scale": 1.0,
       "text": "Open",
+      "textSize": [
+        43.41,
+        24.38
+      ],
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,
@@ -9952,7 +11151,8 @@
         "size": 16.25,
         "tracking": 0.0,
         "weight": 400.0
-      }
+      },
+      "truncate": true
     },
     {
       "backdropBlur": 0.0,

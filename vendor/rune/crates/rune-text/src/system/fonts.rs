@@ -30,8 +30,8 @@ impl TextSystem {
     /// [`measure::with_text`]'s thread-local measurer.
     pub(crate) fn new_local(fonts: &[&'static [u8]], families: (&str, &str)) -> Self {
         let _warm = crate::profile::TextStageScope::enter(crate::profile::TextStage::Warm);
-        // Platform word/line dictionaries for complex scripts (Windows `icu.dll`, macOS `libicucore`).
-        #[cfg(all(any(target_os = "windows", target_os = "macos"), not(feature = "segmenter-dictionaries")))]
+        // Platform word/line dictionaries for complex scripts (Windows `icu.dll`, Apple `libicucore`, Linux `libicuuc`).
+        #[cfg(all(any(target_os = "windows", target_vendor = "apple", target_os = "linux"), not(feature = "segmenter-dictionaries")))]
         crate::segmenter::install();
         #[cfg(not(test))]
         if fonts.is_empty() {
@@ -50,7 +50,7 @@ impl TextSystem {
         families: (&str, &str),
     ) -> Self {
         let _warm = crate::profile::TextStageScope::enter(crate::profile::TextStage::Warm);
-        #[cfg(all(any(target_os = "windows", target_os = "macos"), not(feature = "segmenter-dictionaries")))]
+        #[cfg(all(any(target_os = "windows", target_vendor = "apple", target_os = "linux"), not(feature = "segmenter-dictionaries")))]
         crate::segmenter::install();
         Self::finish_new_shared(shared, families, true)
     }
@@ -62,7 +62,7 @@ impl TextSystem {
         families: (&str, &str),
     ) -> Self {
         let _warm = crate::profile::TextStageScope::enter(crate::profile::TextStage::Warm);
-        #[cfg(all(any(target_os = "windows", target_os = "macos"), not(feature = "segmenter-dictionaries")))]
+        #[cfg(all(any(target_os = "windows", target_vendor = "apple", target_os = "linux"), not(feature = "segmenter-dictionaries")))]
         crate::segmenter::install();
         Self::finish_new_shared(shared, families, false)
     }
@@ -92,7 +92,7 @@ impl TextSystem {
         let (registered, has_embedded_inter) =
             fonts::default_fonts::register_boot_fonts(&mut collection, &mut family_aliases, fonts);
         // In a browser, the face the page draws what no other font has (`platform_face`).
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        #[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
         platform_face::register(&mut collection);
         Self::finish_new(
             collection,
@@ -145,8 +145,12 @@ impl TextSystem {
         text.on_demand_reg_epoch = fonts::on_demand::reg_epoch();
         text.on_demand_fallback_epoch = fonts::on_demand::fallback_epoch();
         text.follow_full_faces();
-        text.load_installed(families.0);
-        text.load_installed(families.1);
+        if !text.slot_system_mono[0] || families.0.contains(',') {
+            text.load_installed(families.0);
+        }
+        if !text.slot_system_mono[1] || families.1.contains(',') {
+            text.load_installed(families.1);
+        }
         text.sync_cjk_fallbacks();
         text.load_slot_fallbacks();
         text.sync_fonts_gauge();
@@ -172,16 +176,20 @@ impl TextSystem {
         measurer: Option<Rc<dyn TextMeasurer>>,
     ) -> Self {
         // No system font loads here: each comes the first time a text needs it (`load_fallbacks`).
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-        let families = if is_default {
-            fonts::web_fallback::web_default_families(cfg!(feature = "embedded-fonts"))
+        #[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
+        let families = if is_default && families == ("Inter", "ui-monospace") {
+            fonts::web_fallback::web_default_families(
+                cfg!(feature = "embedded-sans"),
+                cfg!(feature = "embedded-mono"),
+            )
         } else {
             families
         };
-        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        #[cfg(not(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser")))]
         let _ = is_default;
         let (sans, mono) = families::slots(families.0, families.1);
         let family_features_hash = fonts::family_features::family_features_map_hash(&family_features);
+        let layout_tracker = layout::cache::LayoutTracker::shared();
         TextSystem {
             script_fallbacks,
             family_features,
@@ -192,6 +200,11 @@ impl TextSystem {
             system_fonts,
             measurer,
             font_cx: FontContext { collection, source_cache },
+            layouts: Cache::with_tracker(layout_tracker.clone()),
+            grid_layouts: layout::cache::GridLayoutCache::with_tracker(layout_tracker.clone()),
+            elisions: Cache::with_tracker(layout_tracker.clone()),
+            paragraphs: Cache::with_tracker(layout_tracker.clone()),
+            runs: Cache::with_tracker(layout_tracker),
             families: (families.0.to_owned(), families.1.to_owned()),
             sans,
             mono,
@@ -209,23 +222,26 @@ impl TextSystem {
     /// live [`TextSystem`] in thread-local storage.
     pub(crate) fn empty() -> Self {
         let collection = Collection::new(CollectionOptions { shared: false, system_fonts: false });
+        let layout_tracker = layout::cache::LayoutTracker::empty();
         TextSystem {
             font_cx: FontContext { collection, source_cache: SourceCache::default() },
             layout_cx: layout::shaper_gauge::TrackedLayoutCx::new(),
             layout_cx_scratch: layout::cache::LayoutCxScratch::Normal,
-            layouts: Default::default(),
+            layouts: Cache::with_tracker(layout_tracker.clone()),
+            grid_layouts: layout::cache::GridLayoutCache::with_tracker(layout_tracker.clone()),
             shapes: Default::default(),
             superseded: Default::default(),
-            elisions: Default::default(),
-            paragraphs: Default::default(),
+            elisions: Cache::with_tracker(layout_tracker.clone()),
+            paragraphs: Cache::with_tracker(layout_tracker.clone()),
             last_paragraphs: None,
             last_diff: None,
             line_scan: None,
             ascii: FxHashMap::default(),
             tabular: Default::default(),
-            runs: Default::default(),
+            runs: Cache::with_tracker(layout_tracker),
             generation: 0,
             shaped_epoch: 0,
+            fallback_chain: (0, 0),
             has_unresolved_fallback: false,
             layout_ids: LayoutIds::default(),
             families: (String::new(), String::new()),
@@ -236,7 +252,7 @@ impl TextSystem {
             has_embedded_inter: false,
             #[cfg(test)]
             local_embedded_inter: None,
-            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            #[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
             platform_font_gen: platform_face::generation(),
             sans: String::new(),
             mono: String::new(),
@@ -319,8 +335,39 @@ impl TextSystem {
         }
     }
 
+    /// Lazily inflates and registers bundled Inter `Medium500` / `SemiBold600` into a shared
+    /// default collection before glyph layout whenever a query or shape requests `weight > 400.0`.
+    #[inline]
+    fn ensure_bundled_inter_for_weight(&mut self, weight: f32) {
+        #[cfg(all(
+            not(all(target_arch = "wasm32", target_os = "unknown")),
+            any(test, feature = "embedded-sans"),
+        ))]
+        {
+            if !weight.is_finite() || weight <= 400.0 {
+                return;
+            }
+            let Some(shared) = self.shared_fonts.as_ref() else {
+                return;
+            };
+            let has_overrides = !fonts::face_weights::declared_snapshot().is_empty();
+            let needed = fonts::default_fonts::BundledInterMask::for_weight(weight, has_overrides);
+            if shared.ensure_bundled_inter(&mut self.font_cx.collection, needed) {
+                self.primary_traks.clear();
+                self.primary_axes.clear();
+                self.sync_fonts_gauge();
+            }
+        }
+        #[cfg(not(all(
+            not(all(target_arch = "wasm32", target_os = "unknown")),
+            any(test, feature = "embedded-sans"),
+        )))]
+        let _ = weight;
+    }
+
     /// The `trak` table of the font text in `family` at `weight` shapes with first.
     pub(crate) fn primary_trak(&mut self, family: Family, weight: f32, italic: bool) -> Option<Rc<Trak>> {
+        self.ensure_bundled_inter_for_weight(weight);
         let key = (family, weight.to_bits(), italic);
         if let Some(trak) = self.primary_traks.get(&key) {
             return trak.clone();
@@ -336,7 +383,6 @@ impl TextSystem {
                 if !at_cap {
                     vac.insert(trak.clone());
                 } else {
-                    drop(vac);
                     self.primary_traks.clear();
                     self.primary_traks.insert(key, trak.clone());
                 }
@@ -348,6 +394,7 @@ impl TextSystem {
     /// The hidden-axis coordinates (`hidden_axes`) of the font text in `family` at `weight`
     /// shapes with first.
     pub(crate) fn primary_axes(&mut self, family: Family, weight: f32, italic: bool) -> Rc<[parley::FontVariation]> {
+        self.ensure_bundled_inter_for_weight(weight);
         let key = (family, weight.to_bits(), italic);
         if let Some(axes) = self.primary_axes.get(&key) {
             return axes.clone();
@@ -366,7 +413,6 @@ impl TextSystem {
                 if !at_cap {
                     vac.insert(axes.clone());
                 } else {
-                    drop(vac);
                     self.primary_axes.clear();
                     self.primary_axes.insert(key, axes.clone());
                 }
@@ -387,6 +433,7 @@ impl TextSystem {
 
     /// The font text in `family` at `weight` shapes with first.
     pub(crate) fn primary_font(&mut self, family: Family, weight: f32, italic: bool) -> Option<parley::fontique::QueryFont> {
+        self.ensure_bundled_inter_for_weight(weight);
         if self.needs_system_mono(family, false) {
             self.system_mono();
         }
@@ -415,7 +462,7 @@ impl TextSystem {
         let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
         query.set_attributes(parley::fontique::Attributes::new(parley::fontique::FontWidth::NORMAL, style, FontWeight::new(weight)));
         let first = query.first_available_font();
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        #[cfg(all(all(target_arch = "wasm32", target_os = "unknown"), feature = "web-browser"))]
         if first.is_none() {
             query.set_families(platform_face::FAMILY.iter().copied().map(parley::fontique::QueryFamily::Named));
             return query.first_available_font();
@@ -487,6 +534,7 @@ impl TextSystem {
             .layouts
             .heap_bytes()
             .saturating_add(self.layouts.recycled_bytes())
+            .saturating_add(self.grid_layouts.heap_bytes())
             .saturating_add(self.paragraphs.heap_bytes())
             .saturating_add(self.elisions.heap_bytes())
             .saturating_add(self.runs.heap_bytes())

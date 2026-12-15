@@ -115,15 +115,15 @@ fn retained_scroll_layer_keeps_descendants_bit_exact_during_streaming_appends() 
         .position(|n| n.key.as_deref() == Some("msg-0"))
         .expect("msg-0 node");
     assert!(
-        !rt.core().paint.keep.recs[scroller_idx].keep,
+        !rt.core().paint.keep.recs[scroller_idx].keep(),
         "retained capture root must never be keepable so capture open/close always runs"
     );
     assert!(
-        rt.core().paint.keep.recs[msg0_idx].keep,
+        rt.core().paint.keep.recs[msg0_idx].keep(),
         "descendant strictly inside eligible retained layer must be keepable"
     );
     assert_ne!(
-        rt.core().paint.keep.recs[msg0_idx].capture_slot,
+        rt.core().paint.keep.recs[msg0_idx].capture_slot(),
         0,
         "descendant PaintRec must be tagged with non-zero retained capture slot"
     );
@@ -296,7 +296,7 @@ fn retained_layer_keep_preserves_marks_and_handles_late_drop_fallback() {
         .position(|n| n.key.as_deref() == Some("steady-row"))
         .expect("steady-row");
     assert!(
-        !rt.core().paint.keep.recs[steady_idx].keep,
+        !rt.core().paint.keep.recs[steady_idx].keep(),
         "late fallback must invalidate kept descendant records for the next frame"
     );
 
@@ -362,8 +362,9 @@ fn by_id_lookahead_and_suffix_population_match_full_map_lookup() {
     );
 
     // Frame 3: remove 1 middle row -> 1-step `cursor + 1` lookahead skips `by_id`.
-    rt.update(|s, _| {
+    rt.update(|s, tx| {
         s.ids.remove(12);
+        tx.instant();
     });
     let _ = rt.frame(3.0 / 60.0);
     assert!(
@@ -442,7 +443,7 @@ fn retained_capture_root_isolation_fold_unmarks_single_child() {
         "isolation layer on capture root must fold into its single child primitive"
     );
     assert!(
-        !rt.core().paint.keep.recs[child_idx].keep,
+        !rt.core().paint.keep.recs[child_idx].keep(),
         "folding capture root isolation layer must unmark and invalidate its single child"
     );
 
@@ -523,9 +524,10 @@ fn moving_keyed_subtree_into_out_of_and_between_retained_layers_stays_strict_exa
         let same_container = step == 0 || sequence[step - 1] == next_mode;
         let copy_mode = step % 2 == 1;
         rt.set_paint_keep_copies(copy_mode);
-        rt.update(|s, _| {
+        rt.update(|s, tx| {
             s.mode = next_mode;
             s.tick += 1;
+            tx.instant();
         });
         let _ = rt.frame((step + 1) as f64 / 60.0);
         assert_eq!(rt.paint_keep_mismatches(), 0, "step {step} mode {next_mode}");
@@ -836,7 +838,7 @@ fn unseen_offscreen_text_rows_and_partial_clipped_text_preserve_paint_keep_in_vi
     let tall_row_idx = rt.core().tree.nodes.iter()
         .position(|n| n.key.as_deref() == Some("vr-3")).expect("vr-3 mounted");
     assert!(
-        rt.core().paint.keep.recs[tall_row_idx].keep,
+        rt.core().paint.keep.recs[tall_row_idx].keep(),
         "omitted clipped text lines outside cull_rect_px must not clear PaintRec::keep on ancestor row"
     );
     let cov0 = rt.present_layer_content(RetainedLayerId(81)).expect("retained content").painted_coverage;

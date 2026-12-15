@@ -60,15 +60,23 @@ impl Release {
     }
 }
 
-#[derive(Deserialize)]
-struct ApplyFailure {
-    version: String,
-    error: String,
+/// Persisted Windows `apply-error.json` / `apply-failed.json` receipt (`v1 <-> v2`-compatible).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ApplyFailure {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub kind: crate::store::ApplyFailureKind,
+    pub error: String,
 }
 
 #[derive(Serialize)]
 struct ApplyFailureRef<'a> {
     version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    digest: Option<&'a str>,
+    kind: crate::store::ApplyFailureKind,
     error: &'a str,
 }
 
@@ -84,23 +92,86 @@ pub fn installed(store: &dyn UpdateStore) -> Option<Release> {
     serde_json::from_value(val).ok()
 }
 
-/// Clears the staged bundle receipt in `store` and its matching on-disk `.<folder>.stage-receipt.json`.
-pub fn clear_stage(root: &Path, store: &dyn UpdateStore) {
-    let prev_dir = staged(store).and_then(|r| r.staged_dir_name(root));
-    if let Ok(mut data) = store.load() {
-        data.staged_bundle = None;
-        store.save(&data).ok();
-    }
+struct StageLockGuard {
     #[cfg(feature = "win-install")]
-    if let Some(dir) = prev_dir.as_deref() {
-        crate::win_install::clear_stage_receipt(root, Some(dir));
-    }
+    _file: std::fs::File,
     #[cfg(not(feature = "win-install"))]
-    let _ = (root, prev_dir);
+    _lock: crate::tx::InstallLock,
 }
 
-/// Identifies `path`, writes the staged bundle receipt to `store`, and writes the shared on-disk
-/// `.<folder>.stage-receipt.json` beside `root`.
+/// Acquires the shared exclusive cross-process `.{folder}.stage.lock` beside `root` so store
+/// updates and on-disk `.<folder>.stage-receipt.json` writes/conditional clears serialize cleanly
+/// without TOCTOU races.
+fn acquire_stage_lock(root: &Path) -> Option<StageLockGuard> {
+    #[cfg(feature = "win-install")]
+    {
+        crate::win_install::ready::lock_stage_receipt(root).map(|_file| StageLockGuard { _file })
+    }
+    #[cfg(not(feature = "win-install"))]
+    {
+        let parent = root.parent()?;
+        let folder = root.file_name()?.to_string_lossy();
+        if folder.is_empty() {
+            return None;
+        }
+        crate::tx::InstallLock::acquire_in_dir(parent, &format!(".{folder}.stage.lock"), true)
+            .ok()
+            .map(|_lock| StageLockGuard { _lock })
+    }
+}
+
+/// Clears the staged bundle receipt in `store` and its matching on-disk `.<folder>.stage-receipt.json`
+/// under the shared exclusive `.{folder}.stage.lock`, only when the recorded stage directory matches
+/// `only_if_dir` (ASCII case-insensitive).
+pub fn clear_stage_if_dir(root: &Path, store: &dyn UpdateStore, only_if_dir: &str) {
+    let Some(_lock) = acquire_stage_lock(root) else {
+        return;
+    };
+    store
+        .modify(&mut |data| {
+            let matches = data
+                .staged_bundle
+                .as_ref()
+                .and_then(|val| Release::deserialize(val).ok())
+                .and_then(|rel| rel.staged_dir_name(root))
+                .is_some_and(|dir| dir.eq_ignore_ascii_case(only_if_dir));
+            if matches {
+                data.staged_bundle = None;
+            }
+            matches
+        })
+        .ok();
+    #[cfg(feature = "win-install")]
+    crate::win_install::ready::clear_stage_receipt_unlocked(root, Some(only_if_dir));
+}
+
+/// Clears the staged bundle receipt in `store` and its matching on-disk `.<folder>.stage-receipt.json`
+/// under the shared exclusive `.{folder}.stage.lock`.
+pub fn clear_stage(root: &Path, store: &dyn UpdateStore) {
+    let Some(_lock) = acquire_stage_lock(root) else {
+        return;
+    };
+    let mut prev_dir: Option<String> = None;
+    store
+        .modify(&mut |data| {
+            prev_dir = data
+                .staged_bundle
+                .as_ref()
+                .and_then(|v| Release::deserialize(v).ok())
+                .and_then(|r| r.staged_dir_name(root));
+            data.staged_bundle.take().is_some()
+        })
+        .ok();
+    #[cfg(feature = "win-install")]
+    if let Some(dir) = prev_dir.as_deref() {
+        crate::win_install::ready::clear_stage_receipt_unlocked(root, Some(dir));
+    }
+    #[cfg(not(feature = "win-install"))]
+    let _ = prev_dir;
+}
+
+/// Identifies `path`, acquires the shared `.{folder}.stage.lock`, writes the staged bundle receipt
+/// to `store`, and writes the shared on-disk `.<folder>.stage-receipt.json` beside `root`.
 pub fn stage(
     root: &Path,
     path: &Path,
@@ -121,19 +192,18 @@ pub fn stage(
     };
     let value = serde_json::to_value(&rel)
         .map_err(|e| format!("could not serialize staged receipt: {e}"))?;
-    let mut data = store
-        .load()
-        .map_err(|e| format!("could not load updater store: {e}"))?;
-    data.staged_bundle = Some(value);
+    let _lock = acquire_stage_lock(root)
+        .ok_or_else(|| format!("could not acquire stage lock for {}", root.display()))?;
     store
-        .save(&data)
-        .map_err(|e| format!("could not save updater store: {e}"))?;
+        .modify(&mut |data| {
+            data.staged_bundle = Some(value.clone());
+            true
+        })
+        .map_err(|e| format!("could not update updater store: {e}"))?;
     #[cfg(feature = "win-install")]
     if let Some(dir_name) = dir.as_deref() {
-        crate::win_install::write_stage_receipt(root, dir_name, version);
+        crate::win_install::ready::write_stage_receipt_unlocked(root, dir_name, version);
     }
-    #[cfg(not(feature = "win-install"))]
-    let _ = root;
     Ok(rel)
 }
 
@@ -167,47 +237,85 @@ pub fn at(
     companion_dll: Option<&str>,
     store: &dyn UpdateStore,
 ) -> Option<Release> {
-    if let Some(mut r) = staged(store).filter(|r| {
+    let staged_hit = staged(store).is_some_and(|r| {
         bundle::matches_id_for_version(root, exe_name, companion_dll, &r.bundle, &r.version)
-    }) {
-        if r.bundle.dll_len.is_none() && r.bundle.dll_sha256.is_none() {
-            let Ok(full) = bundle::identify(root, exe_name, companion_dll) else {
-                return None;
-            };
-            r.bundle = full;
-        } else {
-            r.bundle.file_id = bundle::current_file_id(root, exe_name, companion_dll);
-        }
-        if let Ok(mut data) = store.load() {
-            if let Ok(value) = serde_json::to_value(&r) {
-                data.installed_bundle = Some(value);
+    });
+    if staged_hit {
+        let _lock = acquire_stage_lock(root)?;
+        let mut promoted: Option<Release> = None;
+        store
+            .modify(&mut |data| {
+                let Some(val) = data.staged_bundle.as_ref() else {
+                    return false;
+                };
+                let Ok(mut r) = Release::deserialize(val) else {
+                    return false;
+                };
+                if !bundle::matches_id_for_version(
+                    root,
+                    exe_name,
+                    companion_dll,
+                    &r.bundle,
+                    &r.version,
+                ) {
+                    return false;
+                }
+                if r.bundle.dll_len.is_none() && r.bundle.dll_sha256.is_none() {
+                    let Ok(full) = bundle::identify(root, exe_name, companion_dll) else {
+                        return false;
+                    };
+                    r.bundle = full;
+                } else {
+                    r.bundle.file_id = bundle::current_file_id(root, exe_name, companion_dll);
+                }
+                if let Ok(value) = serde_json::to_value(&r) {
+                    data.installed_bundle = Some(value);
+                }
+                data.clear_failed_apply_on_install();
+                data.installed_release = Some(InstalledRelease {
+                    version: r.version.clone(),
+                    sha256: r.sha256.clone(),
+                    sequence: data.installed_release.as_ref().and_then(|i| i.sequence),
+                });
+                data.staged_bundle = None;
+                promoted = Some(r);
+                true
+            })
+            .ok();
+        if let Some(r) = promoted {
+            #[cfg(feature = "win-install")]
+            if let Some(dir) = r.staged_dir_name(root) {
+                crate::win_install::ready::clear_stage_receipt_unlocked(root, Some(&dir));
             }
-            data.installed_release = Some(InstalledRelease {
-                version: r.version.clone(),
-                sha256: r.sha256.clone(),
-                sequence: data.installed_release.as_ref().and_then(|i| i.sequence),
-            });
-            data.staged_bundle = None;
-            store.save(&data).ok();
+            return Some(r);
         }
-        #[cfg(feature = "win-install")]
-        if let Some(dir) = r.staged_dir_name(root) {
-            crate::win_install::clear_stage_receipt(root, Some(&dir));
-        }
-        return Some(r);
     }
     installed(store).filter(|r| {
         bundle::matches_id_for_version(root, exe_name, companion_dll, &r.bundle, &r.version)
     })
 }
 
-fn write_apply_failure_file(path: &Path, version: &str, error: &str) -> std::io::Result<()> {
+fn write_apply_failure_file(
+    path: &Path,
+    version: &str,
+    digest: Option<&str>,
+    kind: crate::store::ApplyFailureKind,
+    error: &str,
+) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
     let write_res = (|| -> std::io::Result<()> {
         let file = std::fs::File::create(&tmp)?;
         let mut writer = std::io::BufWriter::new(file);
-        serde_json::to_writer(&mut writer, &ApplyFailureRef { version, error })
-            .map_err(std::io::Error::other)?;
+        serde_json::to_writer(
+            &mut writer,
+            &ApplyFailureRef {
+                version,
+                digest: digest.map(str::trim).filter(|s| !s.is_empty()),
+                kind,
+                error,
+            },
+        )
+        .map_err(std::io::Error::other)?;
         writer.flush()
     })();
     if let Err(err) = write_res {
@@ -221,10 +329,74 @@ fn write_apply_failure_file(path: &Path, version: &str, error: &str) -> std::io:
     Ok(())
 }
 
-/// Atomically writes `updates/apply-error.json`.
+/// Strips raw ` (os error N)` suffixes from Rust `io::Error` display strings for user-facing
+/// update failure messages.
+pub fn default_plain_error(error: &str) -> String {
+    let trimmed = error.trim();
+    let mut out = String::with_capacity(trimmed.len());
+    let mut rest = trimmed;
+    while let Some(idx) = rest.find(" (os error ") {
+        let after_prefix = &rest[idx + " (os error ".len()..];
+        if let Some(close) = after_prefix.find(')') {
+            let code = &after_prefix[..close];
+            let valid_code = !code.is_empty()
+                && code
+                    .strip_prefix('-')
+                    .unwrap_or(code)
+                    .bytes()
+                    .all(|b| b.is_ascii_digit());
+            if valid_code {
+                out.push_str(&rest[..idx]);
+                rest = &after_prefix[close + 1..];
+                continue;
+            }
+        }
+        out.push_str(&rest[..idx + " (os error ".len()]);
+        rest = after_prefix;
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
+/// Atomically writes both `updates/apply-error.json` (`v2`) and legacy
+/// `updates/apply-failed.json` (`v1`) so a `v1 -> v2` rollback back into `v1` still displays the
+/// failure toast.
 pub fn record_apply_failure(updates: &Path, version: &str, error: &str) {
+    record_apply_failure_classified(
+        updates,
+        version,
+        None,
+        crate::store::ApplyFailureKind::MechanismBlocked,
+        error,
+    );
+}
+
+/// Atomically writes classified failure metadata to both `apply-error.json` (`v2`) and
+/// `apply-failed.json` (`v1`).
+pub fn record_apply_failure_classified(
+    updates: &Path,
+    version: &str,
+    digest: Option<&str>,
+    kind: crate::store::ApplyFailureKind,
+    error: &str,
+) {
     std::fs::create_dir_all(updates).ok();
-    write_apply_failure_file(&updates.join(APPLY_ERROR_FILE), version, error).ok();
+    write_apply_failure_file(
+        &updates.join(APPLY_ERROR_FILE),
+        version,
+        digest,
+        kind,
+        error,
+    )
+    .ok();
+    write_apply_failure_file(
+        &updates.join(LEGACY_APPLY_FAILED_FILE),
+        version,
+        digest,
+        kind,
+        error,
+    )
+    .ok();
 }
 
 /// Removes both `apply-error.json` and legacy `apply-failed.json` inside `updates`.
@@ -233,13 +405,13 @@ pub fn clear_apply_failure(updates: &Path) {
     std::fs::remove_file(updates.join(LEGACY_APPLY_FAILED_FILE)).ok();
 }
 
-/// Consumes and returns a pending helper apply failure from `apply-error.json` or legacy
-/// `apply-failed.json` (`R-12`), suppressing stale errors for versions already running/installed.
-pub fn take_apply_failure(
+fn read_apply_failure_raw(
     updates: &Path,
     running_version: &str,
     installed_version: Option<&str>,
-) -> Option<String> {
+    installed_sha256: Option<&str>,
+    remove_files: bool,
+) -> Option<ApplyFailure> {
     let candidates = [
         updates.join(APPLY_ERROR_FILE),
         updates.join(LEGACY_APPLY_FAILED_FILE),
@@ -247,7 +419,9 @@ pub fn take_apply_failure(
     let mut parsed: Option<ApplyFailure> = None;
     for path in &candidates {
         if let Ok(raw) = std::fs::read(path) {
-            std::fs::remove_file(path).ok();
+            if remove_files {
+                std::fs::remove_file(path).ok();
+            }
             if parsed.is_none()
                 && let Ok(f) = serde_json::from_slice::<ApplyFailure>(&raw)
             {
@@ -256,17 +430,107 @@ pub fn take_apply_failure(
         }
     }
     let f = parsed?;
-    if f.version == running_version || installed_version == Some(f.version.as_str()) {
+    let version_matches =
+        f.version == running_version || installed_version == Some(f.version.as_str());
+    let digest_matches = match (
+        f.digest.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        installed_sha256.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        (Some(fd), Some(inst)) => fd.eq_ignore_ascii_case(inst),
+        (Some(_), None) => false,
+        (None, _) => true,
+    };
+    if version_matches && digest_matches {
+        clear_apply_failure(updates);
         return None;
     }
     super::log(&format!(
         "updater: previous helper couldn't install {}: {}",
         f.version, f.error
     ));
-    Some(format!(
-        "Failed to install update {}: {}",
-        f.version, f.error
-    ))
+    Some(f)
+}
+
+fn format_failure_info(
+    f: ApplyFailure,
+    hooks: Option<&dyn crate::hooks::UpdateHooks>,
+) -> crate::platform::LastApplyFailure {
+    let clean = default_plain_error(&f.error);
+    let detail = format!("Failed to install update {}: {clean}", f.version);
+    let message = match hooks {
+        Some(h) => h.format_error(&detail),
+        None => detail,
+    };
+    crate::platform::LastApplyFailure {
+        version: f.version,
+        digest: f.digest.filter(|d| !d.is_empty()),
+        kind: f.kind,
+        message,
+    }
+}
+
+/// Non-destructively peeks a pending helper apply failure from `apply-error.json` or legacy
+/// `apply-failed.json`, clearing stale receipts only when `f.version` is already running/installed.
+pub fn peek_apply_failure_info(
+    updates: &Path,
+    running_version: &str,
+    installed_version: Option<&str>,
+    hooks: Option<&dyn crate::hooks::UpdateHooks>,
+) -> Option<crate::platform::LastApplyFailure> {
+    peek_apply_failure_info_with_digest(updates, running_version, installed_version, None, hooks)
+}
+
+/// Digest-aware variant of [`peek_apply_failure_info`] that retains same-version rebuild receipts
+/// whose digest differs from `installed_sha256`.
+pub fn peek_apply_failure_info_with_digest(
+    updates: &Path,
+    running_version: &str,
+    installed_version: Option<&str>,
+    installed_sha256: Option<&str>,
+    hooks: Option<&dyn crate::hooks::UpdateHooks>,
+) -> Option<crate::platform::LastApplyFailure> {
+    let f = read_apply_failure_raw(
+        updates,
+        running_version,
+        installed_version,
+        installed_sha256,
+        false,
+    )?;
+    Some(format_failure_info(f, hooks))
+}
+
+/// Consumes and returns a pending helper apply failure from `apply-error.json` or legacy
+/// `apply-failed.json` (`R-12`), stripping raw `(os error N)` suffixes and suppressing stale
+/// errors for versions already running/installed.
+pub fn take_apply_failure(
+    updates: &Path,
+    running_version: &str,
+    installed_version: Option<&str>,
+) -> Option<String> {
+    let f = read_apply_failure_raw(updates, running_version, installed_version, None, true)?;
+    let clean = default_plain_error(&f.error);
+    Some(format!("Failed to install update {}: {clean}", f.version))
+}
+
+/// Consumes structured failure metadata from `apply-error.json` or legacy `apply-failed.json`.
+pub fn take_apply_failure_info(
+    updates: &Path,
+    running_version: &str,
+    installed_version: Option<&str>,
+    hooks: Option<&dyn crate::hooks::UpdateHooks>,
+) -> Option<crate::platform::LastApplyFailure> {
+    let f = read_apply_failure_raw(updates, running_version, installed_version, None, true)?;
+    Some(format_failure_info(f, hooks))
+}
+
+pub fn take_apply_failure_with(
+    updates: &Path,
+    running_version: &str,
+    installed_version: Option<&str>,
+    hooks: &dyn crate::hooks::UpdateHooks,
+) -> Option<String> {
+    take_apply_failure_info(updates, running_version, installed_version, Some(hooks))
+        .map(|f| f.message)
 }
 
 /// Append-only microsecond-stamped `updates/apply.log` writer using `rune_core::time::Instant`.
@@ -300,5 +564,99 @@ impl ApplyLog {
             )
             .ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use crate::store::{MemoryUpdateStore, UpdateStore as _};
+
+    use super::{acquire_stage_lock, beside, clear_stage_if_dir, stage, staged};
+
+    #[test]
+    fn stage_lock_serializes_conditional_clear_against_concurrent_writer() {
+        let sb =
+            std::env::temp_dir().join(format!("rune-update-stage-lock-{}", std::process::id()));
+        std::fs::remove_dir_all(&sb).ok();
+        let root = sb.join("LockApp");
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = "app.exe";
+        let sha_old = "1".repeat(64);
+        let sha_new = "2".repeat(64);
+        let old_dir = beside(&root, &format!("ready-{sha_old}-1-1"));
+        let new_dir = beside(&root, &format!("ready-{sha_new}-1-2"));
+        for d in [&old_dir, &new_dir] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(exe), b"MZ-app").unwrap();
+        }
+        let old_name = old_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let new_name = new_dir.file_name().unwrap().to_string_lossy().into_owned();
+        let store = Arc::new(MemoryUpdateStore::default());
+        stage(
+            &root,
+            &old_dir,
+            exe,
+            None,
+            "2.0.0",
+            &sha_old,
+            store.as_ref(),
+        )
+        .unwrap();
+
+        // Hold the shared exclusive OS lock while simulating a concurrent writer publishing `new_dir`.
+        let held = acquire_stage_lock(&root).expect("acquire shared stage lock");
+        let cleared_finished = Arc::new(AtomicBool::new(false));
+        let done_bg = cleared_finished.clone();
+        let (root_bg, store_bg, old_name_bg) = (root.clone(), store.clone(), old_name.clone());
+        let clearer = std::thread::spawn(move || {
+            clear_stage_if_dir(&root_bg, store_bg.as_ref(), &old_name_bg);
+            done_bg.store(true, Ordering::Release);
+        });
+
+        // Clearer MUST block on the OS lock while held.
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(
+            !cleared_finished.load(Ordering::Acquire),
+            "clear_stage_if_dir must block on the exclusive stage lock"
+        );
+
+        // Publish `new_dir` into store + disk receipt before releasing the lock.
+        let new_rel = super::Release {
+            version: "3.0.0".to_owned(),
+            sha256: sha_new,
+            bundle: super::bundle::identify(&new_dir, exe, None).unwrap(),
+            dir: Some(new_name.clone()),
+        };
+        let mut data = store.load().unwrap();
+        data.staged_bundle = Some(serde_json::to_value(&new_rel).unwrap());
+        store.save(&data).unwrap();
+        #[cfg(feature = "win-install")]
+        crate::win_install::ready::write_stage_receipt_unlocked(&root, &new_name, "3.0.0");
+
+        drop(held);
+        clearer.join().unwrap();
+        assert!(cleared_finished.load(Ordering::Acquire));
+
+        // Because the clearer serialized behind the writer, `new_dir` (3.0.0) MUST still be intact!
+        let live = staged(store.as_ref()).expect("newer staged_bundle must survive");
+        assert_eq!(live.version, "3.0.0");
+        assert_eq!(live.dir.as_deref(), Some(new_name.as_str()));
+        #[cfg(feature = "win-install")]
+        assert_eq!(
+            crate::win_install::read_stage_receipt(&root).map(|r| r.dir),
+            Some(new_name.clone())
+        );
+
+        // Matching `new_name` clears both store and disk receipts cleanly.
+        clear_stage_if_dir(&root, store.as_ref(), &new_name);
+        assert!(staged(store.as_ref()).is_none());
+        #[cfg(feature = "win-install")]
+        assert!(crate::win_install::read_stage_receipt(&root).is_none());
+
+        std::fs::remove_dir_all(&sb).ok();
     }
 }

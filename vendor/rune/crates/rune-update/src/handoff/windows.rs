@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use crate::handoff::{EXIT_WAIT_TIMEOUT, FIRST_FRAME_TIMEOUT, ReleasedResources};
+use crate::handoff::{EXIT_WAIT_TIMEOUT, ReleasedResources, WINDOWS_READY_TIMEOUT};
 
 /// Non-transacted two-step directory swap state machine (`Mode::Plain`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,6 +151,41 @@ pub enum PublishFailure {
 impl PublishFailure {
     pub const fn root_intact(self) -> bool {
         matches!(self, Self::Unchanged | Self::Restored)
+    }
+}
+
+/// Fail-closed outcome decision after a Windows publish swap completes on disk but post-publish
+/// identity verification fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PostPublishMismatchOutcome {
+    /// Status reported to [`HandoffEvent::PublishFailed`].
+    pub status: PublishFailure,
+    /// Whether the supervisor may relaunch `root/<exe>` (strictly `true` only when `relaunch` was
+    /// requested and rollback restored a bundle verified against the pre-publish prior identity).
+    pub relaunch_verified: bool,
+}
+
+/// Decides the [`PublishFailure`] status and fail-closed relaunch action after post-publish
+/// identity verification fails and rollback from `.old-*` has been attempted under the install
+/// lock.
+///
+/// Reports [`PublishFailure::Restored`] and permits relaunch only when rollback succeeded and the
+/// restored bundle positively matches the pre-publish prior identity. Any unverified or corrupt
+/// bundle yields [`PublishFailure::Unrestored`] with `relaunch_verified = false`.
+pub const fn post_publish_mismatch_outcome(
+    relaunch: bool,
+    rollback_succeeded: bool,
+    restored_matches_prior: bool,
+) -> PostPublishMismatchOutcome {
+    let restored = rollback_succeeded && restored_matches_prior;
+    let status = if restored {
+        PublishFailure::Restored
+    } else {
+        PublishFailure::Unrestored
+    };
+    PostPublishMismatchOutcome {
+        status,
+        relaunch_verified: relaunch && restored,
     }
 }
 
@@ -325,7 +360,7 @@ pub fn step<Swap, Child, Pipe>(
             *state = HandoffState::Failed;
             HandoffEffect::FailBeforeSwap {
                 reason,
-                retire_stage: true,
+                retire_stage: false,
                 reopen_old: relaunch && status.root_intact(),
             }
         }
@@ -336,7 +371,7 @@ pub fn step<Swap, Child, Pipe>(
                 ready_pipe,
             };
             HandoffEffect::WaitNewReady {
-                timeout: FIRST_FRAME_TIMEOUT,
+                timeout: WINDOWS_READY_TIMEOUT,
             }
         }
         (HandoffState::LaunchingNew { swap }, HandoffEvent::SpawnFailed(reason)) => {

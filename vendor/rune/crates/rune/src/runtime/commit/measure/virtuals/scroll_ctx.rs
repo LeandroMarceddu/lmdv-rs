@@ -1,6 +1,7 @@
 //! Scroll-viewport context propagation, offscreen focused-input harvesting, and memo-subtree
 //! `virtual_rows` discovery during measurement.
 use super::*;
+use crate::runtime::virtual_list::enclosing_growth::{EnclosingGrowth, GrowthLink, OwnedGrowthLink};
 
 /// Collects a culled row's fields into `inputs` for the commit to apply.
 ///
@@ -10,11 +11,12 @@ use super::*;
 /// writes that back into its model. A remount re-collects only the row the keyboard focus is on,
 /// which a disabled list cannot have: disabling one is a view change that re-measures, which
 /// clears the request here, so the row a later remount builds reads `focused = false`.
-pub(in crate::runtime) fn collect_virtual_inputs(el: &El, parent: &str, index: usize, inert: bool, inputs: &mut HashMap<String, Box<InputSpec>>) {
-    collect_virtual_inputs_in(el, parent, index, inert, false, false, inputs);
+pub(in crate::runtime) fn collect_virtual_inputs(el: &El, parent: &str, index: usize, inert: bool, in_secure: bool, inputs: &mut HashMap<String, Box<InputSpec>>) {
+    collect_virtual_inputs_in(el, parent, index, inert, false, false, in_secure, inputs);
 }
 
-fn collect_virtual_inputs_in(el: &El, parent: &str, index: usize, inert: bool, read_only: bool, local_only: bool, inputs: &mut HashMap<String, Box<InputSpec>>) {
+#[allow(clippy::too_many_arguments)]
+fn collect_virtual_inputs_in(el: &El, parent: &str, index: usize, inert: bool, read_only: bool, local_only: bool, secure: bool, inputs: &mut HashMap<String, Box<InputSpec>>) {
     // Most offscreen rows hold no focused field; find that out before building any paths.
     if !crate::memo::has_focused_input(el) {
         return;
@@ -24,6 +26,7 @@ fn collect_virtual_inputs_in(el: &El, parent: &str, index: usize, inert: bool, r
     let inert = inert || el.style.is_hidden() || el.flags.has(ElFlags::INERT) || el.cold.focus.disabled;
     let read_only = read_only || el.cold.a11y.more.as_ref().is_some_and(|m| m.read_only);
     let local_only = el.handlers.get().and_then(|h| h.local_only).unwrap_or(local_only);
+    let secure = secure || el.cold.a11y.secure;
     let input = el.cold.input.as_ref().filter(|i| i.edit.focused && i.access.is_some());
     // A memo's shared children are skipped whole when none is a focused field.
     let skip = el.memo_children().filter(|m| !m.focused_input).map_or(0, |m| m.children.len());
@@ -36,11 +39,12 @@ fn collect_virtual_inputs_in(el: &El, parent: &str, index: usize, inert: bool, r
         // The model keeps its own flag; `set_focus_entry` writes the cleared one back with it.
         if inert || el.cold.focus.opt_out { input.edit.focused = false; }
         if read_only { input.read_only = true; }
+        if secure { input.secure = true; }
         input.local_only = el.handlers.get().and_then(|h| h.local_only).unwrap_or(local_only || input.local_only);
         inputs.insert(path.clone(), input);
     }
     for (i, child) in el.all_children().enumerate().skip(skip) {
-        collect_virtual_inputs_in(child, &path, i, inert, read_only, local_only, inputs);
+        collect_virtual_inputs_in(child, &path, i, inert, read_only, local_only, secure, inputs);
     }
 }
 
@@ -88,7 +92,7 @@ impl RuntimeCore {
 /// viewport each windows against, as `window_tree` would find them. False when one can't be
 /// windowed without expanding: a list built from children, or a memo given extra children.
 #[derive(Clone, Copy)]
-pub(in crate::runtime::commit) struct ScrollCtx<'a> {
+pub(in crate::runtime) struct ScrollCtx<'a> {
     pub(in crate::runtime::commit::measure) path: &'a str,
     pub(in crate::runtime::commit::measure) sticky: bool,
     pub(super) axes: crate::el::ScrollAxes,
@@ -104,6 +108,20 @@ pub(in crate::runtime::commit) struct ScrollCtx<'a> {
     pub(super) overscroll_x: crate::el::OverscrollBehavior,
     pub(super) overscroll_y: crate::el::OverscrollBehavior,
     pub(super) rtl: bool,
+    pub(in crate::runtime::commit::measure) enclosing_growth: EnclosingGrowth<'a>,
+    pub(super) pending_growth_stack: Option<&'a str>,
+}
+
+/// Axis-independent scroll-viewport context propagated through `window_tree` and
+/// `windowed_lists`. A horizontal-only `.scroll_x()` wrapper updates `x` while preserving `y`
+/// (with `sole_child: false`), so an inner vertical `virtual_rows` still binds to its enclosing
+/// vertical `.scroll(..)` / `.scroll_xy()` viewport.
+#[derive(Clone, Copy, Default)]
+pub(super) struct AxisScrollCtx<'a> {
+    pub(super) y: Option<ScrollCtx<'a>>,
+    pub(super) x: Option<ScrollCtx<'a>>,
+    pub(super) inherited_instant: bool,
+    pub(super) in_whole_rows: bool,
 }
 
 impl<'a> ScrollCtx<'a> {
@@ -115,46 +133,146 @@ impl<'a> ScrollCtx<'a> {
     pub(super) fn from_el(path: &'a str, sticky: bool, el: &El, bound_w: f32, bound: f32, flow: crate::el::Flow) -> Self {
         let (exact_w, exact_h) = resize_proportion::exact_size(&el.style);
         let e = el.cold.scroll_edges;
-        Self { path, sticky, axes: el.cold.scroll_axes, bound_w, bound, exact_w, exact_h, nested: false, sole_child: true, no_anchor: e.no_anchor, anchor: e.anchor, resize_proportion: e.resize_proportion, overscroll_x: e.overscroll_x, overscroll_y: e.overscroll_y, rtl: flow == crate::el::Flow::Rtl }
+        Self {
+            path, sticky, axes: el.cold.scroll_axes, bound_w, bound, exact_w, exact_h,
+            nested: false, sole_child: true, no_anchor: e.no_anchor, anchor: e.anchor,
+            resize_proportion: e.resize_proportion, overscroll_x: e.overscroll_x,
+            overscroll_y: e.overscroll_y, rtl: flow == crate::el::Flow::Rtl,
+            enclosing_growth: EnclosingGrowth::Empty, pending_growth_stack: None,
+        }
+    }
+}
+
+impl<'a> AxisScrollCtx<'a> {
+    #[inline]
+    pub(super) fn from_single(scroll: Option<ScrollCtx<'a>>) -> Self {
+        match scroll {
+            Some(sc) => Self {
+                y: sc.axes.y().then_some(sc),
+                x: sc.axes.x().then_some(sc),
+                inherited_instant: false,
+                in_whole_rows: false,
+            },
+            None => Self::default(),
+        }
+    }
+
+    #[inline]
+    pub(super) fn el_instant(self, el: &El) -> bool {
+        el.flags.has(ElFlags::INSTANT_CHANGES)
+            || (self.inherited_instant && !el.cold.animated_changes)
+    }
+
+    #[inline]
+    pub(super) fn pending_link<'b>(self, el: &El, path: &'b str) -> Option<GrowthLink<'b>>
+    where
+        'a: 'b,
+    {
+        if el.cold.above.is_some()
+            || el.style.display() == taffy::style::Display::None
+            || el.style.position() == taffy::style::Position::Absolute
+        {
+            return None;
+        }
+        let sc = self.y?;
+        let stack_path = sc.pending_growth_stack?;
+        Some(GrowthLink {
+            stack_path,
+            row_path: path,
+            virtual_mount: el.flags.has(ElFlags::VIRTUAL_MOUNT),
+            prev: sc.enclosing_growth,
+        })
+    }
+
+    #[inline]
+    pub(super) fn enter_el<'b>(
+        self,
+        el: &El,
+        link: Option<&'b GrowthLink<'b>>,
+        el_instant: bool,
+    ) -> AxisScrollCtx<'b>
+    where
+        'a: 'b,
+    {
+        let y = self.y.map(|sc| {
+            if el.cold.above.is_some() {
+                ScrollCtx {
+                    enclosing_growth: EnclosingGrowth::Empty,
+                    pending_growth_stack: None,
+                    ..sc
+                }
+            } else if let Some(link) = link {
+                ScrollCtx {
+                    enclosing_growth: EnclosingGrowth::Linked(link),
+                    pending_growth_stack: None,
+                    ..sc
+                }
+            } else {
+                ScrollCtx {
+                    pending_growth_stack: None,
+                    ..sc
+                }
+            }
+        });
+        AxisScrollCtx {
+            y,
+            x: self.x,
+            inherited_instant: el_instant,
+            in_whole_rows: el.cold.above.is_none() && el.cold.scroll.is_none() && self.in_whole_rows,
+        }
+    }
+
+    #[inline]
+    pub(super) fn effective_axes(self) -> Option<crate::el::ScrollAxes> {
+        match (self.x.is_some(), self.y.is_some()) {
+            (true, true) => Some(crate::el::ScrollAxes::Both),
+            (false, true) => Some(crate::el::ScrollAxes::Y),
+            (true, false) => Some(crate::el::ScrollAxes::X),
+            (false, false) => None,
+        }
     }
 
     pub(super) fn resolve_for_window(
-        scroll: Option<Self>,
+        self,
         path: &'a str,
         horizontal: bool,
         viewport: (f32, f32),
         warnings: &mut Option<Vec<String>>,
-    ) -> (bool, Self) {
-        let has_scroll = scroll.is_some();
-        let ctx = scroll.unwrap_or_else(|| {
-            warn_virtual_once(
-                warnings,
-                ["missing-scroll:", path].concat(),
-                format!("virtual stack at {path:?} is not inside a scroll viewport; wrap it in `.scroll(..)` or set `scrollY = true`"),
-            );
-            Self {
-                path, sticky: false,
-                axes: if horizontal { crate::el::ScrollAxes::X } else { crate::el::ScrollAxes::Y },
-                bound_w: viewport.0, bound: viewport.1, exact_w: None, exact_h: None,
-                nested: false, sole_child: false, no_anchor: true, anchor: false, resize_proportion: false,
-                overscroll_x: crate::el::OverscrollBehavior::Auto, overscroll_y: crate::el::OverscrollBehavior::Auto, rtl: false,
-            }
-        });
-        if has_scroll && horizontal && !ctx.axes.x() {
+    ) -> (bool, ScrollCtx<'a>) {
+        if let Some(ctx) = if horizontal { self.x } else { self.y } {
+            return (true, ctx);
+        }
+        if horizontal && let Some(ctx) = self.y {
             warn_virtual_once(
                 warnings,
                 ["wrong-scroll-axis:", path].concat(),
                 format!("horizontal virtual list at {path:?} is inside a vertical-only scroll viewport; wrap it in `.scroll_x()` or `.scroll_xy()`"),
             );
+            return (true, ctx);
         }
-        (has_scroll, ctx)
+        warn_virtual_once(
+            warnings,
+            ["missing-scroll:", path].concat(),
+            format!("virtual stack at {path:?} is not inside a scroll viewport; wrap it in `.scroll(..)` or set `scrollY = true`"),
+        );
+        (
+            false,
+            ScrollCtx {
+                path, sticky: false,
+                axes: if horizontal { crate::el::ScrollAxes::X } else { crate::el::ScrollAxes::Y },
+                bound_w: viewport.0, bound: viewport.1, exact_w: None, exact_h: None,
+                nested: false, sole_child: false, no_anchor: true, anchor: false, resize_proportion: false,
+                overscroll_x: crate::el::OverscrollBehavior::Auto, overscroll_y: crate::el::OverscrollBehavior::Auto, rtl: false,
+                enclosing_growth: EnclosingGrowth::Empty, pending_growth_stack: None,
+            },
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn step_for_children(
-        scroll: Option<Self>, path: &'a str, el: &El, kids: &[El],
+        self, path: &'a str, el: &El, kids: &[El],
         scrolls_y: bool, is_virtual: bool, bound_w: f32, bound: f32, flow: crate::el::Flow,
-    ) -> (Option<Self>, Option<usize>) {
+    ) -> (Self, Option<usize>) {
         let scroll_allows_sole = el.cold.scroll.is_some()
             && el.cold.growth.is_none()
             && scrolls_y
@@ -165,11 +283,59 @@ impl<'a> ScrollCtx<'a> {
                     | taffy::style::FlexDirection::RowReverse
             );
         let sole_idx = scroll_allows_sole.then(|| sole_in_flow_child_index(kids)).flatten();
+        let next_instant = self.el_instant(el);
+        let el_is_growth_stack = el.cold.growth.is_some()
+            && !next_instant
+            && !(is_virtual
+                && (el.cold.virtual_grid.is_some_and(|g| g.is_active())
+                    || crate::el::virtual_list::resolve_horizontal(el, self.effective_axes())));
+        let pending_growth = el_is_growth_stack.then_some(path);
+        let inherit_y = |sc: ScrollCtx<'a>| ScrollCtx {
+            nested: sc.nested || is_virtual,
+            sole_child: false,
+            rtl: sc.rtl || flow == crate::el::Flow::Rtl,
+            pending_growth_stack: pending_growth,
+            ..sc
+        };
+        let inherit_x = |sc: ScrollCtx<'a>| ScrollCtx {
+            nested: sc.nested || is_virtual,
+            sole_child: false,
+            rtl: sc.rtl || flow == crate::el::Flow::Rtl,
+            pending_growth_stack: None,
+            ..sc
+        };
+        let next_whole_rows = (self.in_whole_rows && el.cold.above.is_none() && el.cold.scroll.is_none())
+            || el.style.whole_rows_column();
         let next = match el.cold.scroll {
-            Some(s) => Some(Self::from_el(path, s.stick_bottom, el, bound_w, bound, flow)),
-            None => scroll.map(|sc| Self { nested: sc.nested || is_virtual, sole_child: false, rtl: sc.rtl || flow == crate::el::Flow::Rtl, ..sc }),
+            Some(s) => {
+                let fresh = ScrollCtx::from_el(path, s.stick_bottom, el, bound_w, bound, flow);
+                let fresh_y = ScrollCtx { pending_growth_stack: pending_growth, ..fresh };
+                let axes = el.cold.scroll_axes;
+                Self {
+                    y: if axes.y() { Some(fresh_y) } else { self.y.map(inherit_y) },
+                    x: if axes.x() { Some(fresh) } else { self.x.map(inherit_x) },
+                    inherited_instant: next_instant,
+                    in_whole_rows: next_whole_rows,
+                }
+            }
+            None => Self {
+                y: self.y.map(inherit_y),
+                x: self.x.map(inherit_x),
+                inherited_instant: next_instant,
+                in_whole_rows: next_whole_rows,
+            },
         };
         (next, sole_idx)
+    }
+
+    #[inline]
+    pub(super) fn for_child(self, is_sole_in_flow: bool) -> Self {
+        Self {
+            y: self.y.map(|sc| ScrollCtx { sole_child: sc.sole_child && is_sole_in_flow, ..sc }),
+            x: self.x.map(|sc| ScrollCtx { sole_child: sc.sole_child && is_sole_in_flow, ..sc }),
+            inherited_instant: self.inherited_instant,
+            in_whole_rows: self.in_whole_rows,
+        }
     }
 }
 
@@ -191,14 +357,60 @@ pub(super) struct OwnedScrollCtx {
     path: String, sticky: bool, axes: crate::el::ScrollAxes, bound_w: f32, bound: f32,
     exact_w: Option<f32>, exact_h: Option<f32>, nested: bool, sole_child: bool, no_anchor: bool, anchor: bool, resize_proportion: bool,
     overscroll_x: crate::el::OverscrollBehavior, overscroll_y: crate::el::OverscrollBehavior, rtl: bool,
+    enclosing_growth: Vec<OwnedGrowthLink>, pending_growth_stack: Option<String>,
 }
 
 impl OwnedScrollCtx {
     pub(super) fn from_ctx(c: ScrollCtx<'_>) -> Self {
-        Self { path: c.path.to_owned(), sticky: c.sticky, axes: c.axes, bound_w: c.bound_w, bound: c.bound, exact_w: c.exact_w, exact_h: c.exact_h, nested: c.nested, sole_child: c.sole_child, no_anchor: c.no_anchor, anchor: c.anchor, resize_proportion: c.resize_proportion, overscroll_x: c.overscroll_x, overscroll_y: c.overscroll_y, rtl: c.rtl }
+        Self {
+            path: c.path.to_owned(), sticky: c.sticky, axes: c.axes, bound_w: c.bound_w, bound: c.bound,
+            exact_w: c.exact_w, exact_h: c.exact_h, nested: c.nested, sole_child: c.sole_child,
+            no_anchor: c.no_anchor, anchor: c.anchor, resize_proportion: c.resize_proportion,
+            overscroll_x: c.overscroll_x, overscroll_y: c.overscroll_y, rtl: c.rtl,
+            enclosing_growth: c.enclosing_growth.to_owned_vec(),
+            pending_growth_stack: c.pending_growth_stack.map(str::to_owned),
+        }
     }
     pub(super) fn as_ref(&self) -> ScrollCtx<'_> {
-        ScrollCtx { path: self.path.as_str(), sticky: self.sticky, axes: self.axes, bound_w: self.bound_w, bound: self.bound, exact_w: self.exact_w, exact_h: self.exact_h, nested: self.nested, sole_child: self.sole_child, no_anchor: self.no_anchor, anchor: self.anchor, resize_proportion: self.resize_proportion, overscroll_x: self.overscroll_x, overscroll_y: self.overscroll_y, rtl: self.rtl }
+        ScrollCtx {
+            path: self.path.as_str(), sticky: self.sticky, axes: self.axes, bound_w: self.bound_w, bound: self.bound,
+            exact_w: self.exact_w, exact_h: self.exact_h, nested: self.nested, sole_child: self.sole_child,
+            no_anchor: self.no_anchor, anchor: self.anchor, resize_proportion: self.resize_proportion,
+            overscroll_x: self.overscroll_x, overscroll_y: self.overscroll_y, rtl: self.rtl,
+            enclosing_growth: if self.enclosing_growth.is_empty() {
+                EnclosingGrowth::Empty
+            } else {
+                EnclosingGrowth::Slice(&self.enclosing_growth)
+            },
+            pending_growth_stack: self.pending_growth_stack.as_deref(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct OwnedAxisScrollCtx {
+    y: Option<OwnedScrollCtx>,
+    x: Option<OwnedScrollCtx>,
+    inherited_instant: bool,
+    in_whole_rows: bool,
+}
+
+impl OwnedAxisScrollCtx {
+    pub(super) fn from_ctx(c: AxisScrollCtx<'_>) -> Self {
+        Self {
+            y: c.y.map(OwnedScrollCtx::from_ctx),
+            x: c.x.map(OwnedScrollCtx::from_ctx),
+            inherited_instant: c.inherited_instant,
+            in_whole_rows: c.in_whole_rows,
+        }
+    }
+    pub(super) fn as_ref(&self) -> AxisScrollCtx<'_> {
+        AxisScrollCtx {
+            y: self.y.as_ref().map(OwnedScrollCtx::as_ref),
+            x: self.x.as_ref().map(OwnedScrollCtx::as_ref),
+            inherited_instant: self.inherited_instant,
+            in_whole_rows: self.in_whole_rows,
+        }
     }
 }
 
@@ -242,16 +454,25 @@ pub(super) fn exact_need_for_virtual(
             return ExactNeed::All;
         }
     }
+    for (k, [vx, vy], _) in &cold.scroll_flings {
+        let vel = if v.horizontal { *vx } else { *vy };
+        if vel.is_finite() && vel != 0.0 && matches_any(k) {
+            return ExactNeed::All;
+        }
+    }
     need
 }
 
-pub(super) type WindowedList<'e> = (String, &'e El, Option<OwnedScrollCtx>, f32, Option<String>, crate::el::Flow);
+pub(super) type WindowedList<'e> = (String, &'e El, OwnedAxisScrollCtx, f32, Option<String>, crate::el::Flow);
 
-pub(super) fn windowed_lists<'e>(el: &'e El, path: &str, scroll: Option<ScrollCtx<'_>>, bounds_xy: (f32, f32), group: Option<&str>, parent_flow: crate::el::Flow, out: &mut Vec<WindowedList<'e>>) -> bool {
+pub(super) fn windowed_lists<'e>(el: &'e El, path: &str, scroll: AxisScrollCtx<'_>, bounds_xy: (f32, f32), group: Option<&str>, parent_flow: crate::el::Flow, out: &mut Vec<WindowedList<'e>>) -> bool {
     if !el.flags.has(ElFlags::HAS_VIRTUAL) {
         return true;
     }
     let (flow, _) = crate::el::step_direction(parent_flow, crate::el::DirEvent::of(el));
+    let el_instant = scroll.el_instant(el);
+    let growth_link = scroll.pending_link(el, path);
+    let scroll = scroll.enter_el(el, growth_link.as_ref(), el_instant);
     let kids: &[El] = match el.memo_children() {
         Some(m) if el.children.is_empty() && !el.flags.has(ElFlags::MEMO_EXTENDED) => &m.children,
         Some(_) => return false,
@@ -268,18 +489,15 @@ pub(super) fn windowed_lists<'e>(el: &'e El, path: &str, scroll: Option<ScrollCt
         if el.cold.virtual_rows.is_none() {
             return false;
         }
-        out.push((path.to_owned(), el, scroll.map(OwnedScrollCtx::from_ctx), bound_w, child_group.map(str::to_owned), flow));
+        out.push((path.to_owned(), el, OwnedAxisScrollCtx::from_ctx(scroll), bound_w, child_group.map(str::to_owned), flow));
     }
     let scrolls_y = el.cold.scroll.is_some() && el.cold.scroll_axes.y();
     let scrolls_x = el.cold.scroll.is_some() && el.cold.scroll_axes.x();
     let bounds_x = crate::el::virtual_list::child_bounds_x(&el.style, scrolls_x, bound_w, kids);
     let bounds = crate::el::virtual_list::child_bounds(&el.style, scrolls_y, bound, kids);
-    let (scroll, sole_in_flow_idx) = ScrollCtx::step_for_children(scroll, path, el, kids, scrolls_y, is_virtual, bound_w, bound, flow);
+    let (scroll, sole_in_flow_idx) = scroll.step_for_children(path, el, kids, scrolls_y, is_virtual, bound_w, bound, flow);
     kids.iter().enumerate().filter(|(_, c)| c.flags.has(ElFlags::HAS_VIRTUAL)).all(|(i, child)| {
-        let child_scroll = scroll.map(|sc| ScrollCtx {
-            sole_child: sc.sole_child && sole_in_flow_idx == Some(i),
-            ..sc
-        });
+        let child_scroll = scroll.for_child(sole_in_flow_idx == Some(i));
         windowed_lists(child, &node_path(path, child.key.as_deref(), i), child_scroll, (bounds_x.of(child), bounds.of(child)), child_group, flow, out)
     })
 }

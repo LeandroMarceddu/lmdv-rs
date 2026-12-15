@@ -1,14 +1,14 @@
 # Status
 
-**Updated:** 2026-12-13
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.15.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `6ddd9948` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781).
+**Updated:** 2026-12-15
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.15.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781) and #7579's `EditableGrid`/`GridEditState` is now in the pin.
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`6ddd9948`, 2026-12-13, Rust 1.99.1); root repeats Rune's `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `6ddd9948` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764), and now the kit behaviors for T-01/T-03/D-04 (#6729/#6781). The root manifest enables Rune's `x11` feature. There are no local patches; `scripts/apply-rune-patches.sh --check` is a clean no-op.
+- Full pinned Rune vendored at `vendor/rune/` (`f968704`, 2026-12-15, Rust 1.99.1); root repeats Rune's `[patch.crates-io]` entries (`wgpu`, `wgpu-hal`, `naga`, `winit`, `parley_engine`).
+- Rune `f968704` provides #2743/#2744/#2745 plus #2748, #2761, batched post-layout highlight geometry (#3764), the kit behaviors for T-01/T-03/D-04 (#6729/#6781), and #7579's reusable `EditableGrid`, `GridEditState`, 2D TSV codec and `TextInput::on_key_preview`. The root manifest enables Rune's `x11` feature. There are no local patches; `scripts/apply-rune-patches.sh --check` is a clean no-op.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. There is no patch-proof build: `apply-rune-patches.sh --check` is a no-op and upstream `rune-kit-core` tests cover the former patch behaviors.
@@ -301,7 +301,7 @@
 
 - Vendored Rune `cca5df6fafb4721d96fe105f126ebfd2ec351bb6` (2026-11-17; 226 commits from the previous pin). Toolchain stays Rust 1.99.1. `docs/RUNE_PIN.md` and `vendor/rune/UPSTREAM.md` updated.
 - Patches 0001 and 0002 rebased (import/insertion re-anchor in `text.rs`; `Shared` moved to `app/requests.rs`); `scripts/apply-rune-patches.sh --check` and `scripts/test-rune-patches.sh` pass (3 close-veto, 6 inline-layout, 2 inline-scene).
-- Root: Rune `tooling` feature enabled for release headless gates, `accesskit_macos` patch added, `tiny-skia-path` remains Rune's path dependency; `scripts/check-vendor.sh` checks all of it.
+- Root: Rune `tooling` feature enabled for release headless gates; at the `cca5df6`/`015f500` era `accesskit_macos` was a root patch and `tiny-skia-path` a path dependency. The current pin (`f968704`) patches only `wgpu`, `wgpu-hal`, `naga`, `winit` and `parley_engine`; `scripts/check-vendor.sh` checks all of it.
 - `fast_exit` is Rune's default now; `run_with_dirs` calls `rune::orderly_exit()` so window `Drop` and the single-instance socket are still cleaned up.
 - Full gate green on 2026-11-17: app **754** tests, render 53, md 105 + 10 security, io 81, export 49 + integration; clippy/fmt clean. `reader` snap/tree inspected (inline math, checkboxes, headings).
 - Post-bump visual/manual checks were verified by the user; OI-164 is closed. OI-127/141/150/126 remain upstream gaps; OI-147 is unblocked by `El::on_middle_press`.
@@ -707,6 +707,36 @@
 - Next: (1) decide on regenerating the stale golden corpus; (2) orchestrator
   full gate; (3) desktop visual check of the new toolbar geometry and 5 pt
   tab slop on Wayland/X11.
+
+## Rune f968704 — EditableGrid upstream and the CSD frame (2026-12-15)
+
+- Pin moved to `f968704c7b090a72d2f222aec126313176602ca1`, the merge commit of
+  rune#7579 (448 commits from `6ddd9948`). Re-vendored with
+  `scripts/vendor-rune.sh --rev ... --from ... --force`; `UPSTREAM.md` records
+  the new rev.
+- #7579 adds `EditableGrid`, `GridEditState`, the 2D TSV codec,
+  `TextInput::on_key_preview` and always-on 1-based `Table` ARIA coordinates;
+  the app-side table grid can retire onto them in the next change.
+- #7558 retired vendored `sctk-adwaita`: Rune draws its own 36 pt GPU system
+  headerbar where the compositor has no `xdg-decoration`. `wayland-csd-frame`
+  and `wayland-csd-title` remain no-op compatibility features, so ADR-028's
+  titlebar wiring is unchanged. #7559 retired `tiny-skia-path`; the root
+  `[patch.crates-io]` now lists `wgpu`, `wgpu-hal`, `naga`, `winit` and
+  `parley_engine` (accesskit/resvg/usvg are path deps inside Rune).
+- Rune now writes `TextEdit::focused` itself on focus sync. The active block is
+  no longer inferred from that flag in the `on_edit` accessor; `WindowState::poll`
+  follows `Tx::focused()` into `note_focused_block`, so a click, `Tx::focus` or
+  keyboard traversal still makes the block active. The table preview viewport
+  opts into `.autofocus()` so the modal's first control (zoom out) never owns
+  the initial focus.
+- Golden corpus regenerated (the last capture was 2026-11-28 / v0.11). Capture
+  with empty `XDG_*` dirs: headless scenes read the real prefs store, so the
+  user's sepia theme and theme edit otherwise leak into every image. The tree
+  deltas are the v0.12–v0.15 app features plus upstream `clips`/`baseline`/
+  `textSize` fields, bidi-isolated labels and new a11y action lists; PNGs stayed
+  within the perceptual tolerance of the old capture.
+- Checks: `check-vendor.sh` OK; `apply-rune-patches.sh --check` clean; full gate
+  green.
 
 ## 15-item feature wave — complete
 

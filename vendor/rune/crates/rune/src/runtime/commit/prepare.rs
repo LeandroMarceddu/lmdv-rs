@@ -118,6 +118,10 @@ impl RuntimeCore {
         let mut m = measurement!(self, {
             app,
             a11y_active: false,
+            selection_active: false,
+            eager_scroll_cull_disabled: false,
+            prev_eager_culls: &[],
+            eager_scroll_culls: None,
             a11y_view: None,
             view_reads: None,
             viewport: size,
@@ -135,6 +139,7 @@ impl RuntimeCore {
             edr_headroom_read: false,
             shader_status_reads: Vec::new(),
             network_status_read: false,
+            clock_generation_read: false,
             view_wall_wake: None,
             app_drag_pointer: None,
             app_drag_read: 0,
@@ -174,6 +179,7 @@ impl RuntimeCore {
             panic: &mut panic,
             frozen_texts: None,
             reflow_widths: None,
+            motion: None,
         });
         m.keyboard_inset_read = Rc::new(std::cell::Cell::new(false));
         drop(m.finish(&mut self.text, &Tx::default()));

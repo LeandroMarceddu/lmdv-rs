@@ -8,16 +8,19 @@
 // Workspace lints deny unsafe_code here; narrow Win32 FFI leaf functions opt in locally.
 
 pub mod bundle;
+pub mod handoff_spawn;
 pub mod plain;
 pub mod receipt;
+mod stage;
 pub mod supervisor;
 pub mod sweep;
 pub mod txf;
+pub mod warm;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rune_core::handoff::without_relaunch_drops;
@@ -25,22 +28,26 @@ use rune_core::handoff::without_relaunch_drops;
 use rune_core::time::now;
 
 use crate::config::UpdaterConfig;
-use crate::engine::UpdateEngine;
+use crate::engine::{DeltaBase, UpdateEngine};
 use crate::feed::{Feed, FeedCandidate, FeedOutcome};
 use crate::hooks::{DefaultHooks, UpdateHooks};
 use crate::machine::Target;
-use crate::model::{
-    DeliveryMode, DeltaPatch, InstallKind, Payload, StagePhase, TargetArch, TargetOs,
-    TargetPlatform,
-};
-use crate::platform::{Platform, Report, StageStep};
+use crate::model::{DeliveryMode, InstallKind, TargetArch, TargetOs, TargetPlatform};
+use crate::platform::{Platform, Report};
 use crate::store::{MemoryUpdateStore, UpdateStore};
 use crate::transport::Transport;
 
-pub use bundle::{first_start, flush, verify_version_banner};
-pub use supervisor::{FAULT_CROSS_DEVICE_EXDEV, hand_off_staged, run_if_asked};
+pub use bundle::{
+    StandbyWarmGuard, first_start, flush, verify_version_banner,
+    verify_version_banner_with_options, warm_standby_image_pages,
+};
+pub use handoff_spawn::{FAULT_CROSS_DEVICE_EXDEV, hand_off_staged};
+pub use supervisor::{run_if_asked, run_if_asked_with};
 
-static SEQ: AtomicU64 = AtomicU64::new(1);
+pub(super) static SEQ: AtomicU64 = AtomicU64::new(1);
+/// Thin-launcher executables are small stubs (< 4 MiB) that load a companion DLL; legacy
+/// standalone single-file executables are >= 4 MiB.
+pub(super) const THIN_LAUNCHER_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Optional Windows-specific backend knobs supplied alongside [`UpdaterConfig`].
 #[derive(Clone, Debug, Default)]
@@ -54,31 +61,38 @@ pub struct WindowsOptions {
     pub preferred_targets: Vec<String>,
     /// Override relaunch args (defaults to current process args filtered by `without_relaunch_drops`).
     pub relaunch_args: Option<Vec<OsString>>,
+    /// Optional fallback manual installer URL used when the configured feed has no external
+    /// `<target>-setup` artifact URL.
+    pub external_installer_url: Option<String>,
     /// Force `owned = true` (e.g. for loopback integration tests without `install.json`).
     pub force_owned: bool,
 }
 
 #[derive(Clone, Debug)]
-struct Staged {
-    version: String,
-    sha256: String,
-    dir: PathBuf,
+pub(super) struct Staged {
+    pub(super) version: String,
+    pub(super) sha256: String,
+    pub(super) dir: PathBuf,
+    pub(super) had_companion_dll: bool,
 }
 
 /// Full Windows [`Platform`] implementation driven by [`crate::service::UpdaterService`].
 pub struct WindowsPlatform {
-    config: UpdaterConfig,
-    engine: UpdateEngine,
-    store: Arc<dyn UpdateStore>,
+    pub(super) config: UpdaterConfig,
+    pub(super) engine: UpdateEngine,
+    pub(super) store: Arc<dyn UpdateStore>,
     hooks: Arc<dyn UpdateHooks>,
-    root: PathBuf,
-    exe_name: String,
-    updates_dir: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) exe_name: String,
+    pub(super) updates_dir: PathBuf,
     owned: bool,
     preferred_targets: Vec<String>,
     relaunch_args: Vec<OsString>,
+    external_installer_url: Option<String>,
     found: Mutex<Option<FeedCandidate>>,
-    staged: Mutex<Option<Staged>>,
+    pub(super) staged: Mutex<Option<Staged>>,
+    last_install_failure: Mutex<Option<crate::platform::LastApplyFailure>>,
+    last_stage_allows_fallback: AtomicBool,
 }
 
 /// Constructs the default [`Platform`] backend for [`crate::platform::make_platform`].
@@ -174,15 +188,19 @@ impl WindowsPlatform {
             None,
         );
 
-        let owned = resolve_owned(&root, &config, &opts);
+        let owned = stage::resolve_owned(&root, &config, &opts);
         let preferred_targets = if opts.preferred_targets.is_empty() {
-            default_windows_targets()
+            stage::default_windows_targets()
         } else {
             opts.preferred_targets
         };
         let relaunch_args = opts
             .relaunch_args
             .unwrap_or_else(|| without_relaunch_drops(std::env::args_os().skip(1).collect()));
+        let external_installer_url = opts
+            .external_installer_url
+            .map(|u| u.trim().to_owned())
+            .filter(|u| !u.is_empty());
         let engine = UpdateEngine::new(config.clone(), feed, transport, store.clone());
 
         Some(Arc::new(Self {
@@ -196,8 +214,11 @@ impl WindowsPlatform {
             owned,
             preferred_targets,
             relaunch_args,
+            external_installer_url,
             found: Mutex::new(None),
             staged: Mutex::new(None),
+            last_install_failure: Mutex::new(None),
+            last_stage_allows_fallback: AtomicBool::new(true),
         }))
     }
 
@@ -217,8 +238,9 @@ impl WindowsPlatform {
     }
 
     /// Hands off the currently staged bundle to the out-of-process `--apply-update` helper and
-    /// returns the spawned helper [`Child`] handle.
-    pub fn hand_off_child(&self, relaunch: bool) -> Result<Child, String> {
+    /// returns `Ok(Some(child))`, or `Ok(None)` when the staged bundle is already installed at
+    /// `root`.
+    pub fn hand_off_child(&self, relaunch: bool) -> Result<Option<Child>, String> {
         let staged = self
             .staged
             .lock()
@@ -241,9 +263,19 @@ impl WindowsPlatform {
                     &r.bundle,
                 )
         }) {
-            return Err("Staged update is already installed at root.".to_owned());
+            return Ok(None);
         }
-        self.verify_quick(&staged.dir)?;
+        if let Err(e) = self.verify_quick(&staged.dir, staged.had_companion_dll) {
+            if let Ok(mut slot) = self.last_install_failure.lock() {
+                *slot = Some(crate::platform::LastApplyFailure {
+                    version: staged.version.clone(),
+                    digest: Some(staged.sha256.clone()),
+                    kind: crate::store::ApplyFailureKind::VerificationFailed,
+                    message: e.clone(),
+                });
+            }
+            return Err(e);
+        }
         hand_off_staged(
             &self.root,
             &staged.dir,
@@ -256,12 +288,42 @@ impl WindowsPlatform {
             relaunch,
             &self.relaunch_args,
         )
+        .map(Some)
     }
 
-    fn verify_dir(&self, app: &Path) -> Result<(), String> {
-        if !app.join(&self.exe_name).is_file() {
-            return Err(format!("the update has no {}", self.exe_name));
+    /// Resolves **strictly** the canonical Windows installer URL (`<arch>-setup` or explicit
+    /// non-blank host `external_installer_url`), never substituting a `.tar.zst` archive payload.
+    fn canonical_installer_url(&self) -> Option<String> {
+        let setup_slug = format!("{}-setup", stage::windows_target_prefix());
+        self.engine
+            .external_installer_url_strict(&setup_slug)
+            .or_else(|| {
+                self.external_installer_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                    .map(str::to_owned)
+            })
+    }
+
+    fn resolve_external_url(&self, cand: Option<&FeedCandidate>) -> Option<String> {
+        if let Some(url) = self.canonical_installer_url() {
+            return Some(url);
         }
+        let setup_slug = format!("{}-setup", stage::windows_target_prefix());
+        self.engine
+            .external_download_url_for(cand, &setup_slug, true)
+            .map(|u| u.trim().to_owned())
+            .filter(|u| !u.is_empty())
+    }
+
+    fn verify_quick_inner(&self, dir: &Path, require_companion_dll: bool) -> Result<bool, String> {
+        let has_companion_dll = stage::verify_companion_dll_if_needed(
+            dir,
+            &self.exe_name,
+            self.config.companion_dll.as_deref(),
+            require_companion_dll,
+        )?;
         verify_publisher_policy_supported(&self.config.trust.windows_publisher)
             .map_err(|e| e.to_string())?;
         #[cfg(feature = "authenticode")]
@@ -269,162 +331,38 @@ impl WindowsPlatform {
             self.config.trust.windows_publisher,
             crate::trust::WindowsPublisherPolicy::Disabled
         ) {
-            let mut files = Vec::new();
-            bundle::binaries(app, &mut files);
-            for file in &files {
-                crate::authenticode::verify_file(file, &self.config.trust.windows_publisher)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-        Ok(())
-    }
-
-    fn verify_quick(&self, dir: &Path) -> Result<(), String> {
-        let exe = dir.join(&self.exe_name);
-        if !exe.is_file() {
-            return Err(format!("the staged update lost {}", exe.display()));
-        }
-        verify_publisher_policy_supported(&self.config.trust.windows_publisher)
-            .map_err(|e| e.to_string())?;
-        #[cfg(feature = "authenticode")]
-        if !matches!(
-            self.config.trust.windows_publisher,
-            crate::trust::WindowsPublisherPolicy::Disabled
-        ) {
+            let exe = dir.join(&self.exe_name);
             crate::authenticode::verify_file(&exe, &self.config.trust.windows_publisher)
                 .map_err(|e| e.to_string())?;
-            if let Some(ref dll_name) = self.config.companion_dll {
+            if has_companion_dll && let Some(ref dll_name) = self.config.companion_dll {
                 let dll = dir.join(dll_name);
-                if dll.is_file() {
-                    crate::authenticode::verify_file(&dll, &self.config.trust.windows_publisher)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn stage_payload(
-        &self,
-        cand: &FeedCandidate,
-        payload: &Payload,
-        delta: Option<(&DeltaPatch, PathBuf)>,
-        report: Report<'_>,
-    ) -> Result<Staged, String> {
-        std::fs::create_dir_all(&self.updates_dir)
-            .map_err(|e| format!("could not create update dir: {e}"))?;
-        let pid = std::process::id();
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let download = self.updates_dir.join(format!("download-{pid}-{seq}"));
-        let unpack = beside(&self.root, &format!("staging-{pid}-{seq}"));
-        let target_sha = payload.checksum.to_hex();
-
-        let res: Result<Staged, String> = (|| {
-            std::fs::create_dir_all(&download)
-                .map_err(|e| format!("could not create download dir: {e}"))?;
-            std::fs::create_dir_all(&unpack)
-                .map_err(|e| format!("could not create unpack dir: {e}"))?;
-
-            let app = if let Some((patch, source_dir)) = delta {
-                self.apply_delta_into(cand, patch, &source_dir, &download, &unpack, report)?;
-                unpack.clone()
-            } else {
-                let archive = self
-                    .engine
-                    .download_verified_payload(payload, &download, "payload.bin", |phase| {
-                        forward_phase(phase, false, report);
-                    })
+                crate::authenticode::verify_file(&dll, &self.config.trust.windows_publisher)
                     .map_err(|e| e.to_string())?;
-                report(StageStep::Unpacking, 0, 0);
-                bundle::unpack_payload(payload.format, &archive, &unpack, &self.exe_name)?;
-                let app = bundle::locate(&unpack, &self.exe_name)?;
-                report(StageStep::Verifying, 0, 0);
-                self.verify_dir(&app)?;
-                app
-            };
-
-            let dest = beside(&self.root, &format!("ready-{target_sha}-{pid}-{seq}"));
-            if std::fs::symlink_metadata(&dest).is_ok() {
-                return Err(format!(
-                    "could not stage the update: {} already exists",
-                    dest.display()
-                ));
             }
-            std::fs::rename(&app, &dest).map_err(|e| format!("could not stage the update: {e}"))?;
-            if let Err(e) = receipt::stage(
-                &self.root,
-                &dest,
-                &self.exe_name,
-                self.config.companion_dll.as_deref(),
-                &cand.offer.version,
-                &target_sha,
-                self.store.as_ref(),
-            ) {
-                plain::retire_retrying(&dest, Some(&self.exe_name)).ok();
-                return Err(e);
-            }
-            flush(&dest);
-            if self.config.prewarm {
-                first_start(&dest.join(&self.exe_name));
-            }
-            Ok(Staged {
-                version: cand.offer.version.clone(),
-                sha256: target_sha,
-                dir: dest,
-            })
-        })();
-
-        std::fs::remove_dir_all(&download).ok();
-        std::fs::remove_dir_all(&unpack).ok();
-        res
+        }
+        Ok(has_companion_dll)
     }
 
-    fn apply_delta_into(
+    pub(crate) fn verify_quick(
         &self,
-        cand: &FeedCandidate,
-        patch: &DeltaPatch,
-        source_dir: &Path,
-        download: &Path,
-        unpack: &Path,
-        report: Report<'_>,
+        dir: &Path,
+        require_companion_dll: bool,
     ) -> Result<(), String> {
-        #[cfg(feature = "delta")]
-        {
-            self.engine
-                .verify_delta(cand, patch)
-                .map_err(|e| e.to_string())?;
-            let patch_payload = Payload {
-                format: crate::model::PayloadFormat::RawBinary,
-                url: patch.url.clone(),
-                size: patch.size,
-                checksum: patch.checksum,
-                signature: patch.signature.clone(),
-                deltas: Vec::new(),
-            };
-            let patch_file = self
-                .engine
-                .download_verified_payload(&patch_payload, download, "delta.patch", |phase| {
-                    forward_phase(phase, true, report);
-                })
-                .map_err(|e| e.to_string())?;
-            report(StageStep::Patching, 0, 0);
-            crate::delta::apply_patch(source_dir, &patch_file, unpack, None, None, None)
-                .map_err(|e| format!("delta patch failed: {e}"))?;
-            report(StageStep::Verifying, 0, 0);
-            self.verify_dir(unpack)?;
-            verify_version_banner(
-                &unpack.join(&self.exe_name),
-                &self.config.app_slug,
-                &self.config.app_name,
-                &cand.offer.version,
-                self.config.build_channel,
-            )
-        }
-        #[cfg(not(feature = "delta"))]
-        {
-            let _ = (cand, patch, source_dir, download, unpack, report);
-            Err("binary delta support is disabled in this build".to_owned())
-        }
+        self.verify_quick_inner(dir, require_companion_dll)
+            .map(|_| ())
+    }
+
+    fn run_sweep(&self, keep: Option<(&Path, &str)>) {
+        sweep::sweep(
+            &self.root,
+            &self.updates_dir,
+            &self.config.current_version,
+            &self.exe_name,
+            self.config.companion_dll.as_deref(),
+            &self.config.sweep_helper_prefixes,
+            Some(self.store.as_ref()),
+            keep,
+        );
     }
 }
 
@@ -439,14 +377,7 @@ impl Platform for WindowsPlatform {
             .lock()
             .ok()
             .and_then(|s| s.as_ref().map(|st| (st.dir.clone(), st.version.clone())));
-        sweep::sweep(
-            &self.root,
-            &self.updates_dir,
-            &self.config.current_version,
-            &self.exe_name,
-            self.config.companion_dll.as_deref(),
-            &self.config.sweep_helper_prefixes,
-            Some(self.store.as_ref()),
+        self.run_sweep(
             active_staged
                 .as_ref()
                 .map(|(d, v)| (d.as_path(), v.as_str())),
@@ -473,7 +404,7 @@ impl Platform for WindowsPlatform {
         };
         let outcome = self
             .engine
-            .check_feed(platform, &target_refs)
+            .check_feed_required(platform, &target_refs)
             .map_err(|e| e.to_string())?;
         match outcome {
             FeedOutcome::UpToDate
@@ -483,20 +414,42 @@ impl Platform for WindowsPlatform {
             FeedOutcome::Available(cand) => {
                 let version = cand.offer.version.clone();
                 let delivery = cand.offer.delivery.clone();
+                let external_url = self.resolve_external_url(Some(&cand));
                 if let Ok(mut slot) = self.found.lock() {
                     *slot = Some(*cand);
                 }
+                let missing_url = || {
+                    format!(
+                        "no external installer download URL available for target {}-setup",
+                        stage::windows_target_prefix()
+                    )
+                };
                 match delivery {
                     DeliveryMode::AlreadyInstalled => Ok(Some(Target::Installed(version))),
                     DeliveryMode::ExternalDownload { url } => {
-                        Ok(Some(Target::External { version, url }))
+                        let resolved = Some(url.trim().to_owned())
+                            .filter(|u| !u.is_empty())
+                            .or(external_url)
+                            .ok_or_else(missing_url)?;
+                        Ok(Some(Target::External {
+                            version,
+                            url: resolved,
+                        }))
                     }
                     DeliveryMode::InAppRestart => {
-                        if !self.owned || check_replaceable(&self.root).is_err() {
-                            return Ok(Some(Target::External {
-                                version,
-                                url: String::new(),
-                            }));
+                        if !self.owned || plain::check_replaceable(&self.root).is_err() {
+                            let url = external_url.ok_or_else(missing_url)?;
+                            return Ok(Some(Target::External { version, url }));
+                        }
+                        if self
+                            .store
+                            .load()
+                            .ok()
+                            .is_some_and(|d| d.is_mechanism_blocked(&version))
+                            && self.root.join(&self.exe_name).is_file()
+                            && let Some(url) = self.canonical_installer_url()
+                        {
+                            return Ok(Some(Target::External { version, url }));
                         }
                         Ok(Some(Target::Restart(version)))
                     }
@@ -506,6 +459,8 @@ impl Platform for WindowsPlatform {
     }
 
     fn stage(&self, report: Report<'_>) -> Result<(), String> {
+        self.last_stage_allows_fallback
+            .store(true, Ordering::Release);
         let cand = self
             .found
             .lock()
@@ -515,19 +470,81 @@ impl Platform for WindowsPlatform {
         let payload = cand
             .offer
             .payload
-            .clone()
+            .as_ref()
             .ok_or_else(|| "Update candidate carries no downloadable payload".to_owned())?;
-        let target_sha = payload.checksum.to_hex();
+        let primary_sha = payload.checksum.to_hex();
+        let verified_fallback_sha = || -> Option<String> {
+            let fb = cand.fallback.as_ref()?;
+            let fallback_key = cand
+                .fallback_target_key
+                .as_deref()
+                .unwrap_or(&cand.target_key);
+            self.engine
+                .verify_fallback_payload(&cand, fallback_key, fb)
+                .ok()
+                .map(|()| fb.checksum.to_hex())
+        };
 
-        if let Some(staged_dir) = receipt::staged_dir_if_matches(
+        let is_quarantined_sha = |sha: &str| {
+            self.store
+                .load()
+                .ok()
+                .is_some_and(|d| d.is_quarantined(&cand.offer.version, Some(sha)))
+        };
+
+        // Fast path 1: already staged in memory for this exact release & verified on disk.
+        if let Some(st) = self.staged.lock().ok().and_then(|s| s.clone())
+            && st.version == cand.offer.version
+            && st.dir.is_dir()
+            && self.verify_quick(&st.dir, st.had_companion_dll).is_ok()
+        {
+            let primary_hit = st.sha256.eq_ignore_ascii_case(&primary_sha);
+            let fallback_hit = !primary_hit
+                && !is_quarantined_sha(&st.sha256)
+                && verified_fallback_sha().is_some_and(|fb| st.sha256.eq_ignore_ascii_case(&fb));
+            if primary_hit || fallback_hit {
+                if self.config.prewarm {
+                    first_start(&st.dir.join(&self.exe_name));
+                }
+                self.run_sweep(Some((&st.dir, &st.version)));
+                return Ok(());
+            }
+        }
+
+        // Fast path 2: persisted staged receipt on disk matches primary or verified fallback.
+        let matched_persisted = receipt::staged_dir_if_matches(
             &self.root,
             &self.exe_name,
             self.config.companion_dll.as_deref(),
             &cand.offer.version,
-            &target_sha,
+            &primary_sha,
             self.store.as_ref(),
-        ) {
-            self.verify_quick(&staged_dir)?;
+        )
+        .map(|d| (d, primary_sha.clone()))
+        .or_else(|| {
+            let fb_sha = verified_fallback_sha()?;
+            if is_quarantined_sha(&fb_sha) {
+                return None;
+            }
+            receipt::staged_dir_if_matches(
+                &self.root,
+                &self.exe_name,
+                self.config.companion_dll.as_deref(),
+                &cand.offer.version,
+                &fb_sha,
+                self.store.as_ref(),
+            )
+            .map(|d| (d, fb_sha))
+        });
+        if let Some((staged_dir, matched_sha)) = matched_persisted {
+            let had_companion_dll = match self.verify_quick_inner(&staged_dir, false) {
+                Ok(has_dll) => has_dll,
+                Err(e) => {
+                    self.last_stage_allows_fallback
+                        .store(false, Ordering::Release);
+                    return Err(e);
+                }
+            };
             if self.config.prewarm {
                 first_start(&staged_dir.join(&self.exe_name));
             }
@@ -535,8 +552,9 @@ impl Platform for WindowsPlatform {
             let prev = self.staged.lock().ok().and_then(|mut s| {
                 s.replace(Staged {
                     version: cand.offer.version.clone(),
-                    sha256: target_sha,
+                    sha256: matched_sha,
                     dir: staged_dir,
+                    had_companion_dll,
                 })
             });
             if let Some(prev) = prev
@@ -544,28 +562,29 @@ impl Platform for WindowsPlatform {
             {
                 plain::retire_retrying(&prev.dir, Some(&self.exe_name)).ok();
             }
+            self.run_sweep(Some((&keep, &cand.offer.version)));
             return Ok(());
         }
 
-        check_replaceable(&self.root)?;
-        let installed_sha = self
-            .store
-            .load()
-            .ok()
-            .and_then(|d| d.installed_release.map(|r| r.sha256));
-        let delta = installed_sha.as_deref().and_then(|base_sha| {
-            payload
-                .deltas
-                .iter()
-                .find(|p| p.from_sha256.eq_ignore_ascii_case(base_sha))
-                .map(|p| (p, self.root.clone()))
+        plain::check_replaceable(&self.root)?;
+        let staged_base = self.current_delta_base();
+        let delta_base = staged_base.as_ref().map(|(sha, ver, dir)| DeltaBase {
+            sha256: sha.as_str(),
+            version: ver.as_str(),
+            root: dir.as_path(),
         });
-        let has_delta = delta.is_some();
-        let staged = match self.stage_payload(&cand, &payload, delta, report) {
-            Ok(s) => s,
-            Err(_) if has_delta => self.stage_payload(&cand, &payload, None, report)?,
-            Err(e) => return Err(e),
-        };
+        let staged = self
+            .engine
+            .stage_candidate(&cand, Some(&self.root), delta_base, |p, delta| {
+                self.stage_one(&cand, p, delta, report)
+            })
+            .map_err(|e| {
+                self.last_stage_allows_fallback.store(
+                    crate::platform::stage_error_allows_fallback(&e),
+                    Ordering::Release,
+                );
+                e.to_string()
+            })?;
         let (keep, keep_ver) = (staged.dir.clone(), staged.version.clone());
         let prev = self.staged.lock().ok().and_then(|mut s| s.replace(staged));
         if let Some(prev) = prev
@@ -573,16 +592,7 @@ impl Platform for WindowsPlatform {
         {
             plain::retire_retrying(&prev.dir, Some(&self.exe_name)).ok();
         }
-        sweep::sweep(
-            &self.root,
-            &self.updates_dir,
-            &self.config.current_version,
-            &self.exe_name,
-            self.config.companion_dll.as_deref(),
-            &self.config.sweep_helper_prefixes,
-            Some(self.store.as_ref()),
-            Some((&keep, &keep_ver)),
-        );
+        self.run_sweep(Some((&keep, &keep_ver)));
         Ok(())
     }
 
@@ -590,8 +600,11 @@ impl Platform for WindowsPlatform {
         self.hand_off_child(true).map(|_| ())
     }
 
+    /// Always `false`: the out-of-process `--apply-update --relaunch` helper relaunches the
+    /// swapped binary after the parent exits, so `Tx::relaunch()` must never spawn the old
+    /// `root\<exe>` mid-swap.
     fn relaunches(&self) -> bool {
-        self.owned
+        false
     }
 
     fn supports_install_on_quit(&self) -> bool {
@@ -608,19 +621,79 @@ impl Platform for WindowsPlatform {
         }
     }
 
+    fn fallback_download_url(&self) -> Option<String> {
+        self.canonical_installer_url()
+    }
+    fn is_install_intact(&self) -> bool {
+        self.root.join(&self.exe_name).is_file()
+    }
     fn take_last_error(&self) -> Option<String> {
+        self.take_last_apply_failure().map(|f| f.message)
+    }
+    fn peek_last_apply_failure(&self) -> Option<crate::platform::LastApplyFailure> {
+        if let Some(local) = self
+            .last_install_failure
+            .lock()
+            .ok()
+            .and_then(|s| s.clone())
+        {
+            return Some(local);
+        }
         let installed = receipt::at(
             &self.root,
             &self.exe_name,
             self.config.companion_dll.as_deref(),
             self.store.as_ref(),
-        )
-        .map(|r| r.version);
-        receipt::take_apply_failure(
+        );
+        let installed_sha = self
+            .store
+            .load()
+            .ok()
+            .and_then(|d| {
+                d.installed_sha256_for(&self.config.current_version)
+                    .map(str::to_owned)
+            })
+            .or_else(|| {
+                installed
+                    .as_ref()
+                    .filter(|r| r.version == self.config.current_version && !r.sha256.is_empty())
+                    .map(|r| r.sha256.clone())
+            });
+        receipt::peek_apply_failure_info_with_digest(
             &self.updates_dir,
             &self.config.current_version,
-            installed.as_deref(),
+            installed.as_ref().map(|r| r.version.as_str()),
+            installed_sha.as_deref(),
+            Some(self.hooks.as_ref()),
         )
+    }
+    fn clear_last_apply_failure(&self) {
+        if let Ok(mut s) = self.last_install_failure.lock() {
+            *s = None;
+        }
+        receipt::clear_apply_failure(&self.updates_dir);
+    }
+    fn take_last_apply_failure(&self) -> Option<crate::platform::LastApplyFailure> {
+        let f = self.peek_last_apply_failure();
+        self.clear_last_apply_failure();
+        f
+    }
+    fn pending_version_digest(&self) -> Option<(String, Option<String>)> {
+        if let Ok(g) = self.found.lock()
+            && let Some(ref c) = *g
+        {
+            let sha = c.offer.payload.as_ref().map(|p| p.checksum.to_hex());
+            return Some((c.offer.version.clone(), sha));
+        }
+        let g = self.staged.lock().ok()?;
+        let s = g.as_ref()?;
+        Some((s.version.clone(), Some(s.sha256.clone())))
+    }
+    fn staged_digest(&self) -> Option<String> {
+        self.staged.lock().ok()?.as_ref().map(|s| s.sha256.clone())
+    }
+    fn stage_allows_external_fallback(&self) -> bool {
+        self.last_stage_allows_fallback.load(Ordering::Acquire)
     }
 
     fn external(&self) -> bool {
@@ -628,8 +701,15 @@ impl Platform for WindowsPlatform {
     }
 
     fn external_install(&self, url: &str) -> Result<(), String> {
-        self.hooks.preflight_external_url(url)?;
-        self.hooks.open_external_url(url)
+        crate::platform::open_external_with_hooks(
+            url,
+            self.hooks.as_ref(),
+            plain::open_external_system,
+        )
+    }
+
+    fn external_install_system(&self, url: &str) -> Result<(), String> {
+        plain::open_external_system(url)
     }
 }
 
@@ -677,96 +757,7 @@ pub fn beside(root: &Path, what: &str) -> PathBuf {
         .join(format!(".{}.{what}", dir_name(root)))
 }
 
-pub(crate) fn dir_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-pub(crate) fn parse_pid_prefix(rest: &str) -> Option<u32> {
-    rest.split_once('-')?.0.parse().ok()
-}
-
-pub(crate) fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    let len = prefix.len();
-    s.is_char_boundary(len)
-        .then(|| s[..len].eq_ignore_ascii_case(prefix).then_some(&s[len..]))
-        .flatten()
-}
-
-pub(crate) fn strip_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    let start = s.len().checked_sub(suffix.len())?;
-    s.is_char_boundary(start)
-        .then(|| {
-            s[start..]
-                .eq_ignore_ascii_case(suffix)
-                .then_some(&s[..start])
-        })
-        .flatten()
-}
-
-fn resolve_owned(root: &Path, config: &UpdaterConfig, opts: &WindowsOptions) -> bool {
-    if opts.force_owned
-        || matches!(
-            config.trust.windows_publisher,
-            crate::trust::WindowsPublisherPolicy::Disabled
-        )
-    {
-        return true;
-    }
-    #[cfg(feature = "win-install")]
-    if let Some(ref spec) = opts.product {
-        if crate::win_install::has_receipt(spec, root) {
-            return true;
-        }
-        if crate::win_install::installed_by_setup(spec, root) {
-            return crate::win_install::write_receipt(spec, root).is_ok();
-        }
-        return false;
-    }
-    let _ = root;
-    false
-}
-
-fn default_windows_targets() -> Vec<String> {
-    let keys: &[&str] = match TargetArch::current() {
-        Some(TargetArch::Aarch64) => &["windows-arm64-zst", "windows-aarch64", "windows-arm64"],
-        _ => &["windows-x64-zst", "windows-x86_64", "windows-x64"],
-    };
-    keys.iter().map(|s| (*s).to_owned()).collect()
-}
-
-fn check_replaceable(root: &Path) -> Result<(), String> {
-    let parent = root
-        .parent()
-        .ok_or_else(|| "The install folder has no parent folder.".to_owned())?;
-    let probe = parent.join(format!(
-        ".rune-update-write-probe-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::File::create(&probe).map_err(|_| format!("{} is not writable.", parent.display()))?;
-    std::fs::remove_file(&probe).ok();
-    Ok(())
-}
-
-fn forward_phase(phase: StagePhase, delta: bool, report: Report<'_>) {
-    match phase {
-        StagePhase::Downloading { downloaded, total } => {
-            report(
-                StageStep::Downloading { delta },
-                downloaded,
-                total.unwrap_or(0),
-            );
-        }
-        StagePhase::Verifying => report(StageStep::Verifying, 0, 0),
-        StagePhase::ApplyingDelta { written, total } => report(StageStep::Patching, written, total),
-        StagePhase::Unpacking { read_bytes, total } => {
-            report(StageStep::Unpacking, read_bytes, total.unwrap_or(0));
-        }
-        StagePhase::Idle | StagePhase::Warming | StagePhase::Ready => {}
-    }
-}
+pub(crate) use plain::{dir_name, parse_pid_prefix, strip_prefix_ci, strip_suffix_ci};
 
 pub(crate) fn log(message: &str) {
     eprintln!("{message}");
