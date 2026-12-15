@@ -145,8 +145,51 @@ pub(crate) fn linux_frame_forced(value: Option<&str>) -> bool {
     value == Some("0")
 }
 
-fn linux_native_frame_forced() -> bool {
-    cfg!(target_os = "linux") && linux_frame_forced(std::env::var("RUNE_LINUX_FRAME").ok().as_deref())
+static LINUX_NATIVE_FRAME: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Whether `RUNE_LINUX_FRAME=0` keeps the native Linux frame for this process.
+pub(crate) fn linux_native_frame_forced() -> bool {
+    *LINUX_NATIVE_FRAME.get_or_init(|| {
+        cfg!(target_os = "linux") && linux_frame_forced(std::env::var("RUNE_LINUX_FRAME").ok().as_deref())
+    })
+}
+
+/// Radius, in points, of lmdv's Linux rounded window frame (Rune's CSD radius).
+pub(crate) const WINDOW_CORNER_RADIUS: f32 = 10.0;
+/// Hairline border drawn inside the Linux window edge while floating.
+const WINDOW_BORDER: f32 = 0.5;
+
+/// Wraps the app's view in lmdv's Linux rounded window surface. The outer
+/// element has no fill so a transparent window clears the corners outside the
+/// radius to the desktop; the inner surface fills the window, clips every child
+/// (titlebar and overlays included) to the radius, and draws a slightly darker
+/// hairline border while floating. Maximized and full-screen windows fill the
+/// window square with no border. Other platforms keep their native frame, and
+/// `RUNE_LINUX_FRAME=0` keeps the native Linux frame with no wrapper.
+pub(crate) fn window_frame(inner: El, cx: &Cx<WindowState>, kit: &Kit) -> El {
+    #[cfg(target_os = "linux")]
+    {
+        if linux_native_frame_forced() {
+            return inner;
+        }
+        let floating = !cx.is_full_screen() && !cx.is_maximized();
+        let radius = if floating { WINDOW_CORNER_RADIUS } else { 0.0 };
+        let mut surface =
+            el().key("window-surface").w_full().h_full().fill(kit.c.bg_deep).radius(radius).clip_rounded(radius);
+        if floating {
+            // The surface's own border paints inside the edge and clips
+            // descendants inside the border's padding box, so it stays visible
+            // above the shell without adding a hit-testable overlay child.
+            surface = surface.border(WINDOW_BORDER, kit.c.border_strong);
+        }
+        surface = surface.child(inner);
+        el().key("window-frame").w_full().h_full().child(surface)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (cx, kit);
+        inner
+    }
 }
 
 /// The app's titlebar row, or `None` in OS full screen, in presentation mode,
@@ -291,6 +334,9 @@ fn caption_button(action: CaptionAction, enabled: bool, maximized: bool, kit: &K
         .focusable(false)
         .disabled(!enabled)
         .size(CAPTION_BUTTON_WIDTH, TITLEBAR_HEIGHT)
+        // Center the 10 pt symbol in its 46 x 32 hit target; an uncentered `el()`
+        // pins children to the top-left.
+        .center()
         .no_window_drag()
         .fill(Color::TRANSPARENT);
     if enabled {

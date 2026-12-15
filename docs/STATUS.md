@@ -772,9 +772,20 @@
   waiting `resolve` could return with `refresh()` seeing 0. `resolve_with` now
   waits up to 100 ms for the ready flag after a successful `wait()` in
   headless/test mode; 30/30 local runs, gate green.
+- Post-check visual fixes: the Linux caption symbols were pinned to the
+  top-left of their 46 x 32 buttons; they are now centred (new centering test).
+  Linux now uses a transparent window surface wrapped in a 10 pt rounded frame
+  with a 0.5 pt darker (`border_strong`) hairline border while floating; the
+  frame clips the title row and overlays, maximized/full-screen windows are
+  square with no border, and the border rides the surface itself so it does not
+  intercept pointer picks. `RUNE_LINUX_FRAME=0` stays opaque/native. Recorded
+  as OI-253 that X11 corners need a compositing manager and Windows 11 rounding
+  is unverified. Goldens regenerated again (rounded RGBA corners + border).
 - Open follow-ups: OI-251 (Linux captions use Rune's internal
-  `rune-frame`/`rune-caption` modal-exemption keys) and OI-252 (Windows caption
-  glyph polarity not wired to the sepia/black palette yet). Windows/macOS runtime
+  `rune-frame`/`rune-caption` modal-exemption keys), OI-252 (Windows caption
+  glyph polarity not wired to the sepia/black palette yet) and OI-253 (Linux
+  rounded corners need a compositing manager on X11; Windows 11 rounding
+  unverified). Windows/macOS runtime
   checks remain manual; CI compiles Windows. The window-frame parity rows need a
   re-audit against the new chrome.
 

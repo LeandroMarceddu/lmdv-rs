@@ -428,6 +428,13 @@ Windows-style on Windows and Linux, native traffic lights on macOS.
 - OS full screen and presentation mode hide the title row and give the height
   back to the content. The title row stays above modal scrims so the window
   controls remain usable while a modal is open.
+- On Linux the window is created transparent: the view wraps the app in a 10 pt
+  rounded surface (`window-frame`/`window-surface`) that clips the title row and
+  overlays, fills the window and draws a 0.5 pt `border_strong` hairline in its
+  own border while floating. Maximized and full-screen windows fill the window
+  square with no border. Windows and macOS keep their native window shape.
+- Caption symbols are centred in their 46 x 32 hit targets (they had defaulted
+  to the top-left corner of each button).
 
 **Consequences:** One consistent lmdv titlebar on all three platforms. Windows
 keeps Aero Snap, snap layouts, the window menu and native animations through
@@ -436,8 +443,12 @@ desktop button layout and always puts min/max/close at the trailing edge, as
 Windows does. The row costs 32 pt above the 48 pt toolbar (the height a native
 titlebar takes); presentation and full screen reclaim it. The Linux custom
 captions rely on Rune's internal `rune-frame`/`rune-caption` keys for modal
-isolation until upstream exposes a public chrome exemption. Windows and macOS
-runtime behavior still needs manual verification; CI compiles both. Headless
-captures grow the title row and need a one-time golden update. The window-frame
-behavior rows in `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against
-this chrome before any parity claim changes.
+isolation until upstream exposes a public chrome exemption. The Linux rounded
+frame depends on a transparent window surface, so X11 needs a compositing
+manager to show the corners over the desktop; without one the corners fall back
+to the surface clear, and Windows 11 rounding of Rune's custom frame is
+unverified. Windows and macOS runtime behavior still needs manual verification;
+CI compiles both. Headless captures grow the title row and include the
+transparent rounded corners and hairline border. The window-frame behavior rows
+in `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
+before any parity claim changes.

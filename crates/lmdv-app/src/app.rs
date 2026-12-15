@@ -448,6 +448,13 @@ pub(crate) fn window_spec(
             .on_focus(focus_changed),
     );
     let mut spec = rune::WindowSpec::from_app(key, app).state(state).on_modifiers(crate::window::modifiers_changed);
+    // lmdv's Linux rounded window frame needs an alpha-capable surface so the
+    // corners outside the 10 pt radius show the desktop; the inner surface
+    // fills everything else opaquely. Native-frame fallback keeps it opaque.
+    #[cfg(target_os = "linux")]
+    if !crate::titlebar::linux_native_frame_forced() {
+        spec.options.transparent = true;
+    }
     if let Some(position) = frame.position {
         spec.options.position = Some(position);
     }

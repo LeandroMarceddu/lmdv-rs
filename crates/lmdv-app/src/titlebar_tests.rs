@@ -199,6 +199,19 @@ fn the_linux_titlebar_is_a_32_pt_row_with_mark_title_and_three_caption_buttons()
         let close = element(&elements, "window-caption-close").rect;
         assert!(minimize[0] < maximize[0] && maximize[0] < close[0], "minimize, maximize, close left to right");
         assert!((close[0] + close[2] - 1100.0).abs() < 1.0, "the caption cluster is flush with the trailing edge");
+        for (button_key, symbol_key) in [
+            ("window-caption-minimize", "window-caption-symbol-minimize"),
+            ("window-caption-maximize", "window-caption-symbol-maximize"),
+            ("window-caption-close", "window-caption-symbol-close"),
+        ] {
+            let button = element(&elements, button_key).rect;
+            let symbol = element(&elements, symbol_key).rect;
+            assert!(
+                ((symbol[0] + symbol[2] / 2.0) - (button[0] + button[2] / 2.0)).abs() < 0.75
+                    && ((symbol[1] + symbol[3] / 2.0) - (button[1] + button[3] / 2.0)).abs() < 0.75,
+                "{symbol_key} is centered in {button_key}: symbol {symbol:?}, button {button:?}"
+            );
+        }
     });
 }
 
@@ -270,6 +283,35 @@ fn full_screen_and_presentation_hide_the_titlebar() {
     assert!(!has_key(&elements, "window-titlebar"), "presentation hides the title row behind the slides");
     assert!(!has_key(&elements, "window-titlebar-spacer"), "presentation drops the title spacer");
     assert!((element(&elements, "shell").rect[1]).abs() < 0.5, "presentation content starts at the window top");
+}
+
+#[test]
+fn the_linux_window_frame_rounds_and_borders_only_while_floating() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    scene_reader(&mut state);
+    let elements = render(state);
+    assert_eq!(element(&elements, "window-frame").rect, [0.0, 0.0, 1100.0, 760.0], "the frame wraps the window");
+    assert_eq!(element(&elements, "window-surface").rect, [0.0, 0.0, 1100.0, 760.0]);
+
+    let mut state = window(&temp);
+    scene_reader(&mut state);
+    let mut runtime = runtime_for(state);
+    runtime.frame(0.0);
+    runtime.frame(0.0);
+    runtime.set_maximized(true);
+    runtime.frame(1.0 / 60.0);
+    let maximized = runtime.elements();
+    assert!(has_key(&maximized, "window-frame"));
+    assert!(has_key(&maximized, "window-surface"));
+
+    runtime.set_maximized(false);
+    runtime.set_full_screen(true);
+    for _ in 0..40 {
+        runtime.frame(1.0 / 60.0);
+    }
+    let full = runtime.elements();
+    assert!(has_key(&full, "window-surface"));
 }
 
 #[test]

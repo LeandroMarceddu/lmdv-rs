@@ -217,7 +217,7 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     if let Some(titlebar) = titlebar {
         layer.push(titlebar);
     }
-    rune_kit::root(content, layer)
+    let app = rune_kit::root(content, layer)
         // D-01/D-02: the window root takes Markdown files from another app. A
         // drag carrying none of them is stopped here rather than passed on, and
         // its drop says why. Wayland reports no external file drags (winit
@@ -263,7 +263,8 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
                 return true;
             }
             false
-        })
+        });
+    crate::titlebar::window_frame(app, cx, &kit)
 }
 
 /// OI-218/OI-235/OI-243: the top-level blocks a slide draws, capped at
