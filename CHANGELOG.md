@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-15
+
 ### Changed
 
 - lmdv now draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030):
@@ -45,6 +47,11 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - The committed golden corpus was regenerated at this pin (it was stale since
   v0.11); captures now document the empty-`XDG_*` recipe so a themed prefs store
   cannot leak into the images.
+
+### Fixed
+
+- Waiting/headless image resolution waits for Rune's ready flag after
+  `Image::wait()`, removing the `a_local_picture_resolves_and_decodes` CI flake.
 
 ## [0.15.0] — 2026-12-15
 

@@ -1,7 +1,7 @@
 # Status
 
 **Updated:** 2026-12-15
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.15.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
@@ -746,6 +746,23 @@
   selected range. 16 grid tests and 37 table tests pass; full gate green.
 - Checks: `check-vendor.sh` OK; `apply-rune-patches.sh --check` clean; full gate
   green.
+
+## v0.16.0 release (2026-12-15)
+
+- Release `v0.16.0` after v0.15.0: own 32 pt CSD titlebar on Linux, Windows and
+  macOS (ADR-030) with Linux's 10 pt rounded frame and hairline border, the Rune
+  `f968704` bump (448 commits, rune#7579) and the table grid on upstream
+  `EditableGrid`/`GridEditState`, centered caption glyphs, the real app icon in
+  the titlebar, the sliders settings glyph, titlebar-only window drag and the
+  folded-away sidebar band, plus the `Image::wait`/`is_ready` flake fix. Rune pin
+  `f968704`, zero local patches.
+- Curated notes in `docs/releases/v0.16.0.md`; README and site screenshots
+  updated to 0.16.0; goldens regenerated for the version string.
+- Open follow-ups: OI-201 (wheel-tick cost), OI-251–OI-254 (Linux caption modal
+  keys, Windows caption polarity, X11 corner compositor / Windows 11 rounding,
+  drag-region workaround over SplitView/Toolbar internals). Windows/macOS runtime
+  checks remain manual.
+- Release verification details are appended below after the workflows finish.
 
 ## Own CSD titlebar on all three platforms (2026-12-15)
 

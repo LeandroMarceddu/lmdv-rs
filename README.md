@@ -5,14 +5,16 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.15.0** ·
+**Latest release: v0.16.0** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
-Linux is the validated daily-use target: Wayland and X11, with the native
-window frame. Windows builds and ships an installer, and macOS compiles for both
-Apple silicon and Intel; runtime verification on either is still manual, so
-neither is claimed as fully supported yet.
+Linux is the validated daily-use target: Wayland and X11, with lmdv's own
+titlebar and rounded window frame. Windows and macOS draw the same titlebar (Rune's
+caption buttons on Windows, native traffic lights on macOS); Windows ships an
+installer and macOS builds for both Apple silicon and Intel, but runtime
+verification on either is still manual, so neither is claimed as fully supported
+yet.
 
 ## What it does
 
@@ -46,20 +48,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.15.0-x86_64.AppImage` or the raw `lmdv-0.15.0-x86_64` binary |
-| Windows | `lmdv-0.15.0-installer.exe` or the raw `lmdv-0.15.0-windows-x86_64.exe` |
-| macOS | `lmdv-0.15.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.15.0-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.16.0-x86_64.AppImage` or the raw `lmdv-0.16.0-x86_64` binary |
+| Windows | `lmdv-0.16.0-installer.exe` or the raw `lmdv-0.16.0-windows-x86_64.exe` |
+| macOS | `lmdv-0.16.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.16.0-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.15.0-x86_64.AppImage
-./lmdv-0.15.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.16.0-x86_64.AppImage
+./lmdv-0.16.0-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.15.0-macos-aarch64.tar.gz
+tar -xzf lmdv-0.16.0-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 
@@ -127,6 +129,8 @@ plan.
   gradients, CSS, `clip-path`, dasharray) still fall back to their source.
 - Wheel-tick frames on large documents rebuild the view (~27–47 ms p95);
   incremental glide frames meet the 8 ms budget (OI-201).
+- Linux's rounded window corners need a compositing manager on X11; on a bare
+  X11 session without one the corners fall back to the window clear.
 - Rune keeps a closed document's layout memory resident for up to about
   10 seconds after the last frame (or immediately when the window is hidden),
   then releases it and trims the allocator. The active peak is unchanged.
