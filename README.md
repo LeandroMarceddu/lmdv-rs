@@ -10,37 +10,62 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
 Linux is the validated daily-use target: Wayland and X11, with lmdv's own
-titlebar and rounded window frame. Windows and macOS draw the same titlebar (Rune's
-caption buttons on Windows, native traffic lights on macOS); Windows ships an
-installer and macOS builds for both Apple silicon and Intel, but runtime
-verification on either is still manual, so neither is claimed as fully supported
-yet.
+32 pt titlebar and rounded window frame (`RUNE_LINUX_FRAME=0` keeps the native
+frame). Windows and macOS draw a 32 pt title row too: Rune's caption buttons and
+Aero Snap on Windows, native traffic lights and a centred document title on
+macOS. Windows ships an installer and its core runtime checklist was manually
+confirmed, but CI only compile-checks Windows and macOS, and the new titlebar is
+not yet runtime-verified on either platform.
 
 ## What it does
 
-- Opens `.md` files by double-click, drag-and-drop, command line, or the
-  folder browser.
-- Reads GitHub-flavored Markdown: tables, task lists, footnotes, callouts,
-  front matter, syntax-highlighted code, Mermaid diagrams, math, images and
-  video/audio playback (inline on Linux).
-- Remembers reading positions, recent files, themes and text settings.
-- Edits with a source editor and live preview: explicit save, crash-recovery
-  drafts, file watching and conflict guards.
-- Finds and replaces, with a command palette, outline, folder search, reader
-  regex/whole-word find, folder-wide replace with preview, and filtering.
-- Edits tables on a grid, renames or moves documents with link rewriting after
-  a confirmation, keeps named bookmarks, text transforms, `[[wiki]]`
-  autocomplete, local backlinks, link peek, save snapshots, task inbox,
-  structure minimap, diagnostics, presentation mode, focus mode and a full
-  kit-palette theme editor.
-- Exports self-contained HTML, EPUB, DOCX and PDF, prints, and copies rich
-  text.
-- Speaks six interface languages, exposes an accessible tree, and ships four
-  themes: light, sepia, dark and black.
-- Checks once a day for a newer release and shows a popup with a link; it never
-  downloads, installs or restarts anything.
+- Opens `.md` files by double-click (Linux and Windows handler), file
+  drag-and-drop (X11 and Windows; Wayland does not deliver external file drags),
+  command line or the folder browser, with single-instance routing, multi-select
+  open, session restore and crash recovery.
+- Reads GitHub-flavored Markdown with tables, live task lists (ticks write with
+  Undo), footnotes, GitHub callouts, flat YAML front matter, `[TOC]`,
+  syntax-highlighted code with copy, local images and GitHub dark/light
+  `<picture>` images, an allowlisted raw HTML subset, inline SVG, 17 Mermaid
+  diagram families (unsupported types keep their source with an error),
+  GitHub-rules math, and local video/audio playback on Linux.
+- Remembers per-file reading positions, recent files, themes and text settings,
+  and restores windows, tabs and reading anchors (session restore is on by
+  default). Includes outline, back/forward history, keyboard reading keys,
+  image/diagram lightbox, reading progress and time, selection stats, bookmarks,
+  annotations with Markdown export, task inbox and backlinks across open
+  documents, hover link peek for open local targets, and a structure minimap.
+- Edits with a split source editor and live preview, switching to a virtualized
+  block editor for large files: explicit save/Save As with line-ending and BOM
+  preservation, crash-recovery drafts, file watching and conflict guards,
+  multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`), spellcheck with system Hunspell
+  dictionaries, format/Insert/Tools bars, slash commands, go-to-line and
+  find/replace.
+- Finds and replaces with a command palette, outline, folder search,
+  case-insensitive reader find with regex/whole-word options, folder-wide
+  replace with mandatory preview, content search across open documents, and
+  table filtering.
+- Edits tables on a grid (2D selection, TSV paste/copy, undo journal), with
+  table tools for sort, transpose, TSV paste and CSV export. Renames or moves
+  documents with link rewriting after a confirmation listing affected links;
+  includes text transforms (case, sort/dedupe, task toggle, renumber, extract
+  selection), `[[wiki]]` autocomplete, named bookmarks, bounded save snapshots
+  with restore, Markdown diagnostics, compare two tabs and git diff against
+  HEAD, git-aware folder badges, named workspaces, reading queue, new-document
+  templates and a custom shortcut editor.
+- Has presentation mode (slides split on top-level `---`, else H1 headings) and
+  focus/typewriter reading mode, and a full kit-palette theme editor with JSON
+  import/export.
+- Exports self-contained HTML, EPUB 3, DOCX and PDF, prints via a temporary PDF
+  in the system viewer, and copies whole-document or selection rich text (with a
+  plain Markdown fallback).
+- Speaks six interface languages (English, Italian, German, French, Spanish,
+  Chinese), exposes an accessible tree, and ships Auto plus light, sepia, dark
+  and black themes.
+- Checks once per UTC day at startup for a newer release and shows a popup with
+  a link; it never downloads, installs or restarts anything.
 - Works offline. No account, ads or telemetry; the only automatic network
-  request is that one read-only release check.
+  request is that read-only release check.
 
 ## Install
 
@@ -88,20 +113,28 @@ rustup toolchain install 1.99.1
 rustup component add rustfmt clippy --toolchain 1.99.1
 ```
 
+Inline video/audio playback on Linux also needs GStreamer 1.0 and codec plugins
+installed at runtime (for example `gstreamer`, `gst-plugins-base` and
+`gst-plugins-good` on Arch; the build does not require them).
+
 ```bash
 cargo build --release -p lmdv
 target/release/lmdv path/to/file.md
 ```
 
-The CLI is `lmdv [--new-window] [file] [--line N]` (also `-l N`, `--line=N`,
-`--`). A second launch opens the file in the running instance.
+The CLI is `lmdv [--new-window] [--restore-session] [file[#section]] [--line N]`
+(also `--no-restore-session`, `-l N`, `--line=N`, `--`). Only the first
+positional path is used; `file.md#section` lands on a matching heading. A second
+launch opens the file in the running instance.
 
 ## Make it your Markdown handler
 
 `scripts/install-md-handler.sh` registers the current build as your per-user
-handler. It installs a stable launcher that follows whichever of
-`target/debug/lmdv` or `target/release/lmdv` is newer, so rebuilding needs no
-reinstall.
+handler. By default the launcher it installs picks whichever of
+`target/debug/lmdv` or `target/release/lmdv` is newer at launch, so rebuilding
+needs no reinstall; `--dev` and `--release` prefer one profile. It also installs
+an empty "New → Markdown document" template in the XDG Templates folder unless
+`--no-template` is passed.
 
 ```bash
 ./scripts/install-md-handler.sh --dev        # prefer target/debug
@@ -110,30 +143,82 @@ reinstall.
 ./scripts/install-md-handler.sh --uninstall  # restore the previous handler
 ```
 
-Useful flags: `--binary PATH`, `--no-wrapper`, `--no-mime`, `--dry-run`,
-`--purge`, `--force`, `--help`. If the handler does not appear, run
-`update-desktop-database ~/.local/share/applications`, then
+Useful flags: `--binary PATH`, `--repo PATH`, `--prefix DIR`, `--no-wrapper`,
+`--no-mime`, `--no-template`, `--template-dir DIR`, `--allow-missing`,
+`--purge`, `--force`, `--dry-run`, `--help`. If the handler does not appear,
+run `update-desktop-database ~/.local/share/applications`, then
 `gio open file.md`; on Plasma, log out/in or run `kbuildsycoca6`. See
 [`docs/LINUX_INTEGRATION.md`](docs/LINUX_INTEGRATION.md) for the full test
 plan.
 
 ## Limits
 
-- macOS tarballs for Apple silicon and Intel are published beside the Linux and
-  Windows assets; macOS has no manual runtime checklist yet.
-- Windows runtime checks (single instance, default handler, open/reveal,
-  install/uninstall) are still manual; the build is compile-checked and
-  installer-built, not yet claimed as fully verified.
-- Multi-cursor is not implemented; `Ctrl+D` selects the next occurrence.
-- Inline SVG draws vector shapes; advanced SVG features (`defs`/`use`,
-  gradients, CSS, `clip-path`, dasharray) still fall back to their source.
-- Wheel-tick frames on large documents rebuild the view (~27–47 ms p95);
-  incremental glide frames meet the 8 ms budget (OI-201).
-- Linux's rounded window corners need a compositing manager on X11; on a bare
-  X11 session without one the corners fall back to the window clear.
-- Rune keeps a closed document's layout memory resident for up to about
-  10 seconds after the last frame (or immediately when the window is hidden),
-  then releases it and trims the allocator. The active peak is unchanged.
+- **Platform runtime.** Linux is the only runtime-validated target. Windows
+  core runtime basics (single instance, associations, open/reveal, save
+  conflicts, DACL, Default Apps, install/uninstall) were manually confirmed,
+  but CI only compile-checks Windows and the 0.16 titlebar has not been
+  runtime-verified there; Windows 11 corner rounding is unverified and caption
+  colours do not yet follow the sepia/black themes (OI-252, OI-253). macOS
+  tarballs for Apple silicon and Intel are built on GitHub's macOS runners and
+  compile-checked locally with Zig `cc`, but macOS runtime has not been tested
+  and has no checklist yet.
+- **Wayland.** External file drags are not delivered to the app; tab tear-out,
+  cross-window tab drag and always-on-top are X11-only (Wayland uses menu
+  actions such as Move tab to window…). Dragging a single tab to move the
+  window uses a menu substitute.
+- **Client-side frame.** The Linux app-drawn caption buttons rely on Rune's
+  internal `rune-frame`/`rune-caption` keys for modal isolation, and drag-region
+  suppression is an app-side workaround; both are pinned by tests at Rune
+  `f968704` (OI-251, OI-254). Linux rounded corners need a compositing manager
+  on X11; on bare X11 they fall back to the window clear.
+- **Math.** Formulas are rendered as images: they are not selectable or
+  searchable as text, and exports embed 2× PNG formulas with TeX alt text (no
+  MathML or Word OMML).
+- **Media.** Inline playback handles local document-relative video/audio on
+  Linux only and needs GStreamer 1.0 with codec plugins; `<track>` subtitles
+  are ignored, and non-local or failed media show a placeholder with Open
+  externally.
+- **Inline SVG.** Basic vector shapes (rect/circle/ellipse/line/polyline/
+  polygon/path/groups, transforms, solid fills/strokes and safe links) draw;
+  advanced features (`defs`/`use`, gradients, CSS, `clip-path`, `dasharray`)
+  are ignored or approximated rather than shown as source. The lightbox copies
+  or saves images and diagrams as PNG, and there is no SVG document export.
+- **Markdown and HTML subset.** Raw HTML is tag-filtered and allowlisted;
+  unsupported tags and attributes are dropped or reduced, `<figure>` is not
+  allowlisted, and `<sub>`/`<sup>` reduce font size without shifting the
+  baseline. `[[wiki]]` autocomplete needs the folder listing loaded.
+- **Search.** Reader find is case-insensitive; regex matches stay within each
+  drawn run and zero-length matches are skipped. Find does not search front
+  matter values, generated TOC labels, callout titles, math TeX, Mermaid source
+  or raw HTML. Folder-wide replace scans up to 2 MiB per file, 16 MiB total and
+  5,000 matches, skipping dirty open files and files changed since the preview.
+- **Tables, rename and move.** The grid edits cell contents of top-level GFM
+  tables (nested or mixed-prefix tables are refused); there is no row/column
+  insert or resize on the grid — Table tools cover sort, transpose, TSV paste
+  and CSV export. Rename/move does not rewrite HTML `<a href>` or
+  multi-line link labels and scans the original folder only.
+- **Exports.** DOCX uses 2× PNG math (no OMML); EPUB navigation labels are
+  plain text per EPUB 3; PDF may split long code/tables across pages, raw HTML
+  support follows the parser subset, and no PDF validator runs in CI.
+- **Spellcheck.** No dictionary is bundled; the switch appears only when a
+  Hunspell `.aff`/`.dic` pair is found in the app's data folder,
+  `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` or `/usr/share/myspell`.
+- **Large documents.** Files over 8 MiB open in the reader and skip automatic
+  edit entry (`Ctrl+E` still edits); the open cap is 32 MiB. Block mode is
+  chosen when the edit session starts (Auto enables it above 64 KiB or 1500
+  lines).
+- **Scrolling performance.** Wheel-tick frames on large documents rebuild the
+  view (~27–47 ms p95); incremental glide frames meet the 8 ms budget (OI-201).
+- **Memory.** Rune keeps a closed document's layout memory resident for up to
+  about 10 seconds after the last frame (or immediately when the window is
+  hidden), then releases it and trims the allocator. The active peak is
+  unchanged.
+- **Packaging.** The `SHA256SUMS` file is GPG-signed; Windows binaries are not
+  Authenticode-signed, AppImages are not separately signed, and builds are not
+  yet reproducible.
+- **Multi-caret scope.** Carets are added with `Ctrl+D` and `Ctrl+Alt+↑/↓` in
+  the active field (the active block in block mode); modifier-click multi-caret
+  is not wired.
 
 ## Development
 
@@ -147,10 +232,10 @@ plan.
 - Agent/contributor rules: [`AGENTS.md`](AGENTS.md)
 
 CI runs the full workspace gate on Linux for every push to `main` and every
-pull request; Windows is compile-checked on `windows-latest`. macOS is
-compile-checked locally with Zig `cc` for both architectures (see
-`docs/TESTING.md`); there is no macOS CI runner yet. Releases are
-tag-driven through
+pull request, and compile-checks the workspace on `windows-latest`. macOS has no
+check job: release tarballs are built on GitHub's macOS runners, and both
+architectures are compile-checked locally with Zig `cc` (see `docs/TESTING.md`).
+Releases are tag-driven through
 [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ## License and provenance
