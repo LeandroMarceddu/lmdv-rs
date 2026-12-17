@@ -11,7 +11,7 @@ This is the condensed, authoritative implementation design. The long-form design
 | # | Decision |
 |---|---|
 | D1 | **Vendor the whole pinned Rune workspace** under `vendor/rune/` and depend on it by path. Rune's crates use path dependencies internally; patching the text system means owning the tree. |
-| D2 | **Patch Rune for five things the app cannot work around:** inline image + rise in text, native-close veto, optional text-hit helper, optional window theme, deferred Linux client-side frame. Patches are numbered `.patch` files with a re-apply script. |
+| D2 | **Vendor Rune with no local patches.** Upstream supplies inline images with rise/labels, the native-close veto, text multi-caret, the Linux frame and the reusable grid; the root repeats Rune's five `[patch.crates-io]` vendor crates. |
 | D3 | **Fork Rune's Markdown module into `lmdv-md` (parser/model, no Rune) and `lmdv-render` (Rune renderer).** Do not use `rune-kit::markdown` in production; the extensions are parser/renderer changes, not decorations. |
 | D4 | **One canonical `Rc<Document>` per file** shared by all tabs/windows; each tab owns only its view state. One **editor lease** per document. |
 | D5 | **Commands are data** (`CommandId` + a static `CommandSpec` table); menus, shortcuts and the palette dispatch by ID. |
@@ -19,7 +19,7 @@ This is the condensed, authoritative implementation design. The long-form design
 | D7 | **No file I/O in handlers or views.** Load, save, stat, watch, probe, export and image decode are jobs. A slow FUSE/NFS path must never freeze the UI. |
 | D8 | **XDG files + one writer thread** with atomic replace. Do not use `rune::prefs::Prefs` for hot paths (it rewrites synchronously). |
 | D9 | **PDF is Typst**; HTML/DOCX/PNG have their own writers over a shared `ExportDoc`. |
-| D10 | **Native Linux frame** for v1; draw the app toolbar as content. Client-side decorations are a late optional patch because Rune has no interactive edge resize on Linux. |
+| D10 | **lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030):** flat app-drawn captions on Linux (Rune own frame), Rune caption buttons/Aero Snap on Windows, native traffic lights on macOS; `RUNE_LINUX_FRAME=0` keeps the native Linux frame. |
 | D11 | **One process, one socket we own** for `lmdv` launches, with cwd and activation token. Rune's single instance forwards links but not the sender's cwd. |
 | D12 | **Two editor modes:** one `TextEdit` for documents up to ~64 KiB / 1,500 lines; one `TextEdit` per blank-line block above that. The threshold is measured, not guessed. |
 
@@ -76,27 +76,29 @@ Rules:
 | Handlers are queued and run between frames with `&mut S`. | No re-entrancy from input; nested `RefCell` borrows are the main hazard. |
 | `AppSpec::setup` runs once per window and receives a `Waker`; `poll` runs each frame. | Attach the window's `Waker` to its mailbox; drain mailboxes in `poll`. |
 | Per-window state is `!Send` and lives on the UI thread. | `Rc`, `RefCell`, `TextEdit`, `ImageCache` are legal in `WindowState`; never send them to workers. |
-| No `Span::image` at the pinned rev. The only inline visual is a square `InlineIcon` tied to the following word. | Inline math needs a text patch (`Span::image` + `Span::rise` + inline-box geometry). |
+| Upstream Rune #2743 supplies fractional `InlineImage` metrics/rise/labels and inline-image highlight boxes. | Inline math uses `El::inline_image`/`MathImage` with correct baseline/aspect; no local patch. |
 | No text-click byte callback. `Cx::caret` is only the focused field's caret. | Start with a double-click handler reading `Tx::text_selection`; patch only if it fails. |
-| Native close: Rune `f4ec14e` runs `on_close_request -> CloseResponse` before hiding. | Return `Defer` while a document is dirty; no local patch. |
-| `TextEdit` has one selection, no gutter, no find/replace; undo is 128 full snapshots / 1 MiB. | Build find/replace/line ops; multi-cursor needs a patch; use block mode for large docs. |
+| Native close: Rune runs `on_close_request -> CloseResponse` before hiding. | Return `Defer` while a document is dirty; no local patch. |
+| `TextEdit` keeps 128 / 1 MiB undo snapshots and has no gutter or find/replace; upstream multi-caret is available. | Find/replace and line ops are app-side; multi-caret uses upstream `TextEdit` (E-29); use block mode for large docs. |
 | Typing in one field: ~12 ms/keystroke at 50 KB, ~46 ms at 200 KB; per-block: ~0.8/2.6 ms. | Two editor modes (D12) are mandatory. |
 | `Gpu::headless`, `Renderer`, `Offscreen`, `write_png` are public. | PNG export/diagram capture can run in an export worker. |
 | `rune::task::spawn`, `Waker` are public. | Use plain threads/jobs; the waker is the UI wake path. |
 | Headless `--snap/--tree/--script/--trace/--desktop` + virtual clock. | Visual, structural and interaction tests are first-class gates. |
-| Linux CSD is available through `App::titlebar` where the compositor draws no frame (ADR-028); native frame elsewhere. | Keep insets reserved; GNOME/Wayland visual verification still due. |
+| Rune provides its own Linux frame (GPU Wayland CSD / native fallback) and Windows custom frame; lmdv draws its own 32 pt title row on all three platforms (ADR-030). | Linux asks Rune for `own_frame(true)` and draws flat captions; `RUNE_LINUX_FRAME=0` native fallback; Windows 11 rounding and caption polarity residuals OI-252/253. |
 | Wayland has no window positions or `screen_point`; always-on-top is a no-op. | Tear-out placement/cross-window drop/always-on-top are X11-only or substitutes. |
 | Rune's single instance forwards `scheme://` links, not bare paths/cwd. | Own Unix socket with cwd + `--line` + activation token. |
 
-### Rune patch set
+### Rune patch set (none)
 
-The four core patches are retired upstream: Rune `07bf8c5d3` (#2743) provides
-`InlineImage::{rise,label}` with fractional point metrics, a11y label
-substitution, inline-image highlight boxes in `range_boxes(..., false)`, and
-static Mermaid SVG (`render_svg`, `Drawing::to_svg`, `rune_kit::mermaid::svg`).
-lmdv attaches images with `El::inline_image` and exposes `MathImage`. Seven small
-local rune-kit patches at `39a8c3fb` carry T-01/T-03/D-04; upstream feature tests
-and the patch proof both run.
+There are no local Rune patches. Upstream retired the four core patches at Rune
+`07bf8c5d3` (#2743): `InlineImage::{rise,label}` with fractional point metrics,
+a11y label substitution, inline-image highlight boxes and static Mermaid SVG
+(`render_svg`, `Drawing::to_svg`, `rune_kit::mermaid::svg`). Upstream also
+supplies the close veto, multi-caret, the kit shell behaviors (#6729/#6781),
+the Linux GPU Wayland CSD frame (#7558) and `EditableGrid`/`GridEditState`
+(#7579). lmdv attaches images with `El::inline_image`, exposes `MathImage`, and
+uses `EditableGrid` for the table grid editor. `scripts/apply-rune-patches.sh --check`
+is a clean no-op that still verifies the pin.
 
 Root `[patch.crates-io]` must repeat Rune's five vendored crates:
 
@@ -268,7 +270,7 @@ Extensions:
 | Heading anchors | GitHub slugger + legacy ids + reserved-id `user-content-` handling; stable keys. |
 | `[TOC]` | Build from headings after the marker; real content (printed/exported). |
 | HTML subset | GitHub tagfilter first; html5ever fragment; allowlist mapped to native elements; unknown tags hidden; no CSS engine. |
-| Math | `lmdv-md` scans and replaces with same-byte-length placeholders; `lmdv-math` renders; inline needs patches 0001 + 0003. |
+| Math | `lmdv-md` scans and replaces with same-byte-length placeholders; `lmdv-math` renders; inline uses upstream `InlineImage` (no local patch). |
 | Sticky table | Fork table renderer to emit a sticky header sibling; wide-table proxy scrollbar/header translation in `lmdv-render`. |
 | Source maps | Every block/inline range maps rendered bytes back to source; used by outline, find, scroll-spy, `--line`, click-to-source, copy-section. |
 | Mermaid | `rune-mermaid` 17 families; unsupported → code block. `render_drawing` for lightboxes. |
@@ -289,9 +291,9 @@ Build:
 
 - Syntax spans from `rune_highlights` (debounced 120 ms; visible window above 128 KiB).
 - Find/replace with literal + optional regex/whole-word/case; paint-only highlights; one undo group for replace-all.
-- Format bar, `/` menu, line commands, comment toggle (`<!-- -->` or fenced language), go-to-line, `Ctrl+D` selects next occurrence (single selection in v1).
-- Multi-cursor staged: Phase 3 selects next occurrence; Phase 7 adds a Rune patch for caret rects and a `MultiCursor` model; otherwise documented gap.
-- Spellcheck: `lmdv-edit::Spell` worker with `zspell`/`spellbook`, `/usr/share/hunspell` + optional bundled dictionaries; underline spans + editor context menu; hide if no dictionary.
+- Format bar with Insert/Tools menus, `/` menu, line commands, comment toggle (`<!-- -->` or fenced language), go-to-line.
+- Multi-caret via upstream Rune `TextEdit`: `Ctrl+D` selects the word/adds the next occurrence, `Ctrl+Alt+↑/↓` add carets above/below in the active field (active block in block mode); Rune paints carets and applies edits across all of them. Modifier-click multi-caret is not wired.
+- Spellcheck: `lmdv-edit::Spell` worker with `spellbook`, Hunspell dictionaries from the app's data folder, `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` or `/usr/share/myspell`; underline spans in both modes, suggestions appended to Rune's field menu, switch hidden if no dictionary; locale chosen at first scan with English fallback.
 - Drafts: 1 s after edit, tab switch, close, quit; LF-normalized; 20 / 2 MB; restore/discard/compare; never auto-save to the file.
 - Save: explicit; `expected_meta` conflict check; `Save As` updates key/registry/recents/positions/draft atomically; strip BOM, never re-add; preserve final newline; CRLF only on write.
 - Own-write echo: `(dev, ino, mtime, size)` suppression 1.5 s; watcher events re-read and compare text.
@@ -301,7 +303,7 @@ Build:
 - One `Document` per file; a window has at most one tab per document; two windows may show the same document (one lease holder edits, the other is a live viewer).
 - Tab lifecycle: open activates existing; new tab after active; replace an untouched start page; close asks only when this is the last view of a dirty doc; last tab → start page; reopen stack 25; `Ctrl+Tab` cycles; reorder; tear-out; cross-window drop.
 - Routing: existing doc → idle start-page window → most-recently-focused → any ready → new. `--new-window` bypasses. A file that does not exist still routes by path and shows “Not found”.
-- Window close patched to ask once for all dirty docs. `Ctrl+Shift+W` same. `Ctrl+Shift+N` new window, cascaded 32 pt.
+- Window close runs `on_close_request` to ask once for all dirty docs. `Ctrl+Shift+W` same. `Ctrl+Shift+N` new window, cascaded 32 pt.
 - Cross-window tab drag: X11 uses screen points + `TabOffer`/`TabAccepted`; Wayland falls back to **Move tab to window…** / **Move to new window** (`substitute`).
 - Session restore is an intentional extension: store windows/tabs/anchors/mode/nav/panes; do not store editor text (drafts handle that). `T-SHARED` is a substitute for independent per-window buffers.
 
@@ -394,15 +396,17 @@ First five tasks:
 4. **P1-02** `lmdv-app` skeleton: `AppShared`, `WindowState`, mailboxes, commands, shell, tabs, start page.
 5. **P1-03** viewer integration: Markdown base, outline/anchors, positions, headless scenes; run P1 gate.
 
-## 16. Open design questions
+## 16. Design questions
 
-1. Inline math patch: implement in P0 or fall back to block-only? (The plan requires the patch for parity.)
-2. DOCX: custom OOXML + best-effort OMML, or image-only equations? (C recommends OOXML; accept image fallback initially.)
-3. PDF: in-process Typst vs a helper binary? (Start in-process; split if build time hurts.)
-4. Linux titlebar: native frame accepted? (Default yes.)
-5. Cross-window tab drag: X11-only implementation or no cross-window drop anywhere? (Default X11 + Wayland menu fallback.)
-6. Multi-cursor: patch Rune or ship a documented gap? (Default gap until P7.)
-7. Editor threshold: 64 KiB / 1,500 lines; tune with benchmarks.
-8. Session restore is an extension beyond the specification; keep it on by default.
+All earlier design questions are resolved:
 
-See `docs/RISKS_AND_SPIKES.md` for the spike specs and `docs/STATUS.md` for what is currently blocking.
+1. Inline math: resolved upstream via Rune #2743; lmdv uses `El::inline_image`/`MathImage` with no local patch.
+2. DOCX: custom OOXML; formulas are the accepted 2× PNG substitute (OI-066).
+3. PDF: in-process Typst.
+4. Linux titlebar: lmdv draws its own 32 pt titlebar on all platforms (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame.
+5. Cross-window tab drag: X11 implementation with Wayland menu fallback.
+6. Multi-caret: upstream Rune `TextEdit` multi-caret, wired for `Ctrl+D`/`Ctrl+Alt+↑/↓`.
+7. Editor threshold: 64 KiB / 1,500 lines, kept after benchmark (OI-064).
+8. Session restore: an extension beyond the specification, on by default.
+
+See `docs/STATUS.md` for current open items and `docs/RISKS_AND_SPIKES.md` for risks.

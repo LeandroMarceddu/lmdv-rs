@@ -655,11 +655,8 @@ pub fn goto_target_offset(text: &str, spec: &str, current: usize) -> Option<(usi
 /// `Ctrl+D` (E-29): select the word at the caret, or the next occurrence of the
 /// selected text, wrapping at the end of the document.
 ///
-/// The pinned Rune field has one selection, so this is the next occurrence as a
-/// single selection: the first press selects the word under the caret, each
-/// press after it moves the selection to the following occurrence. Adding a
-/// second cursor (`Ctrl+Alt+↑/↓`) needs Rune's multi-cursor model and is
-/// recorded as a gap rather than faked here.
+/// Legacy single-selection helper kept for its unit tests; the app wires Rune's
+/// upstream `TextEdit::add_next_occurrence` for multi-caret (E-MULTI).
 pub fn select_next_occurrence(edit: &mut TextEdit) -> bool {
     let text = edit.text.clone();
     let (from, to) = edit.range();

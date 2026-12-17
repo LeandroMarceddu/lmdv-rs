@@ -1,8 +1,14 @@
 # Status
 
-**Updated:** 2026-12-15
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
-**Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
+**Updated:** 2026-12-17
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (281 done, 42 substitutes, 1 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures, OI-255 (V-08's missing lightbox Copy/Save SVG entries) and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
+**Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (platform signatures, reproducible builds, runtime verification of the 0.16 titlebar, OI-201, OI-255).
+
+## Docs refresh (2026-12-17)
+
+- README and the living docs synced to v0.16.0 behavior: upstream multi-caret (E-29) and Linux spellcheck (E-SPELL) done; own 32 pt titlebar on Linux/Windows/macOS (ADR-030); Windows core runtime user-confirmed (OI-155) with the 0.16 titlebar still runtime-unverified; no local Rune patches (`f968704`).
+- Corrected V-08 from `done` to `partial`: PNG 2×/4× copy and Save PNG work for pictures and diagrams, but the lightbox lacks the specified Copy as SVG / Save as SVG entries (unused locale keys exist). Opened OI-255 and regenerated `PARITY_AUDIT.md`/`PARITY_CHECKLIST.md`: 281 done, 42 substitute, 1 partial, 0 missing, 18 n/a.
+- Updated `FEATURE_PARITY.md`, `ARCHITECTURE.md`, `ARCHITECTURE_DETAIL.md`, `DECISIONS.md`, `RISKS_AND_SPIKES.md`, `RUNE_CAPABILITY_MAP.md`, `PLAN.md`, `AGENTS.md`, `TESTING.md`, `LINUX_INTEGRATION.md`, the CI/release comments, the site fineprint, the dated audit notes touched, and three stale code comments. Historical release notes and `RUNE_DELTA_*` snapshots were left as records.
 
 ## P0 — complete
 
@@ -357,9 +363,9 @@
 
 ## P6-PREF — complete
 
-- Settings dialog (`Ctrl+,`, toolbar gear, palette `app.settings`): theme Auto/Light/Sepia/Dark/Black, size 13–22, Sans/Serif, spacing, width Narrow/Normal/Wide/Full, panel size, large-file mode, format bar, spellcheck (disabled), language Auto+six, session restore, H1 page break, reset confirm.
+- Settings dialog (`Ctrl+,`, toolbar gear, palette `app.settings`): theme Auto/Light/Sepia/Dark/Black, size 13–22, Sans/Serif, spacing, width Narrow/Normal/Wide/Full, panel size, large-file mode, format bar, spellcheck (dynamic switch, shown only when a dictionary exists), language Auto+six, session restore, H1 page break, reset confirm.
 - All changes funnel through `AppShared::set_prefs` (store patch + broadcast); theme/typography/panes/language apply live; session restore next start, large-file next edit; focus trap/roles/labels; 29 tests; app 651. Scene `settings`, script; evidence `/tmp/opencode/p6pref/`.
-- Gaps: settings keys/reset/spellcheck (OI-152); palette polish notes (OI-154).
+- Gaps at the time: settings keys/reset/spellcheck (OI-152, later fixed); palette polish notes (OI-154).
 
 ## P6-PREF palettes — complete
 
@@ -379,7 +385,7 @@
 
 - `lmdv-io` Unix-only code is now `#[cfg(unix)]` with Windows branches: plain OpenOptions/transient retry, no POSIX modes, dirs fallbacks, Windows path-prefix policy, compile-only single-instance stubs, Unix test helpers gated.
 - `libc` is a Unix-only target dependency; Linux behavior and tests unchanged (io 81, app 665, full gate OK).
-- Windows compilation is verified by the user (`cargo check --workspace --all-targets`), and `.github/workflows/ci.yml` repeats that compile check on `windows-latest` for pushes to `main` and pull requests. Windows is compile-checked only; the runtime gaps stay open in OI-155. macOS is compile-checked locally with the Zig `cc` probe for both `aarch64-apple-darwin` and `x86_64-apple-darwin`; no macOS runtime is claimed.
+- Windows compilation is verified by the user (`cargo check --workspace --all-targets`), and `.github/workflows/ci.yml` repeats that compile check on `windows-latest` for pushes to `main` and pull requests. Windows is compile-checked in CI; its core runtime checklist was later confirmed by the user (OI-155 fixed), while the v0.16 titlebar runtime remains unverified. macOS is compile-checked locally with the Zig `cc` probe for both `aarch64-apple-darwin` and `x86_64-apple-darwin`; no macOS runtime is claimed.
 - CI: `ubuntu-latest` installs the winit/wgpu/fontconfig packages plus `poppler-utils`/`qpdf` so the PDF tests assert instead of skip, then runs `scripts/run-gates.sh` (parity checklist, vendor check, fmt, workspace check/test, clippy); `windows-latest` runs the compile check. macOS is probed locally, not in CI. Superseded runs are cancelled; Linux caches only the Cargo registry.
 
 ## P6-SAFE batch 4 — complete
@@ -398,7 +404,7 @@
 - `lmdv-edit::spell` (Spellbook, pure Rust, no C dependency): dictionary discovery in the app's `dictionaries` folder, `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` and `/usr/share/myspell`; the UI locale picks the tag (region then base) and English stands in only when nothing matches.
 - `Spell::check` returns misspelled byte ranges (front matter, code, HTML, link targets and URLs skipped); `compose_underlines` paints them over the cached syntax spans without overlap in both editor modes.
 - The app runs discovery, loading and checks on workers with a 300 ms trailing debounce; block mode checks only the visible rows. The Settings switch exists only while a dictionary is available, persists in `prefs.json`, and applies to spelling on the next start (E-32).
-- 17 engine, 74 editor and 34 settings tests; fixtures under `tests/fixtures/spell/`; 608 i18n keys. Residuals: OI-174 (suggestion menu), OI-175 (wire key), OI-176 (test-only locale skip).
+- 17 engine, 74 editor and 34 settings tests; fixtures under `tests/fixtures/spell/`; 608 i18n keys. Residuals later closed: OI-174/OI-176 fixed; OI-175 accepted-gap.
 
 ## P6-I18N math a11y — complete (patch 0003)
 
@@ -463,7 +469,7 @@
 - Windows registers the same HKCU keys as the NSIS installer and opens Default apps (filtered on 11) with an Open-with fallback; `UserChoice` is never read, deleted or forged.
 - API: `lmdv_io::assoc::{default_supported, make_default_for_markdown, Confirmation, AssociationError}`; the Windows planner stays pure and testable on Linux.
 - i18n 633 keys; Linux detail and “applied” notice in six locales.
-- Evidence: 24 `assoc` tests, 40 settings tests, 18 i18n tests; Linux + Windows-target checks clean; `--scene settings` shows the row. Windows runtime behavior still needs a real Windows run (OI-155).
+- Evidence: 24 `assoc` tests, 40 settings tests, 18 i18n tests; Linux + Windows-target checks clean; `--scene settings` shows the row. Windows runtime was later confirmed by the user (OI-155 fixed).
 
 ## Scroll latency and frame pacing — complete (`ec3b50b`, v0.8.0)
 
@@ -507,7 +513,7 @@
 
 ## P1/P2 batch — editor, reader, windows, packaging — complete
 
-- Editor: E-03 caret from the measured block/`--line`, E-06 Mermaid cache, E-28 caret-anchored slash + one undo, E-30 comment no-ops, E-31 block go-to-line, E-34 tail, E-35 padding/keyless identities/preview-height caret, E-36 image paste/drop into `assets/`. E-29 keeps Ctrl+D only; multi-cursor is a Rune gap.
+- Editor: E-03 caret from the measured block/`--line`, E-06 Mermaid cache, E-28 caret-anchored slash + one undo, E-30 comment no-ops, E-31 block go-to-line, E-34 tail, E-35 padding/keyless identities/preview-height caret, E-36 image paste/drop into `assets/`. E-29 later uses upstream Rune multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`); modifier-click multi-caret is not wired.
 - Reader/export: R-11 modal key routing (guide body keeps PageDown/Home), R-17 Find in document menu, R-26/X-03 selection rich copy, X-15 stricter single parent rule (accepted substitute), A-13 table-preview a11y, O-05 outline cursor, L-12 area/SVG renderer + area wire, public SVG rasterizer OI-196.
 - Windows: T-26 per-tab sticky notice/scheme (tree root per window, OI-129), H-02 dead recents on the display clock, H-08/H-09/H-13 tests for saved check/error card/version.
 - Packaging: S-08 `~/Templates` substitute, current installer icon, `SHA256SUMS` + signed `SHA256SUMS.asc` with the Ed25519 key, metainfo-only rDNS `io.github.leandromarceddu.lmdv`, ADR-026.
@@ -523,12 +529,12 @@
 
 ## Diagrams, Windows runtime, UI polish — complete
 
-- Diagram export: `rune-mermaid` patch 0005 adds static SVG serialization; rich copy/HTML/DOCX/PDF embed diagrams, and the lightbox gives diagrams 2×/4×/Save PNG through the public SVG rasterizer. X-02/X-07/X-08/X-11/V-08/V-09 green; OI-106/181 fixed.
+- Diagram export: `rune-mermaid` patch 0005 adds static SVG serialization; rich copy/HTML/DOCX/PDF embed diagrams, and the lightbox gives diagrams 2×/4×/Save PNG through the public SVG rasterizer. X-02/X-07/X-08/X-11/V-09 green; OI-106/181 fixed. (V-08's Copy/Save SVG entries remain open as OI-255.)
 - AVIF: `imgalifier-avif` (pure Rust, no NASM) decodes into PNG for DOCX/PDF and lightbox copy/save; extensionless AVIF is sniffed. OI-183 fixed.
-- Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked only. OI-155 remains open for the manual Windows checklist.
+- Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked at the time. The user later confirmed the Windows runtime checklist (OI-155 fixed).
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **282 done, 42 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 1 open OI. v0.15.0.
+- Audit: **282 done, 42 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps** at v0.15.0 (current totals above: 281 done, 1 partial V-08); 1 open OI at the time.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -597,7 +603,8 @@
 - Pin moved to `39a8c3fb` (7 commits): upstream merged #2745 (kit shell hooks)
   and #2744 (browser keys, copy ack, field-menu hook, multi-caret).
 - Linux CSD shipped (ADR-028): `App::titlebar(Titlebar::new(48))` on Linux only,
-  insets reserved in the toolbar, native frame preserved elsewhere. Focusable
+  insets reserved in the toolbar, native frame preserved elsewhere (later
+  superseded by ADR-030's 32 pt titlebar on all platforms). Focusable
   localized grips and lone-tab window drag use the new kit hooks; browser keys
   navigate like Alt+arrows. Desktop GNOME verification is still due.
 - OI-051 is a real modal Open/Cancel prompt; OI-108 rich/plain copy uses
@@ -666,7 +673,7 @@
 - Upstream merged #6729 / closed #6727 (flex `Toolbar` centre + `label`) on
   2026-12-12 and #6781 / closed #6728 later; both are in the pin below. The
   pin was held through the 15-item feature batch to avoid two bumps.
-- CSD corners remain a draft upstream; KDE keeps KWin's native frame.
+- CSD corners were a draft upstream at this pin; KDE kept KWin's native frame (later superseded by ADR-030's own rounded frame).
 
 ## Rune 6ddd9948 — local patches retired (2026-12-13)
 
@@ -895,9 +902,10 @@
 **Next when work resumes:**
 
 1. Optional: Rune-side commit/paint cost or a virtualized article for 60 FPS on very large documents (the app-side view is now 1.9 ms). No FPS setting is planned.
-2. Run the OI-155 Windows runtime manual checklist when Windows hardware is available.
-3. OI-201 tracks wheel-tick view rebuilds (~27-47 ms p95) separately from the met 8 ms incremental-glide budget.
-4. P7 packaging: Authenticode/AppImage signatures and reproducible builds; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done. Windows runtime is implemented but needs the manual checklist in OI-155.
+2. OI-201 tracks wheel-tick view rebuilds (~27–47 ms p95) separately from the met 8 ms incremental-glide budget.
+3. P7 packaging: Authenticode/AppImage signatures and reproducible builds remain; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done.
+4. Runtime verification of the new 0.16 titlebar on Windows and macOS; Windows core runtime is user-confirmed (OI-155 fixed). Remaining titlebar follow-ups: OI-251–OI-254 (Linux caption modal keys, Windows caption polarity, X11 compositor corners / Windows 11 rounding, drag-region workaround over SplitView/Toolbar internals).
+5. Decide OI-255: implement V-08's Copy/Save SVG entries for diagrams in the lightbox or accept the PNG-only substitute.
 
 **Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. CI run 46199366571 (v0.12.1) showed the remaining race: `pending()` did not stop a fast worker. A path-scoped test gate now holds the save worker until the test has changed disk; 12/12 stress runs and the full gate pass.
 
@@ -949,7 +957,7 @@ cargo run -p lmdv -- --snap /tmp/opencode/lmdv-p3-block.png --scene editor-block
 cargo test -p lmdv-export
 ```
 
-The viewer renders the full Markdown feature set; `Ctrl+E` opens the split editor with live preview, find/replace, format bar, slash menu, go-to-line, explicit save, drafts, watcher and close guards. HTML, DOCX and PDF export are libraries in `lmdv-export` awaiting the Share menu (P5-04).
+The viewer renders the full Markdown feature set; `Ctrl+E` opens the split editor with live preview, find/replace, format bar, slash menu, go-to-line, explicit save, drafts, watcher and close guards. HTML, DOCX and PDF export are libraries in `lmdv-export` (Share menu wiring landed in P5-04; EPUB 3 added in v0.15).
 
 ## Open items
 
@@ -958,6 +966,7 @@ Every worker-reported limitation is tracked in [`OPEN_ITEMS.md`](OPEN_ITEMS.md) 
 ## Blockers / open questions
 
 - The macOS-specific Rune test `text::macos::smoothing::tests::pipelines_never_share_masks` fails on Linux; it is unrelated to the patches and not part of the lmdv gate.
-- PDF needs the app to supply a proportional sans + mono font (the crate default is bundled Libertinus Serif); font parsing should be cached in the export job.
-- Product decisions still open: DOCX OMML vs images; rich-copy MathML; X-12 wide-table fitting in PDF; native Linux frame acceptance; cross-window drag scope; multi-cursor patch vs gap; editor threshold tuning.
+- Accepted math substitute (OI-066): formulas stay 2× PNG with TeX alt; DOCX OMML, rich-copy MathML and selectable/searchable math remain gaps. PDF uses app-supplied system fonts with fallback.
+- Resolved and kept: own 32 pt titlebar on Linux/Windows/macOS (ADR-030, `RUNE_LINUX_FRAME=0` native fallback); X11 cross-window/tab drag with Wayland menu fallback; upstream Rune multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`); editor threshold 64 KiB / 1,500 lines after benchmark (OI-064).
+- Remaining open items: OI-201 wheel-tick cost; OI-255 V-08 lightbox Copy/Save SVG entries; P7 Authenticode/AppImage signatures and reproducible builds; OI-251–OI-254 titlebar internals/follow-ups; Windows/macOS runtime verification of the 0.16 titlebar (macOS runtime untested).
 - `typst` adds a large build graph (~37 s clean build here); keep an eye on CI/build time and binary size.

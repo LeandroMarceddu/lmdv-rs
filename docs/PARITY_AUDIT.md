@@ -1,7 +1,7 @@
 # Parity audit
 
 Status of every behavior in [`BEHAVIOR_SPEC.md`](BEHAVIOR_SPEC.md), checked against the
-checkout on 2026-11-20. The detailed tables and evidence live in [`audit/`](audit/):
+checkout (initial audit 2026-11-20; rows updated through 2026-12-17). The detailed tables and evidence live in [`audit/`](audit/):
 
 - [`audit/reading-outline-preview.md`](audit/reading-outline-preview.md) — R, O, V (63 rows)
 - [`audit/tabs-windows-browser-palette.md`](audit/tabs-windows-browser-palette.md) — T, W, D, F, C (88)
@@ -18,7 +18,7 @@ matches this audit.
 
 ## Totals
 
-**342 rows:** 282 done, 42 substitute, 0 partial, 0 missing, 18 n/a.
+**342 rows:** 281 done, 42 substitute, 1 partial, 0 missing, 18 n/a.
 
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
@@ -26,7 +26,7 @@ matches this audit.
 | Tabs and windows | 35 | 31 | 4 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
 | Markdown rendering | 34 | 33 | 1 | 0 | 0 | 0 |
-| Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
+| Full-window preview | 18 | 17 | 0 | 1 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
 | Outline, section line and history | 15 | 14 | 1 | 0 | 0 | 0 |
@@ -39,7 +39,7 @@ matches this audit.
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **282** | **42** | **0** | **0** | **18** |
+| **All** | **342** | **281** | **42** | **1** | **0** | **18** |
 
 ## P0 gaps (0)
 

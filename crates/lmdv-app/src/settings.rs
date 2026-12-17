@@ -71,7 +71,7 @@ pub const SETTINGS_TOOLBAR_SIZE: &str = "settings-toolbar-size";
 pub const SETTINGS_LARGE_FILE: &str = "settings-large-file";
 /// The format bar switch.
 pub const SETTINGS_FORMAT_BAR: &str = "settings-format-bar";
-/// The spellcheck switch (disabled in this build).
+/// The spellcheck switch (shown only when a Hunspell dictionary is available).
 pub const SETTINGS_SPELLCHECK: &str = "settings-spellcheck";
 /// The language select's trigger.
 pub const SETTINGS_LANGUAGE: &str = "settings-language";

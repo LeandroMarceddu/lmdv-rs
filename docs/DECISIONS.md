@@ -62,7 +62,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-005 — Math via RaTeX, with a mandatory inline text patch
 
-**Status:** Proposed — P0 proof required · 2026-11-12
+**Status:** Accepted · 2026-11-12 · resolved upstream via Rune #2743 (no local patch)
 
 **Context:** Rune has no TeX. RaTeX is pure Rust, KaTeX-compatible (>99.5% syntax, SVG/PNG/PDF, em metrics). Rune's only inline visual is a **square** `InlineIcon` tied to the following word; there is no `Span::image` at the pinned rev.
 
@@ -70,11 +70,13 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Consequences:** GitHub-compatible syntax without JS. The inline path is a Rune-core patch; it is the highest-risk item and the first thing P0 proves. Keep a `MathRenderer` trait so Typst math or another engine can replace RaTeX.
 
+**Update 2026-11-28:** Rune #2743 at `07bf8c5d3` supplies fractional `InlineImage` metrics/labels/rise and inline highlight boxes; patch 0001 is retired and lmdv attaches formulas with `El::inline_image`/`MathImage`. Formulas remain 2× PNG in exports (OI-066).
+
 ---
 
 ## ADR-006 — PDF via Typst; DOCX via OOXML (image math first)
 
-**Status:** Proposed — P5 spike · 2026-11-12
+**Status:** Accepted · 2026-11-12 · implemented; formulas stay 2× PNG with TeX alt (OI-066 accepted)
 
 **Context:** Rune draws windows, not paper. The baseline uses WebView2 `PrintToPdf`. `--html` is a first-paint scene export, not paginated/semantic; raw-pixel math/diagrams are dropped.
 
@@ -86,7 +88,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-007 — Linux v1 uses the native window frame
 
-**Status:** Accepted for v1 · 2026-11-12 · **superseded by ADR-028**
+**Status:** Accepted for v1 · 2026-11-12 · **superseded by ADR-028, then ADR-030**
 
 **Context:** Rune's custom titlebar is macOS/Windows only; borderless Linux has no interactive edge resize. The specified chrome is a themed draggable titlebar with caption buttons.
 
@@ -177,6 +179,8 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 **Decision:** Use `rune-mermaid` for supported types; unsupported source renders as a code block with a notice. Build a `Drawing`-based pan/zoom lightbox. PNG export via offscreen Rune; SVG export is a later vendor/serializer spike.
 
 **Consequences:** Offline, themed, crisp diagrams with no JS. A small set of exotic types is a documented gap.
+
+**Update 2026-11-28 / 2026-12:** Rune #2743 and its upstream serializer supply static Mermaid SVG (`render_svg`, `Drawing::to_svg`); HTML/EPUB/rich-copy exports embed it, DOCX/PDF rasterize it, and the lightbox rasterizes 2×/4×/Save PNG (OI-181 fixed). The lightbox still has no Copy/Save SVG entries (V-08 SVG entries remain open), and there is no SVG document export.
 
 ---
 
@@ -325,6 +329,8 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Consequences:** The AppStream warning is gone with no migration. A full runtime/data rename is a separate decision. Release checksums now detect tampering as well as transfer corruption; Windows Authenticode and AppImage signatures still need platform tooling. The first signed tag must be observed before calling a release signed.
 
+**Update 2026-12:** Releases since v0.10.0 publish a signed `SHA256SUMS.asc`, and v0.16.0 was verified with a good GPG signature; Authenticode/AppImage signatures and reproducible builds remain pending.
+
 
 ---
 
@@ -340,7 +346,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-028 — Linux uses Rune's client-side decorations
 
-**Status:** Accepted · 2026-11-28 · supersedes ADR-007
+**Status:** Accepted · 2026-11-28 · supersedes ADR-007 · titlebar layout and Linux default superseded by ADR-030
 
 **Context:** Rune's current Linux frame support removes winit's grey bar where
 the compositor offers no `xdg-decoration` (GNOME), draws caption buttons from
@@ -458,8 +464,11 @@ to the surface clear, and Windows 11 rounding of Rune's custom frame is
 unverified. The drag-region suppression is an app-side workaround around
 SplitView/Toolbar internals (their band geometry, keys and previous-frame
 layout); replace it with a Rune opt-out when upstream exposes one (OI-254).
-Windows and macOS runtime behavior still needs manual verification;
-CI compiles both. Headless captures grow the title row and include the
-transparent rounded corners and hairline border. The window-frame behavior rows
-in `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
+Windows and macOS runtime behavior still needs manual verification: Windows
+core runtime was user-confirmed (OI-155), but the new 0.16 titlebar has not been
+runtime-verified on Windows or macOS, and macOS runtime is untested. CI
+compile-checks Windows; macOS release tarballs are built on GitHub macOS
+runners. Headless captures grow the title row and include the transparent
+rounded corners and hairline border. The window-frame behavior rows in
+`docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
 before any parity claim changes.

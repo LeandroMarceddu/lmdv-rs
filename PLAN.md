@@ -2,7 +2,7 @@
 
 A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Current state:** implementation in progress: P0–P5 complete; P6/P7 in progress. This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
+**Current state:** v0.16.0 released. P0–P6 are implemented and the 342-row parity audit is current (281 done, 42 substitutes, 1 partial, 0 missing, 18 n/a — the partial is V-08's lightbox SVG copy/save, OI-255); P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, OI-255 V-08 SVG copy/save, runtime verification of the 0.16 titlebar on Windows/macOS; macOS runtime is untested). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
 
 > **Do not start a new phase without the user's explicit go-ahead.** See [`docs/STATUS.md`](docs/STATUS.md) for the current phase and open items.
 
@@ -23,8 +23,8 @@ A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.c
 
 - A general IDE or a Markdown dialect beyond the specification and GitHub.
 - Accounts, cloud sync, collaboration.
-- Windows Store/MSIX or Windows shell integrations. Windows must keep compiling; macOS may follow later. Linux remains the primary product.
-- Pixel-identical native titlebar on Linux (native frame is the v1 substitute).
+- Windows Store/MSIX or full cross-platform parity: Windows and macOS builds ship; Windows core runtime is user-confirmed (OI-155), while the 0.16 titlebar and macOS runtime still need verification; Linux remains the primary product.
+- Native-frame-only Linux chrome: lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame as fallback.
 
 ---
 
@@ -48,7 +48,7 @@ lmdv-testkit    fixtures, scenes, tree/golden helpers (dev only)
 - One UI thread per process; one canonical `Rc<Document>` per file; one editor lease per document.
 - Workers never touch app state; they post `JobMsg` to a per-window mailbox and wake the UI.
 - No file I/O in handlers or views.
-- Rune is vendored whole at the pinned rev; five numbered patches cover inline math, close veto, optional text hit, optional window theme and deferred Linux CSD.
+- Rune is vendored whole at the pinned rev with no local patches; upstream supplies inline images/rise, close veto, multi-caret, the Linux frame and the reusable grid.
 - Markdown is parsed by a fork of Rune's parser into a Rune-free `MdDoc`, then rendered by a fork of Rune's renderer.
 
 Full detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); long-form rationale: [`docs/ARCHITECTURE_DETAIL.md`](docs/ARCHITECTURE_DETAIL.md).
@@ -111,12 +111,12 @@ Steps:
 
 Steps:
 
-- [ ] `lmdv-md` model/parser: CommonMark + GFM, footnotes, callouts, front matter, anchors/legacy/reserved ids, `[TOC]`, HTML subset, math scan, source maps, find.
-- [ ] `lmdv-render`: block/inline renderer, code highlighting, images/srcset/picture, tables/sticky header, footnotes/callouts/TOC, Mermaid, math placement hooks.
-- [ ] `lmdv-math`: RaTeX parse/layout/render, SVG/PNG cache, theme/size/scale keys, error fallback.
-- [ ] Outline/scroll-spy, section line, wide tables, task checkboxes live in viewer, media, links/link resolution, missing-file/error states.
-- [ ] Fixture corpus from `BEHAVIOR_SPEC.md` §9 and the reference samples; golden parser/render/tree tests.
-- [ ] Performance: parse 500 KB <80 ms; scroll budget; math/diagram cache.
+- [x] `lmdv-md` model/parser: CommonMark + GFM, footnotes, callouts, front matter, anchors/legacy/reserved ids, `[TOC]`, HTML subset, math scan, source maps, find.
+- [x] `lmdv-render`: block/inline renderer, code highlighting, images/srcset/picture, tables/sticky header, footnotes/callouts/TOC, Mermaid, math placement hooks.
+- [x] `lmdv-math`: RaTeX parse/layout/render, SVG/PNG cache, theme/size/scale keys, error fallback.
+- [x] Outline/scroll-spy, section line, wide tables, task checkboxes live in viewer, media, links/link resolution, missing-file/error states.
+- [x] Fixture corpus from `BEHAVIOR_SPEC.md` §9 and the reference samples; golden parser/render/tree tests.
+- [x] Performance: parse 500 KB <80 ms; scroll budget; math/diagram cache.
 
 **Gate:** F-MARKDOWN/F-TABLE/F-MATH fixtures render; `commonmark-math.md` semantics; sticky table; TOC; click/double-click to source; goldens/tree; budgets.
 
@@ -127,12 +127,12 @@ Steps:
 Steps:
 
 - [x] `lmdv-edit` core: `EditorSession` + lease, single-field mode, syntax spans, find/replace, line/formatting commands.
-- [x] Format bar, `/` menu, go-to-line UI, find/replace bar and keyboard map. — *P3-03: inline panel (not caret-anchored) and app-side active state; OI-061/081–084.*
-- [x] Block-mode UI for large documents + global journal wiring; threshold benchmark. — *P3-04a: virtualized fields, global journal undo, split/merge, Tab indent; SP-03 benchmark still open (OI-064).*
+- [x] Format bar, `/` menu, go-to-line UI, find/replace bar and keyboard map. — *P3-03; follow-ups OI-061/081–084 later fixed.*
+- [x] Block-mode UI for large documents + global journal wiring; threshold benchmark. — *P3-04a: virtualized fields, global journal undo, split/merge, Tab indent; SP-03 benchmark done (OI-064 fixed).*
 - [x] Drafts, EOL/BOM preservation, save conflict, Save As, own-write suppression, watcher reload/rename/delete, close guards.
-- [x] Task-tick write-back with Undo. — *P3-04b: viewer ticks write through a save job, Undo notice, conflict prompt; renderer task-control wire is OI-091.*
-- [x] Live preview, last-good preview on render failure, one-way editor→preview sync with interpolation and caret reveal. — *P3-04c2; exact wrapped-line/header geometry OI-100/101.*
-- [x] Double-click-to-caret (E-35) and Edit from here (E-04). — *P3-04c1; padding/keyless-text gaps OI-095.*
+- [x] Task-tick write-back with Undo. — *P3-04b: viewer ticks write through a save job, Undo notice, conflict prompt; renderer task-control wire OI-091 later fixed.*
+- [x] Live preview, last-good preview on render failure, one-way editor→preview sync with interpolation and caret reveal. — *P3-04c2; exact wrapped-line/header geometry OI-100/101 later fixed.*
+- [x] Double-click-to-caret (E-35) and Edit from here (E-04). — *P3-04c1; padding/keyless-text gaps OI-095 later fixed.*
 - [x] Editor headless scenes and scripts.
 
 **Gate:** E-01–E-20, P-04–P-06; save/reload/conflict/draft flows; typing p95 <16 ms at 64 KB and 1 MB block mode; no `std::fs` in `lmdv-app`.
@@ -143,10 +143,10 @@ Steps:
 
 Steps:
 
-- [ ] Shared document registry/lease behavior; tab transfer, tear-out, cross-window `TabOffer`/`TabAccepted`, reopen, close others/right. — *P4-01/02a/02b: registry/lease, close guards and in-process transfer/menu done; X11 tear-out, reopen and close others/right remain (OI-114/119).*
-- [x] Launch routing; focus order; window cascade; `Ctrl+Shift+N/W`; title/dirty dot; prefs/theme sync across windows. — *P4-01: runtime `open_window`, registry/WakeSet, routing matrix, `Ctrl+Shift+N`, headless/desktop gates; dirty broadcast remains OI-074.*
-- [x] Session restore; crash flag; portable mode. — *P4-02d: fragments/debounce, factory restore, clean/crash flag, pasted drafts; optional `--restore-session` remains OI-124.*
-- [x] X11 cross-window drag; Wayland fallback menu. — *P4-02c release-only tear-out + transfer; live follow/T-21 substitutes OI-125/126.*
+- [x] Shared document registry/lease behavior; tab transfer, tear-out, cross-window `TabOffer`/`TabAccepted`, reopen, close others/right. — *P4-01/02a/02b: registry/lease, close guards and in-process transfer/menu done; X11 tear-out/reopen/close others/right later fixed (OI-114/119).*
+- [x] Launch routing; focus order; window cascade; `Ctrl+Shift+N/W`; title/dirty dot; prefs/theme sync across windows. — *P4-01: runtime `open_window`, registry/WakeSet, routing matrix, `Ctrl+Shift+N`, headless/desktop gates; dirty broadcast OI-074 later fixed.*
+- [x] Session restore; crash flag; portable mode. — *P4-02d: fragments/debounce, factory restore, clean/crash flag, pasted drafts; optional `--restore-session` OI-124 later fixed.*
+- [x] X11 cross-window drag; Wayland fallback menu. — *P4-02c release-only tear-out + transfer; live follow T-21 substitute OI-126 accepted; OI-125 fixed.*
 
 **Gate:** two windows same doc; move tab with undo/lease; close prompts; routing matrix; X11 drag; Wayland no data loss; restore.
 
@@ -158,10 +158,10 @@ Steps:
 
 - [x] `lmdv-export::ExportDoc` from `MdDoc` + asset resolver.
 - [x] Self-contained HTML (semantic tables/code/quotes, embedded fonts/images/math SVG/diagram PNG). — *P5-01: images/math are data URIs; math is 2× PNG, not SVG; fonts stay system.*
-- [x] DOCX OOXML (headings/lists/tables/images/code/links; math images first, best-effort OMML). — *P5-02: real Heading1–6 styles, tables, numbering, callouts, images, math PNG with TeX alt, A4; OMML and `footnotes.xml` still open (OI-066/077).*
-- [x] PDF via Typst (page model, header/date, page numbers, H1 page breaks, table fitting, math/diagram embedding). — *P5-03: A4, header/footer, H1 breaks, tagged alt text, subset fonts; wide-table fitting (X-12) and PDF/UA remain (OI-085–088).*
-- [ ] Print = PDF + system viewer/print; share menu; rich/plain copy; table TSV; PNG 2×/4×; SVG diagram spike. — *P5-04a/b: Share menu, HTML/DOCX/PDF jobs, fonts, Print, whole-document rich copy done; selection copy, TSV, PNG/SVG and Mermaid raster remain.*
-- [ ] Export scenes/tests: HTML opens offline, DOCX unzip+XML, PDF text/pages, PNG dims.
+- [x] DOCX OOXML (headings/lists/tables/images/code/links; math images first, best-effort OMML). — *P5-02: real Heading1–6 styles, tables, numbering, callouts, images, math PNG with TeX alt, A4; `footnotes.xml`/Word TOC field later fixed (OI-077/078); OMML accepted gap (OI-066).*
+- [x] PDF via Typst (page model, header/date, page numbers, H1 page breaks, table fitting, math/diagram embedding). — *P5-03: A4, header/footer, H1 breaks, tagged alt text, subset fonts; wide-table fitting X-12 and raw HTML later fixed; OI-088 fixed; OI-134 accepted-gap.*
+- [x] Print = PDF + system viewer/print; share menu; rich/plain copy; table TSV; PNG 2×/4×; SVG diagram spike. — *P5-04a/b plus later work: Share menu, HTML/EPUB/DOCX/PDF jobs, fonts, Print, whole-doc and selection rich copy, table TSV, lightbox PNG 2×/4×, Mermaid SVG export. Lightbox Copy/Save SVG entries remain unimplemented (V-08 open wording).*
+- [x] Export scenes/tests: HTML opens offline, DOCX unzip+XML, PDF text/pages, PNG dims.
 
 **Gate:** X-01–X-16; no network in output; reader theme/size never affects export; PDF page numbers/headers; DOCX opens.
 
@@ -171,12 +171,12 @@ Steps:
 
 Steps:
 
-- [ ] File browser (tree, watch, collapse, keyboard), folder search, table preview/filter/sort/freeze, lightbox/diagram zoom/pan, palette, menus, back/forward, help/keys, notices. — *P6-F/T/L/S/C/H: browser/search, table preview/copy, media lightbox, section line/progress, palette and history done; menus, a11y and pane extras remain.*
-- [ ] Six locales + help, number/date formats, English command keywords.
-- [ ] A11y roles/names/focus/live regions; Orca pass; reduced motion; contrast.
-- [ ] Media playback; Linux substitutes for drag-out/always-on-top/titlebar where needed.
-- [ ] Spellcheck (Hunspell) and multi-cursor if the patches landed; otherwise documented gaps.
-- [ ] Full keyboard matrix.
+- [x] File browser (tree, watch, collapse, keyboard), folder search, table preview/filter/sort/freeze, lightbox/diagram zoom/pan, palette, menus, back/forward, help/keys, notices. — *done; table grid moved to upstream `EditableGrid` in v0.16.*
+- [x] Six locales + help, number/date formats, English command keywords.
+- [x] A11y roles/names/focus/live regions; reduced motion; contrast; `--tree` assertions (Orca manual pass remains a runtime checklist item).
+- [x] Media playback; Linux substitutes for drag-out/always-on-top/titlebar where needed. — *Rune Linux `Player` inline playback (`<track>` subtitles remain a gap); own 32 pt titlebar (ADR-030).*
+- [x] Spellcheck (Hunspell) and multi-cursor. — *Linux spellcheck via `spellbook` with field-menu suggestions (OI-174 fixed); upstream Rune multi-caret `Ctrl+D`/`Ctrl+Alt+↑/↓` (E-29 done; modifier-click not wired).*
+- [x] Full keyboard matrix.
 
 **Gate:** F/O/C/V/A/I/H rows; Orca; six locales; keyboard-only; no unexplained P0/P1 gaps.
 
@@ -187,11 +187,11 @@ Steps:
 Steps:
 
 - [x] Security corpus/fuzz: HTML, paths, image bombs, socket, huge tables/docs. — *P7-SEC parser corpus + multibyte math fix; image/socket fuzz still partial.*
-- [ ] Performance budgets on the target machine; memory; idle.
-- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix.
-- [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed/end-to-end release remains OI-153.*
-- [ ] Full parity audit; every checklist row has evidence or an accepted substitute/gap.
-- [ ] README/help/known gaps; close OpenChamber plan.
+- [ ] Performance budgets on the target machine; memory; idle. — *typing/perf benchmarks pass (OI-064 fixed); OI-201 wheel-tick view rebuilds (~27–47 ms p95) remain open.*
+- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); macOS runtime and the 0.16 titlebar runtime on Windows/macOS remain unverified; titlebar follow-ups OI-251–254.*
+- [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed `SHA256SUMS` since v0.10.0 (OI-153 fixed); Authenticode/AppImage signatures and reproducible builds remain.*
+- [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 281 done, 42 substitute, 1 partial (V-08, OI-255), 18 n/a; see `docs/PARITY_AUDIT.md`.*
+- [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for v0.16.0; V-08's missing lightbox SVG copy/save is tracked as OI-255; finish the plan close after the remaining P7 items are accepted or done.*
 
 **Gate:** clean CachyOS install → double-click `.md` → read/edit/export → uninstall restores previous handler; budgets; security; parity audit.
 
@@ -220,7 +220,7 @@ Parallelism is allowed only after an interface freeze: P1 core/IO/app shell; P2 
 
 | # | Task | Owner | Produces |
 |---|---|---|---|
-| 1 | P0-01 vendor Rune, root manifests, `[patch]`, patch 0001/0002, proof app | orchestrator + Rune patch worker | buildable workspace + `--snap` + inline math/close-veto proof |
+| 1 | P0-01 vendor Rune, root manifests, repeat Rune's `[patch.crates-io]`, proof app | orchestrator + proof app worker | buildable workspace + `--snap` + inline math/close-veto proof (upstream InlineImage/close veto; no local patches) |
 | 2 | P0-02 `lmdv-core` IDs, `SourceBuffer`, `Document`, registry, tests | core worker | frozen domain API |
 | 3 | P1-01 `lmdv-io`: XDG/store/atomic/load/save/socket/CLI | io worker | open/save/launch primitives |
 | 4 | P1-02 `lmdv-app` skeleton: `AppShared`, `WindowState`, mailboxes, commands, shell/tabs/start | app worker | visible window, tabs, open file |

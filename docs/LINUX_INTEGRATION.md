@@ -2220,5 +2220,5 @@ Arch hooks present (packaged installs refresh caches automatically):
 
 * Does the product want multi-file CLI (`lmdv a.md b.md`) despite the reference ignoring extras? If yes, the routing table and window/tab placement need a rule.
 * Should `--wait` ship in 0.1, or wait for an editor integration to justify it?
-* Native titlebar / client-side decorations affect `StartupWMClass` and focus; coordinate with the Rune windowing spike (`docs/RISKS_AND_SPIKES.md`).
+* Window chrome: lmdv now draws its own 32 pt titlebar on all platforms (ADR-030; `RUNE_LINUX_FRAME=0` keeps the native Linux frame); verify `StartupWMClass` and focus behavior on the real desktop as part of runtime checks.
 * Should the wrapper ever build automatically (`cargo build` on first launch)? Recommendation: **no** — a GUI launch must never block on a multi-minute build, and a build failure would be invisible.

@@ -4,14 +4,14 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** implementation in progress: P0–P5 complete; P6/P7 in progress. Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.16.0 released; P0–P6 implemented and the parity audit current (281 done, 42 substitutes, 1 partial, 18 n/a — V-08's lightbox SVG copy/save is OI-255). P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, OI-255 V-08 SVG copy/save, runtime verification of the 0.16 titlebar on Windows/macOS). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 
 ## 1. Non-negotiable constraints
 
 1. **Native, not a webview.** Rune's renderer/text/layout. No HTML/JS application shell. Math/PDF may use offline Rust engines; they must not become a browser dependency.
-2. **Linux is the validated primary target.** Wayland and X11 on CachyOS/Arch are the daily-use platform. Windows and macOS must keep compiling on their current architectures; their runtime integration is still being verified and is not claimed. Full cross-platform parity is not required for v1.
+2. **Linux is the validated primary target.** Wayland and X11 on CachyOS/Arch are the daily-use platform. Windows and macOS must keep compiling on their current architectures; Windows core runtime was manually confirmed (OI-155), but the 0.16 titlebar is runtime-unverified on Windows/macOS and macOS runtime is untested. Full cross-platform parity is not required for v1.
 3. **Completeness over shortcuts.** Do not silently drop a behavior. Every row in `docs/BEHAVIOR_SPEC.md` is in scope; a substitute/gap needs the user's explicit acceptance and a row in `docs/FEATURE_PARITY.md`.
 4. **Personal project; licensing is not a constraint.** Port/copy freely; keep Rune provenance in `vendor/rune/`.
 5. **The behavior spec is the contract.** Cite `docs/BEHAVIOR_SPEC.md` rows and the `file:line` references they record. README/CHANGELOG state intent; the implementation states edge cases.
@@ -65,10 +65,10 @@ lmdv-rs/
     install-md-handler.sh    user-level .md handler (tested)
     uninstall-md-handler.sh
     gen-parity-checklist.py
-    vendor-rune.sh           (planned P0)
-    apply-rune-patches.sh    (planned P0)
-    check-vendor.sh          (planned P0)
-    run-gates.sh             (planned P0)
+    vendor-rune.sh           vendor the pinned Rune workspace
+    apply-rune-patches.sh    no-op check (no local patches)
+    check-vendor.sh          verify pin and vendored crates
+    run-gates.sh             parity/vendor/fmt/check/test/clippy gate
   vendor/rune/               full pinned Rune workspace, no local patches (P0)
   crates/
     lmdv/ lmdv-app/ lmdv-core/ lmdv-io/ lmdv-md/ lmdv-render/
@@ -158,7 +158,7 @@ Owned files: <exact paths/globs. Nothing else may be edited.>
 Do not touch: shared files, other crates, vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev per `docs/RUNE_PIN.md`; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
+- Rune pinned rev per `docs/RUNE_PIN.md`; no webview; Linux primary, Windows compile-checked (core runtime user-confirmed) and macOS compile-checked only; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Run targeted tests only; never the workspace suite, a whole-crate suite, or `scripts/run-gates.sh`.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.
@@ -279,10 +279,10 @@ Update OpenChamber Project knowledge too: plan step, notes, phase todos. If the 
 
 See `docs/RISKS_AND_SPIKES.md`.
 
-- Inline math metrics/labels are upstream (#2743); P0 proved baseline/aspect.
+- Inline math metrics/labels are upstream (#2743); formulas stay raster images (no selectable/searchable math).
 - Native close veto is upstream (`CloseResponse`); no local patch.
 - Whole-document editor performance forces two editor modes.
 - Cross-window tab drag has no clean Wayland path.
-- PDF/DOCX fidelity beyond Rune needs Typst/OOXML.
-- Multi-cursor and Linux spellcheck are staged; gaps need acceptance.
+- PDF/DOCX fidelity beyond Rune needs Typst/OOXML; math is 2× PNG with TeX alt (no MathML/OMML).
+- Multi-caret is upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` in the active field; modifier-click not wired); Linux spellcheck uses system Hunspell dictionaries with field-menu suggestions.
 - Rune pre-release: vendor bumps are upstream copies with no local patches; adapt app call sites to upstream APIs and rerun goldens.

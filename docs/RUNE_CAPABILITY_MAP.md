@@ -1,10 +1,12 @@
 # Rune capability map for lmdv (native Markdown viewer)
 
 **Audited source:** Rune rev `d6d04d3e64180ba34ed4a976bb5fec9ff6769ad0` (2026-11-12),
-`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
-(2026-11-28). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a research
-snapshot from the audited rev; re-check rows touched by the bump (text metrics, focus, a11y, wheel)
-before relying on them. `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` are the current design.
+`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `f968704c7b090a72d2f222aec126313176602ca1`
+(2026-12-15; no local patches). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a
+research snapshot from the audited rev; later Rune waves added multi-caret, `EditableGrid`, the Linux
+frame and other APIs—rows marked below and `docs/FEATURE_PARITY.md` give current status. Re-check rows
+touched by a bump (text metrics, focus, a11y, wheel) before relying on them. `docs/ARCHITECTURE.md` and
+`docs/DECISIONS.md` are the current design.
 
 **Method.** Static reading of the checkout: every claim below was read in source, not taken from README prose.
 No build was run, so type-level details (generic bounds, exact `impl` availability) are as-written but not
@@ -21,7 +23,7 @@ need framework patches and re-application on every rev bump; medium = contained 
 |---|---|---|---|
 | Markdown view | Strong, production-grade for a viewer; streaming is best-in-class | S to adopt | low |
 | Markdown spec gaps (footnotes, front matter, callouts, HTML, anchors, sticky tables, inline images) | Real gaps; some are parser changes | S–L each | medium |
-| Editing | Solid `TextEdit` + IME + undo + rich marks; **no** multi-cursor, find/replace, Linux spellcheck, gutter; typing cost grows with document size | M–L | medium–high |
+| Editing | At the audited rev: `TextEdit` + IME + undo + rich marks, no multi-caret/find-replace/Linux spellcheck/gutter; typing cost grows with document size. Later: upstream multi-caret (E-MULTI done) and app-side find/replace + Linux spellcheck landed | M–L | medium–high |
 | Math | **Nothing**; RaTeX can be embedded, but inline math needs a Rune patch for baseline/aspect | M (block) / L (inline) | high |
 | Mermaid | Far broader than the README says; no zoom/pan or export built in | S–M | low–medium |
 | Shell / windows | Tab strip with reorder + tear-out + cross-window handoff; no custom titlebar on Linux | S–M | medium |
@@ -161,7 +163,7 @@ Primary types: `rune::TextEdit` (`crates/rune/src/edit.rs:38-86`) and `rune::tex
 | IME | preedit + clauses + cursor, `finish_composition`, `cancel_composition`; composition is never part of `text` until committed | `edit.rs:407-468`; `edit/ime.rs` |
 | IME for custom editors | draw a caret with `.ime_cursor()`, receive `App::on_ime` | `el/layout.rs:612-621`; `app.rs:319-327` |
 | Undo/redo | Cmd/Ctrl-Z, Shift-Z; typing runs coalesced; `undo_group`, `clear_history`; **128 steps / 1 MiB**, steps store full text before+after | `edit/history.rs:1-9, 240-310`; README `crates/rune/README.md:1289-1296` |
-| Selection | **One** anchor/focus pair only — no multi-cursor support anywhere | `edit.rs:38-42` (fields), no other caret API |
+| Selection | At the audited rev: **one** anchor/focus pair only, no multi-caret. Upstream Rune now has `TextEdit` multi-caret, wired by lmdv (E-MULTI) | `edit.rs:38-42` (fields) at audited rev |
 | Rich marks | `Mark::{Bold, Italic, Underline, Strike, Code, Link(url), Pill(id)}` as sorted byte ranges | `edit/model.rs:14-40` |
 | Blocks | `Block::{Paragraph, Bullet(0..=3), Numbered, Quote, Code}` per `\n` line; soft breaks (`<br>`) | `edit/model.rs:98-128`; `edit.rs:386-401` |
 | Rich editing opt-in | `.rich()` enables Cmd-B/I/U, Shift+Return soft break, rich paste; `allow_marks/allow_blocks` restrict to what the storage supports (Markdown has no underline) | `edit.rs:220-270` |
@@ -177,9 +179,9 @@ Primary types: `rune::TextEdit` (`crates/rune/src/edit.rs:38-86`) and `rune::tex
 
 | Gap | Workaround | Effort | Risk |
 |---|---|---|---|
-| **No multi-cursor** | Implement in the app: keep N `(anchor,focus)` and merge edits yourself — but `TextEdit` exposes no way to render secondary carets, so you must draw them as absolutely-positioned `el()` carets from `Cx::caret`-style geometry (that API is for the focused field, `runtime/cx.rs:295`) or patch `TextEdit`/paint | L | high |
+| **No multi-cursor (at audited rev)** | Resolved later upstream: Rune `TextEdit` multi-caret (`add_next_occurrence`, `add_caret_above/below`) paints secondary carets and applies edits across them; lmdv wires `Ctrl+D` and `Ctrl+Alt+↑/↓` in the active field (modifier-click not wired) | — | resolved |
 | **No find/replace in `TextEdit`** | Use `rune_kit::search::Fold::find` (`search.rs:21-56`) or plain `str::match_indices` over `edit.text`; render matches with `.spans(..)`; replace with `edit.set_selection(a, b); edit.insert(text)` under a single `undo_group`; add next/prev by caret. (`TextEdit` has no public range-replace; only `insert`/`replace_text`/`replace_with_pill`.) | S–M | low |
-| **No Linux spellcheck** | Bring your own engine (`spellbook`/Hunspell via `nuspell` FFI, or a pure-Rust checker) and paint squiggles with `.spans(..)`; wire suggestions into your own context menu. There is no hook to Rune's checker on Linux (`spell.rs:24-33`) | M | medium |
+| **No Linux spellcheck (at audited rev)** | Resolved app-side: `lmdv-edit::spell` uses `spellbook` with Hunspell dictionaries, paints underline spans in both modes, and appends suggestions to Rune's field menu via `El::field_menu` (OI-174) | — | implemented |
 | **No gutter/line numbers** | Build a left column of numbers in a row beside the field. With one `TextEdit` per paragraph, `TextEdit::paragraphs()`/`line_range` (`edit.rs:386-401, 655-672`) give a hard-line gutter directly. Wrapped-line numbering needs your own layout pass: `TextSystem::default()` (`text.rs:256`) + `layout_rich(text, &[], style, scale, Some(width))` (`rich_layout.rs:62-96`) and iterate Parley `Layout::lines()`; it is extra shaping per frame and must match the field's width/scale | M | medium |
 | **Typing cost scales with document size** | See §2.3. Use one field per block/paragraph (`long_note --blocks`), or patch `TextSystem::layout_blocks` to cache per paragraph | M–L | high (patch) |
 | **Undo depth on long documents** | 128 steps / 1 MiB, each step a full snapshot (`history.rs:8-9, 30-35`). For a 200 KB note only ~2 steps survive (research/27 table). Patch history to store deltas, or keep one `TextEdit` per block so each has its own history | M | medium |
@@ -733,6 +735,8 @@ anchor for TOC, find, selection restore and per-block editing.
 
 ## 11. Blockers with no clean Rune path
 
+At the audited rev; items 1, 3, 4 and 7 have since been resolved upstream or app-side (upstream `InlineImage`/static SVG/Rune Linux frame/multi-caret; app-side Typst/OOXML and Linux spellcheck).
+
 1. **Inline math with correct baseline and aspect.** No public inline-object API; the only inline visual is a
    square icon (`text/pill_chips.rs:30`, `runtime/paint/content.rs:452-460`). Clean parity requires a Rune patch
    to the inline box model. Everything else (block math, numbers, units) can be done app-side.
@@ -751,8 +755,8 @@ anchor for TOC, find, selection restore and per-block editing.
    `screen_point` (`vendor/winit/.../wayland/window/mod.rs:263-275`; `el/handlers.rs:170-176`), so the new
    window cannot be placed under the pointer.
 6. **Full raw HTML in Markdown.** No HTML/CSS engine and no plan for one; a whitelist subset is the ceiling.
-7. **Multi-cursor editing and Linux spellcheck.** Neither exists; both are app-level or patches, and the spell
-   checker has no platform hook to reuse on Linux (`spell.rs:24-33`).
+7. **Multi-cursor editing and Linux spellcheck.** Neither existed at the audited rev; both are now implemented
+   (upstream Rune `TextEdit` multi-caret with `Ctrl+D`/`Ctrl+Alt+↑/↓`; app-side `spellbook` spellcheck with field-menu suggestions).
 
 ## 12. Pleasant surprises
 

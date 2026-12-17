@@ -44,7 +44,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Tabs and windows | 35 | 31 | 4 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
 | Markdown rendering | 34 | 33 | 1 | 0 | 0 | 0 |
-| Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
+| Full-window preview | 18 | 17 | 0 | 1 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
 | Outline, section line and history | 15 | 14 | 1 | 0 | 0 | 0 |
@@ -57,7 +57,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **282** | **42** | **0** | **0** | **18** |
+| **All** | **342** | **281** | **42** | **1** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -219,7 +219,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **V-05** Drag pan (P1 · F-PREVIEW) — done
 - [x] **V-06** Fit/Width/100% semantics (P1 · F-PREVIEW) — done
 - [x] **V-07** Preview caption/accessibility (P1 · F-A11Y) — done
-- [x] **V-08** Preview copy menu (P1 · F-PREVIEW) — done
+- [~] **V-08** Preview copy menu (P1 · F-PREVIEW) — partial
 - [x] **V-09** PNG rasterization (P1 · F-PREVIEW) — done
 - [x] **V-10** Preview close semantics (P1 · F-PREVIEW) — done
 - [x] **V-11** Table preview layout (P1 · F-TABLE) — done

@@ -10,19 +10,19 @@ Reviewed at every phase gate. A risk with no owner is not managed.
 |---|---|---|---|---|---|---|
 | RK-01 | Inline math needed a Rune text patch; upstream `InlineImage` now supplies it. | H | H | Use `El::inline_image`/`MathImage`; keep 1×/2× baseline tests. | Formula sits >0.5 pt off, wrong aspect, wraps badly | mitigated |
 | RK-02 | **Whole-document editing is slow**: ~12 ms/keystroke at 50 KB, ~46 ms at 200 KB. | H | H | Two-mode editor (single field ≤64 KiB/1500 lines, block mode above); measured threshold; global undo journal; typing p95 gate. | Typing p95 >16 ms at 64 KB or 1 MB | open |
-| RK-03 | **Rune is pre-release and vendored**; a rev bump can break APIs. | H | M | Pin rev (`39a8c3fb`); regenerate the seven local kit patches on bump; vendor checksum; bump runbook; goldens on every bump. | API break on bump | open |
+| RK-03 | **Rune is pre-release and vendored**; a rev bump can break APIs. | H | M | Pin rev (`f968704`); no local patches (bumps are upstream copies); vendor checksum; bump runbook; goldens on every bump. | API break on bump | open |
 | RK-04 | **Shared document buffers across windows** create lease/undo/close races. | M | H | One canonical `Rc<Document>`; lease state machine; explicit takeover; close prompts; race tests. | Lost edit or stale view in a two-window script | open |
 | RK-05 | **Markdown fork drifts** from upstream and accumulates bugs. | M | H | Fork only the module; provenance/diff log; reference fixtures; one owner (`lmdv-md`); fuzz no panic. | Fixture regression with no upstream change | open |
 | RK-06 | **Native close has no veto**; unsaved-close confirmation impossible unpatched. | M | H | Upstream `on_close_request -> CloseResponse` since Rune `f4ec14e` (no local patch); programmatic close stays force-close; test Alt+F4/WM close. | Dirty window closes without prompt | mitigated |
 | RK-07 | **Linux launch/focus**: Rune's single instance lacks cwd/paths; Wayland activation restrictions. | M | M | Own socket with cwd/line/activation token; route on UI thread; test second process; X11/Wayland focus. | Second launch opens wrong tab or no focus | open |
-| RK-08 | **Export beyond Rune**: PDF/DOCX/math/pagination. | H | H | Shared `ExportDoc`; Typst PDF; OOXML DOCX; RaTeX images + best-effort OMML; PNG offscreen; goldens. | Clipped PDF, broken DOCX, missing math | open |
+| RK-08 | **Export beyond Rune**: PDF/DOCX/math/pagination. | H | H | Shared `ExportDoc`; HTML/EPUB 3, Typst PDF, OOXML DOCX; math stays the accepted 2× PNG with TeX alt (OI-066, no OMML/MathML); PNG offscreen; goldens. | Clipped PDF, broken DOCX, missing math | mitigated |
 | RK-09 | **Cross-window tab drag on Wayland** has no global coordinates/capture. | H | M | X11 tear-out/drop; Wayland menu fallback; no data loss; document substitute. | Drop test misses windows or duplicates tabs | open |
 | RK-10 | **Security/robustness**: HTML, paths, image bombs, watcher races, huge docs. | M | H | Allowlist, path policy, size caps, generation guards, security corpus/fuzz. | File outside root read, freeze on huge input | open |
-| RK-11 | **Linux frame choice**: Rune's CSD path is available where the compositor draws no frame; native frame elsewhere. Square corners/shadow on forced CSD remain #2360 draft. | H | L | `App::titlebar` + reserved chrome insets (ADR-028); native frame on KDE/X11. | User rejects the native-frame substitute | accepted |
+| RK-11 | **Titlebar/frame**: lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030); Linux asks Rune for its own frame with 10 pt rounded corners and a hairline border, `RUNE_LINUX_FRAME=0` keeps native. X11 corners need a compositing manager; Windows 11 rounding and sepia/black caption polarity are unverified (OI-252/253); modal keys and drag suppression rely on Rune/Toolbar internals (OI-251/254). | H | L | Titlebar tests pin modal isolation and drag regions; re-check on every Rune bump; verify Windows/macOS runtime. | Controls lost under modals, corners break on bare X11/Windows 11, or theme caption mismatch | accepted |
 | RK-12 | **Wayland always-on-top** is a no-op. | H | L | Disable with notice on Wayland; X11 works. | Pin button does nothing | accepted |
 | RK-13 | **Linux media** now plays through Rune `Player` (#5324); first-frame/pts-0 issue #7035 and `<track>` subtitles remain. | H | M | Local files play inline; failure/non-local source keeps placeholder + “Open externally” (`L-MEDIA`). | Media fixture stalls on first frame | mitigated |
 | RK-14 | **DOCX native equations** (OMML) are a large side quest. | M | L | Math images first; best-effort OMML; document gap. | Word shows images, not editable equations | open |
-| RK-15 | **SVG diagram export** needs a vendored scene serializer. | M | L | PNG 2×/4× is the gate; SVG optional; vendor `rune-mermaid` + serializer if needed. | Menu missing or approximate text | open |
+| RK-15 | **SVG diagram copy/save**: upstream `rune_mermaid::render_svg`/`Drawing::to_svg` supplies static SVG; exports embed SVG/PNG and the lightbox rasterizes PNG, but the lightbox has no Copy/Save SVG entries and there is no SVG document export. | M | L | Exports embed SVG where the format allows; V-08 SVG menu entries remain open. | Menu missing SVG entries | open |
 | RK-16 | **Mermaid subset**: 17 families, not every v11 type. | M | L | Code-fence fallback + notice; track missing types. | Sample diagram renders as code | accepted |
 | RK-17 | **Fonts/CJK/emoji/serif** need bundling/fallback. | M | M | Bundle sans/serif/mono; Rune system fallback for CJK/emoji; test zh-CN/emoji/RTL. | Tofu or wrong serif | open |
 | RK-18 | **Accessibility** of custom widgets/editor. | M | M | Roles/labels/focus/live regions; `--tree` assertions; Orca pass; canvas editor reports text/caret manually. | Unnamed button/tree or focus trap | open |
@@ -160,12 +160,12 @@ Each spike is timeboxed, produces a written result, and ends with **go / no-go /
 
 **Do:**
 
-- `scripts/vendor-rune.sh` copies the pinned workspace; `scripts/check-vendor.sh` verifies checksums; `scripts/apply-rune-patches.sh` applies 0001–0005.
-- Simulate a bump to a newer rev: re-apply patches, run goldens/tree, record failures.
+- `scripts/vendor-rune.sh` copies the pinned workspace; `scripts/check-vendor.sh` verifies checksums; `scripts/apply-rune-patches.sh --check` is a clean no-op (no local patches).
+- Simulate a bump to a newer rev: adapt app call sites to upstream APIs, run goldens/tree, record failures.
 
 **Acceptance:** bump runbook passes on a clean checkout; failures are explicit.
 
-**Fallback:** stay on the pinned rev; patch only the needed files.
+**Fallback:** stay on the pinned rev; file upstream issues instead of local patches.
 
 ### SP-09 — Performance baseline
 

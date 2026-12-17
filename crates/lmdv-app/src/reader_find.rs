@@ -5,8 +5,9 @@
 //! mapped back through [`lmdv_md::SourceMap`] to the document source, so `**`
 //! markers, link destinations and code fences never match while code spans do.
 //! Code-block bodies are searched through the same line map the renderer uses
-//! for their highlights. Nothing here uses a regex, whole-word matching or
-//! accent folding (R-18).
+//! for their highlights. Matching is case-insensitive with literal, whole-word
+//! and regex options; regex matches stay within each drawn run and zero-length
+//! matches are skipped. Accent folding is not performed.
 //!
 //! The state is per tab ([`ReaderFind`] lives in [`crate::window::TabView`]), so
 //! a query, its hits and the current index survive tab switches (T-26). Entering

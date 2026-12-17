@@ -2,6 +2,7 @@
 
 **Scope:** `docs/BEHAVIOR_SPEC.md` §2.2 T (35 rows), §2.7 F (22), §2.9 C (13), §2.12 W (10), §2.13 D (8) — 88 rows.
 **Checkout:** audit run 2026-11-20 against the working tree (`docs/STATUS.md` last updated 2026-11-18, Rune `cca5df6`).
+**Update 2026-12-15:** W-01/W-02/W-03/W-05/W-06/W-08 evidence updated for ADR-030 (own 32 pt titlebar on Linux, Windows and macOS).
 
 ## Method
 
@@ -86,14 +87,14 @@
 | C-11 | P0 | done | 101 command specs in `commands.rs`, including `view.pin`, five themes, reader size, reading settings, help, Share/PDF/HTML/DOCX, the H1 break toggle and the editor commands; `actions_tests::the_palette_lists_the_new_commands`, `the_start_group_leads_with_open_and_paste`; `palette_tests::only_commands_that_can_run_now_are_listed`. |
 | C-12 | P1 | done | `palette_tests::the_input_advertises_list_autocomplete_and_controls_the_list`, `an_empty_palette_does_not_name_a_missing_list` and the older role/count tests; `--scene palette --tree` proof shows `autoComplete: "list"` and `controls: ["palette-list"]` on the input. |
 | C-13 | P1 | substitute | `palette_tests::a_tab_switch_or_a_document_change_closes_it`, `another_modal_closes_it`; `poll_palette` closes on prompt/help/Share/table/lightbox/block-menu/tab-menu (`palette.rs:695-711`). The full-window scrim (`palette_ui.rs:49-78`) makes a tab drag unreachable while the palette is open, so no drag trigger is needed; static linkage makes the module-load-failure clause n/a. |
-| W-01 | P0 | done | Linux CSD (ADR-028): the rune-kit toolbar is a `.window_drag()` band, so empty parts move the window and double-click toggles maximize/restore; native frame stays on X11/KDE/Hyprland. |
-| W-02 | P0 | done | Rune draws caption buttons over the toolbar from the desktop button layout; caption Close routes through `CloseResponse::Defer` and the unsaved prompt. |
-| W-03 | P2 | n/a | Windows 11 Snap flyout over app-drawn caption buttons; Linux uses the native frame and the compositor's own snap. FEATURE_PARITY §4 lists it n/a. |
+| W-01 | P0 | done | ADR-030: the own 32 pt titlebar is the only `.window_drag()` band (`titlebar_tests::only_the_titlebar_drags_the_window`), so the title row and its empty parts move the window and double-click toggles maximize/restore; toolbar, strip, sidebar band and tab slots no longer drag. Windows keeps Rune's custom frame with Aero Snap; `RUNE_LINUX_FRAME=0` keeps the native Linux frame. |
+| W-02 | P0 | done | ADR-030: Linux draws flat 46 pt minimize/maximize/close buttons with centred glyphs, enabled state from `Cx::window_actions()`, and close through `request_close_window()`/`CloseResponse::Defer`; Windows keeps Rune's 46 pt caption buttons. The titlebar stays above modal scrims (`titlebar_tests::the_titlebar_buttons_stay_live_while_a_modal_is_open`); OI-251/252 track caption internals/polarity. |
+| W-03 | P2 | n/a | Linux n/a (the own titlebar has no Snap flyout); Windows uses Rune's custom frame Aero Snap/snap layouts. FEATURE_PARITY §4 lists it n/a. |
 | W-04 | P1 | done | Rune swaps the max/restore icon and aria label on configure/resize; its wording is “Restore” rather than “Restore down” (cosmetic follow-up). |
-| W-05 | P2 | n/a | The native titlebar supplies the system menu; there is no app-drawn caption to right-click. FEATURE_PARITY §4 lists it n/a. |
-| W-06 | P2 | n/a | The native frame greys its own caption on blur. FEATURE_PARITY §4 lists it n/a. |
+| W-05 | P2 | n/a | Linux n/a (no system menu on the app-drawn caption); Windows uses Rune's custom frame system menu. FEATURE_PARITY §4 lists it n/a. |
+| W-06 | P2 | n/a | Linux n/a (no native inactive caption); Windows uses Rune's caption colours, with sepia/black polarity tracked by OI-252. FEATURE_PARITY §4 lists it n/a. |
 | W-07 | P1 | done | `view.pin` keeps its checked state, per-window (never persisted), and the toolbar now has the visible `pin-toggle` button reading the same predicate; the palette check and the Wayland refusal test remain. |
-| W-08 | P2 | n/a | No app-drawn caption zones exist over the lightbox; the native frame cannot be covered by the page. FEATURE_PARITY §4 lists it n/a. |
+| W-08 | P2 | n/a | Linux/Windows n/a: the app titlebar sits above modal scrims (no invisible close trap), and the lightbox is an in-window layer. FEATURE_PARITY §4 lists it n/a. |
 | W-09 | P1 | done | `window_title` now yields `“name” — lmdv`, `• “name” — lmdv` when dirty, and exactly `lmdv` on the start page; registry/session titles inherit it. Tree proofs cover clean/start/dirty, and the transfer/editor tests use the quoted form. |
 | W-10 | P1 | done | Toolbar order now includes tree, Open, Edit, Save, Share, Aa (reading settings), Pin, Help, Outline and the settings gear; Save/Aa/Pin use existing commands and accessible names. The tab strip remains a separate band (OI-003). |
 | D-01 | P1 | done | The window root accepts Markdown files and reports hover/rejection (`window.rs` `DropState`, `view.rs` handlers); a drag over the window draws the “Drop to open” card, clears on leave/drop, and a non-Markdown drop posts `msg.notMarkdown`. Scripted drag/drop proofs in `view::tests`. X11/Windows only (Wayland reports no file drags). |

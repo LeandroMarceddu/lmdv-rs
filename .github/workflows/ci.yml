@@ -1,9 +1,9 @@
 name: CI
 
 # Linux is the validated primary target and runs the full workspace gate.
-# Windows is compile-checked only: it must keep building, but runtime
-# integration (single-instance routing, identity, external open) is not
-# claimed yet. See docs/OPEN_ITEMS.md OI-155.
+# Windows is compile-checked in CI: its core runtime checklist was manually
+# confirmed (OI-155 fixed), but the 0.16 titlebar is runtime-unverified and
+# this workflow still does not run Windows runtime tests.
 
 on:
   push:
@@ -78,7 +78,7 @@ jobs:
         run: scripts/run-gates.sh
 
   windows:
-    name: Windows compile check (not runtime support)
+    name: Windows compile check
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -100,7 +100,7 @@ jobs:
 
       # The command the user verified on Windows. A `cargo build -p lmdv`
       # would additionally link the GUI binary (MSVC link + winres icon), which
-      # has not been validated in CI; add it once Windows runtime support is
-      # actually gated.
+      # has not been validated in CI; add it when Windows build/runtime checks
+      # are gated in CI.
       - name: cargo check --workspace --all-targets
         run: cargo check --workspace --all-targets

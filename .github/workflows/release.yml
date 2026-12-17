@@ -2,8 +2,9 @@ name: Release
 
 # Cutting a `v*` tag publishes the Linux AppImage + raw binary, the Windows
 # installer + raw binary, and macOS tarballs for Apple silicon and Intel. The
-# macOS binaries are built on GitHub's Mac runners; Windows remains compile-checked
-# in CI and OI-155 still tracks its manual runtime checklist.
+# macOS binaries are built on GitHub's Mac runners. CI only compile-checks
+# Windows (its core runtime checklist was manually confirmed, OI-155 fixed);
+# the 0.16 titlebar and macOS runtime still need manual verification.
 on:
   push:
     tags:

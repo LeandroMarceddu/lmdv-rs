@@ -50,7 +50,7 @@ def main() -> int:
     out.append("# Parity audit")
     out.append("")
     out.append("Status of every behavior in [`BEHAVIOR_SPEC.md`](BEHAVIOR_SPEC.md), checked against the")
-    out.append("checkout on 2026-11-20. The detailed tables and evidence live in [`audit/`](audit/):")
+    out.append("checkout (initial audit 2026-11-20; rows updated through 2026-12-17). The detailed tables and evidence live in [`audit/`](audit/):")
     out.append("")
     out.append("- [`audit/reading-outline-preview.md`](audit/reading-outline-preview.md) — R, O, V (63 rows)")
     out.append("- [`audit/tabs-windows-browser-palette.md`](audit/tabs-windows-browser-palette.md) — T, W, D, F, C (88)")

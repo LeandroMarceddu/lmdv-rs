@@ -20,16 +20,16 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 |---|---|---:|---:|---:|---:|---|---|---|
 | Reading and viewer | R | 30 | 16 | 14 | 0 | reuse + build | 2, 4 | Golden reading fixture |
 | Tabs and windows | T | 35 | 16 | 17 | 2 | reuse (TabStrip) + build | 1, 8 | Routing/drag matrix |
-| Editor | E | 40 | 22 | 16 | 2 | build on `TextEdit` + patch | 3, 5 | Edit/save/draft matrix |
-| Markdown rendering | M | 34 | 19 | 13 | 2 | reuse + patch | 2, 4, 6 | `test-features.md` / math fixture |
-| Full-window preview | V | 18 | 2 | 15 | 1 | reuse (`ImageZoom`, `Table`) + build | 4 | Preview/table matrix |
+| Editor | E | 40 | 22 | 16 | 2 | build on `TextEdit` (app block mode; upstream multi-caret) | 3, 5 | Edit/save/draft matrix |
+| Markdown rendering | M | 34 | 19 | 13 | 2 | reuse + app renderer | 2, 4, 6 | `test-features.md` / math fixture |
+| Full-window preview | V | 18 | 2 | 15 | 1 | build lightbox/table preview | 4 | Preview/table matrix |
 | Share, print and export | X | 16 | 5 | 10 | 1 | build + Typst/OOXML | 7 | Export files open |
 | File browser and folder search | F | 22 | 13 | 8 | 1 | reuse (`Tree`) + build | 2, 4 | Tree/search matrix |
 | Outline, section line, history | O | 15 | 7 | 6 | 2 | build | 2, 4 | Scroll-spy/section line |
 | Command palette | C | 13 | 5 | 8 | 0 | reuse (`Palette`) + build | 4 | Fuzzy/modes/modifiers |
-| Links and media | L | 15 | 10 | 4 | 1 | build + `ImageCache`; external player for video/audio | 2, 4 | Link matrix |
+| Links and media | L | 15 | 10 | 4 | 1 | build + `ImageCache`; Rune `Player` (local, Linux) | 2, 4 | Link matrix |
 | System, CLI and file integration | S | 27 | 15 | 6 | 6 | build + Rune prefs/dirs | 1, 10 | Double-click/CLI |
-| Window chrome | W | 10 | 2 | 4 | 4 | substitute (native frame) | 8 | Resize/close/theme |
+| Window chrome | W | 10 | 2 | 4 | 4 | build (own 32 pt titlebar, ADR-030) | 8 | Resize/close/theme |
 | Drag and drop | D | 8 | 2 | 5 | 1 | reuse + build + spike | 4, 8 | Drop/tab matrix |
 | Help, start page, notices, rating | H | 13 | 3 | 4 | 6 | build | 2, 9 | Start/help/notices |
 | Accessibility | A | 15 | 4 | 11 | 0 | reuse (AccessKit) + build | 9 | `--tree` + Orca |
@@ -56,32 +56,33 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | Heading anchors / legacy ids / reserved ids | Slugger in `lmdv-markdown`; attach keys/ids to heading blocks; keep legacy ids for old links/positions. |
 | `[TOC]` | Build from parsed headings after the marker; real document content. |
 | Raw HTML subset | `pulldown-cmark` currently drops HTML. Map a whitelist (`br`, `kbd`, `sup`, `details/summary`, `picture/source`, `img`, `video/audio`, safe `a/span`) to native elements; show tagfiltered tags as text; hide unknown tags. Full HTML/CSS is out of scope. |
-| Inline images | Rune renders images as blocks; the specification lifts them too. Accept block-level, or use an inline image patch for edge cases. |
-| Sticky table header | The Markdown table is one element; patch `markdown/table.rs` to emit a sticky header sibling, or build the table renderer in `lmdv-markdown`. |
-| Wide tables / bottom scrollbar | Kit supports `scroll_wide`; add the proxy scrollbar / header translation on top. |
-| Math | Not in Rune. RaTeX (pure Rust, KaTeX-compatible) → cached rasters; inline needs a Rune inline-box patch (see §3). |
-| Mermaid | Reuse `rune-mermaid` (17 diagram families, much broader than the kit README says). Unsupported types fall back to a code block. |
+| Inline images | Rune's upstream `InlineImage` supplies inline images with ascent/descent; `lmdv-markdown` renders block and inline forms. |
+| Sticky table header | `lmdv-render` emits a sticky header sibling and translates it with the table. |
+| Wide tables / bottom scrollbar | `lmdv-render` uses Rune's `scroll_wide` plus the proxy scrollbar / header translation. |
+| Math | RaTeX (pure Rust, KaTeX-compatible) → cached rasters; inline via upstream `InlineImage` (no local patch). |
+| Mermaid | Reuse `rune-mermaid` (17 diagram families). Unsupported or invalid types keep their source with a localized error. |
 
-**Media:** `ImageCache` handles PNG/JPEG/WebP/SVG (feature `svg`); relative path resolution and network-path refusal are app code. Rune's `Player` now has a Linux backend (#5324), so local video/audio play inline; a failed or non-local source keeps the placeholder + “Open externally” (`L-MEDIA`). `<track>` subtitles are still a gap. GitHub light/dark image variants are app-side (`<picture>`/`#gh-dark-mode-only`).
+**Media:** `ImageCache` handles PNG/JPEG/WebP/SVG; relative path resolution and network-path refusal are app code. Rune's `Player` has a Linux backend (#5324), so local video/audio play inline; a failed or non-local source keeps the placeholder + “Open externally” (`L-MEDIA`). `<track>` subtitles are still a gap. GitHub light/dark image variants are app-side (`<picture>`/`#gh-dark-mode-only`).
 
-**Selection/copy:** Rune's `selectable` + `copy_source` already covers cross-block selection, list markers, table tabs and source copy. Rich selection copy (HTML) may need an app-side serializer based on the block model; whole-document rich copy is straightforward.
+**Selection/copy:** Rune's `selectable` + `copy_source` covers cross-block selection, list markers, table tabs and source copy. Rich selection copy (X-03) is app-side and block-granular; whole-document rich copy (X-13) uses the same serializer.
 
 ### 2.2 Editor (E)
 
 **Hard constraint:** Rune's `TextEdit` is excellent for a field but **not** for a whole large document. Measured: 12 ms/keystroke at 50 KB, 46 ms at 200 KB in one field; one field per block is 0.8 ms / 2.6 ms. Undo stores full snapshots (128 steps / 1 MiB). (`research/27-long-note-editing.md`.)
 
-**Decision (ADR-016, implemented P3-04a):** two modes behind one `EditorSession`. Single-field while `len <= 64 KiB && lines <= 1500`; one `TextEdit` per blank-line block above that, virtualized with `El::virtual_rows`, a global journal so `Ctrl+Z` spans blocks, blank-line split/merge and Tab indent. The mode is chosen when the session starts (`Auto`/`Block` pref) and does not flip mid-session. Cross-block selection in block mode is a documented substitute. SP-03 typing benchmarks remain OI-064.
+**Decision (ADR-016, implemented P3-04a):** two modes behind one `EditorSession`. Single-field while `len <= 64 KiB && lines <= 1500`; one `TextEdit` per blank-line block above that, virtualized with `El::virtual_rows`, a global journal so `Ctrl+Z` spans blocks, blank-line split/merge and Tab indent. The mode is chosen when the session starts (`Auto`/`Block` pref) and does not flip mid-session. Cross-block selection in block mode is a documented substitute. SP-03 typing benchmarks were run and OI-064 is fixed.
 
-**Must build (not in Rune):**
+**Built app-side:**
 
-- Gutter/line numbers synced to wrapped lines (or hard lines first).
-- Find/replace engine (Rune's Markdown find is read-only; `TextEdit` has selection/insert).
-- Multi-cursor (no support; model + overlay + one undo group; spiky).
-- Linux spellcheck (Hunspell; Rune's platform spellcheck is Windows/macOS only).
-- Format bar, `/` menu, line commands, comment toggle, go-to-line.
+- Find/replace engine with literal, case, whole-word and regex options (P3-03).
+- Multi-caret via upstream Rune `TextEdit`: `Ctrl+D` selects/adds the next occurrence, `Ctrl+Alt+↑/↓` add carets above/below in the active field (active block in block mode); modifier-click multi-caret is not wired.
+- Linux spellcheck with `spellbook` and Hunspell dictionaries, underline spans in both editor modes, and suggestions appended to Rune's field menu (OI-174 fixed); the Settings switch appears only with a dictionary available.
+- Format bar with Insert/Tools menus, `/` menu, line commands, comment toggle and go-to-line.
 - Preview scroll sync and double-click-to-source.
 - Drafts, EOL/BOM preservation, conflict guards, watcher integration.
 - Rich paste/drop images into `assets/`.
+
+A gutter/line-number column is not implemented; go-to-line uses line numbers instead.
 
 **Reuse:** IME, undo groups, selection, rich clipboard, span overlays, pills (useful for mentions, not Markdown), text measurement.
 
@@ -91,31 +92,31 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 
 **Build:** document registry shared across windows, launch routing, tab state, close guards, reopen stack, cross-window moves.
 
-**Platform limits in Rune (planning table from before ADR-028; current behaviour is in README.md and STATUS.md):**
+**Platform limits in Rune (updated for ADR-030; current behaviour is in README.md and STATUS.md):**
 
 | Behavior | Rune reality | Plan |
 |---|---|---|
-| Custom themed titlebar | Rune now draws its own frame on Linux where the compositor has none (ADR-028); native frame stays elsewhere. | **Done** on the CSD path; native-frame substitutes remain accepted for compositors with server decorations. W-01/02/03/05/06 are `substitute`/`accepted-gap` on Linux. |
-| Tear-out under pointer | `TabTearOut::screen_point` is `None` on Wayland; winit cannot position windows there. X11 works. | T-20: **P4-02c** release-only X11 (window appears on release), cross-window drop via the in-process transfer; Wayland/headless disable the gesture and use the tab menu (substitute). Live follow and native placement validation remain OI-125. |
-| Cross-window tab drop | Needs pointer across windows; no cross-window capture. `TabTearMove` + window placements can hit-test on X11; Wayland has no window positions. | T-22: **P4-02b/c** in-process transfer with clean-merge/dirty-refuse, hover slot and X11 hit-test; Wayland uses Move tab to window…/Move to new window (substitute). |
+| Custom themed titlebar | Rune provides a custom frame on Windows/macOS and a Linux frame (Rune's GPU Wayland CSD / native fallback); lmdv draws its own 32 pt title row above the shell (ADR-030). | **Done** (W-01/W-02/W-04): Linux `own_frame(true)` with app-drawn flat captions, Windows Rune captions/Aero Snap, macOS traffic lights, `RUNE_LINUX_FRAME=0` native Linux fallback. Windows 11 rounding/caption polarity (OI-252/253) and modal/drag internals (OI-251/254) remain open. |
+| Tear-out under pointer | `TabTearOut::screen_point` is `None` on Wayland; winit cannot position windows there. X11 works. | T-20: **done/X11** release-only tear-out and drop via in-process transfer; Wayland/headless use the tab menu (substitute). |
+| Cross-window tab drop | Needs pointer across windows; no cross-window capture. `TabTearMove` + window placements can hit-test on X11; Wayland has no window positions. | T-22: **done/X11** in-process transfer with clean-merge/dirty-refuse, hover slot and X11 hit-test; Wayland uses Move tab to window…/Move to new window (substitute). |
 | Always-on-top | `always_on_top` is a no-op on Wayland. | W-07: X11 works; Wayland `accepted-gap`. |
 | Drag-out to other apps | Unsupported on Wayland/X11. | D/README drag-out: `n/a`; use Save/Export. (The app itself does not drag files out.) |
-| Single instance | Rune already has a per-user Unix socket, but it forwards only `scheme://` links to `App::on_open_url`; bare file paths are not forwarded. | Either own socket (planned) or wrap launches as `lmdv://` and use Rune's instance. Resolve with the Linux integration design (SP-06). |
+| Single instance | Rune's single instance forwards links but not bare paths; lmdv owns its socket route. | **Done:** Unix socket with cwd, `--line`, fragment and activation token (`lmdv-io::instance`); Windows named mutex + named pipe (OI-155 user-confirmed). |
 
 ### 2.4 Export, print and preview (X, V)
 
-**No PDF/print/DOCX/SVG in Rune.** `--html` is an internal first-paint export of the laid-out tree, not semantic Markdown, and raw-pixel images (math/diagrams) are dropped.
+Rune has no PDF/print/DOCX writer, and its `--html` is a first-paint scene export rather than semantic Markdown. lmdv builds `ExportDoc` from `MdDoc` and serializes it itself.
 
-**Plan:**
+**Delivered:**
 
-- **HTML (P5-01, done):** `lmdv-export::export_html` builds `ExportDoc` from `MdDoc` and writes one self-contained file: semantic tables/code/quotes/anchors, data-URI images and formulas (2× PNG, TeX in `alt`), `file:///` links, TOC, print CSS, no scripts. Reader theme/size never reach it (X-10). **Accepted substitute (user, 2026-11-13):** formulas are 2× PNG rather than KaTeX/MathML HTML; selectable/searchable equations and rich-copy MathML remain follow-ups (OI-066). Remaining: MathML for rich copy, DOCX OMML, app Share wiring.
-- **DOCX (P5-02, done):** deterministic OOXML from the same `ExportDoc`: real Heading1–6 styles, lists/numbering, GFM tables, callouts, code, hyperlinks, embedded images and diagrams, math 2× PNG with TeX alt, A4 print style. OMML (`X-08` native equations), `footnotes.xml` and a Word TOC field remain open (OI-066/077/078).
-- **Share app wiring (P5-04a/b, done):** toolbar/`Ctrl+Shift+E` menu, one background export job, atomic save dialogs and notices, PDF fonts from the system, Print = temp PDF + system viewer, whole-document rich copy with Markdown fallback. Selection copy (X-03), table TSV (X-16), PNG/SVG and Mermaid raster remain.
-- **PDF (P5-03, done):** Typst 0.15 in-process A4 layout: header title · localized date, `page / pages`, h1 page breaks, tables with repeated headers, callouts, code, embedded images/math with tagged `/Alt`, subset fonts, deterministic output. Print on Linux = this PDF + the system viewer. Gaps: app must supply sans/mono fonts, X-12 wide-table fitting, raw HTML blocks (OI-085–088).
-- **PNG:** reuse Rune's headless renderer (`Gpu::headless`, `Offscreen`, `write_png`) for diagram/image capture and goldens.
-- **SVG:** vendor `rune-mermaid` and add a scene serializer for diagrams; document SVG export is a spike.
-- **Rich copy:** own HTML serializer; plain Markdown/TSV are easy.
-- **Preview:** `rune-kit::image_zoom` is image-only; diagrams need a custom `Drawing`-based pan/zoom stage (`render_drawing` gives size/surface). Table preview uses kit `Table` + filter/sort.
+- **HTML (P5-01, done):** `lmdv-export::export_html` writes one self-contained file: semantic tables/code/quotes/anchors, data-URI images, diagrams as SVG data URIs, formulas as 2× PNG with TeX in `alt`, `file:///` links, TOC, print CSS, no scripts. Reader theme/size never reach it (X-10).
+- **EPUB 3 (done):** palette command (`share.export-epub`); packages the self-contained HTML export into an EPUB 3 container with extracted images, nested heading navigation and plain-text nav labels per EPUB 3.
+- **DOCX (P5-02, done):** deterministic OOXML with real Heading1–6 styles, lists/numbering, GFM tables, callouts, code, hyperlinks, embedded images/diagrams, math 2× PNG with TeX alt, `footnotes.xml` (OI-077 fixed), a real Word TOC field (OI-078 fixed) and A4 print style. **Accepted substitute (user, 2026-11-13, OI-066):** formulas stay 2× PNG with TeX alt; DOCX OMML, rich-copy MathML and selectable/searchable math remain gaps.
+- **PDF (P5-03, done):** Typst 0.15 in-process A4 layout: header title · localized date, `page / pages`, h1 page breaks, tables with repeated headers and wide-table fitting, callouts, code, embedded images/math with tagged `/Alt`, system-font fallback and deterministic output. Print = this PDF + the system viewer. Residuals: long code/tables may split, U+200B below the floor, raw HTML follows the parser subset, no PDF validator in CI (OI-088/134).
+- **Share app wiring (P5-04a/b, done):** toolbar/`Ctrl+Shift+E` menu, one background export job, atomic save dialogs and notices, Print = temp PDF + system viewer, whole-document rich copy and block-granular selection copy (X-03) with Markdown fallback, table TSV (X-16).
+- **PNG/SVG:** the lightbox serializes diagrams through upstream `rune_mermaid::render_svg` / `Drawing::to_svg`, copies 2×/4× PNG and saves PNG for pictures and diagrams; exports embed Mermaid SVG where the format allows and rasterize it for DOCX/PDF. There is no SVG document export, and the lightbox does not yet offer Copy/Save SVG (V-08's SVG entries remain a gap).
+- **Rich copy:** app-side HTML serializer; math stays the accepted 2× PNG (no MathML).
+- **Preview:** custom `Drawing` lightbox with pan/zoom for images and diagrams; table preview with filter/sort/zoom and a frozen first column.
 
 ### 2.5 Platform, persistence, i18n and accessibility (S, P, I, A)
 
@@ -135,18 +136,18 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 
 ## 3. The genuinely hard items
 
-| # | Item | Why hard | Decision needed |
+| # | Item | Why hard | Outcome |
 |---|---|---|---|
-| 1 | Inline math | Rune's only inline image is a **square** icon (skips selection/copy); correct formula aspect/baseline needs a Rune text patch (`text/pill_chips.rs`, `runtime/paint/content.rs`, `text.rs`). | SP-01: patch Rune vs block-only fallback. |
-| 2 | Long-document editing | Whole-document `TextEdit` is 12–46 ms/keystroke at 50–200 KB, and undo is full snapshots. | SP-03/SP-08: block editor vs Rune layout/undo patch. |
-| 3 | PDF/print | No page model in Rune; a second layout engine is mandatory. | SP-02: Typst in-process; accept non-pixel-identical output. |
-| 4 | HTML subset | Rune has no HTML/CSS engine; only a whitelist mapped to native elements is realistic. | Define the supported subset in `BEHAVIOR_SPEC` terms. |
-| 5 | Cross-window tab drag | No cross-window pointer capture; Wayland has no window positions/screen points. | SP-04: X11 spike; Wayland fallback. |
-| 6 | Custom Linux titlebar | Rune keeps the native frame; borderless has no edge resize. | ADR-007: native frame for v1. |
-| 7 | SVG export | Rune has no public display list; `rune-mermaid`'s scene is private. | Vendor `rune-mermaid` + serializer, or PNG only. |
-| 8 | Linux spellcheck | Rune's checker is a stub on Linux. | `lmdv-edit::spell` (Spellbook) with system/user dictionaries and underline spans; the app suggestion menu is pending (OI-174). |
-| 9 | Multi-cursor | `TextEdit` has one anchor/focus; secondary carets need overlays. | SP-03: model/overlays; can land after v1. |
-| 10 | Rune pre-release | Pinned rev, no PRs, five `[patch.crates-io]` vendor dirs must be repeated in our workspace. | Patch discipline (ADR-002). |
+| 1 | Inline math | Needed a non-square inline image with baseline/ascent/descent. | Resolved upstream: Rune #2743 supplies `InlineImage` metrics/rise/labels; lmdv uses `El::inline_image`/`MathImage` with no local patch. Formulas remain raster images (OI-066). |
+| 2 | Long-document editing | Whole-document `TextEdit` is 12–46 ms/keystroke at 50–200 KB, and undo is full snapshots. | Two-mode editor chosen: single field up to 64 KiB / 1500 lines, virtualized block mode above; measured threshold kept (OI-064 fixed). |
+| 3 | PDF/print | No page model in Rune; a second layout engine is mandatory. | Typst 0.15 in-process PDF; print = temp PDF + system viewer; non-pixel-identical output accepted (X-04 substitute). |
+| 4 | HTML subset | Rune has no HTML/CSS engine; only a whitelist mapped to native elements is realistic. | Tag-filtered allowlist subset implemented in `lmdv-md`/`lmdv-render`; accepted limits OI-139 (e.g. `<figure>` not allowlisted, `<sub>`/`<sup>` shrink without baseline shift OI-200). |
+| 5 | Cross-window tab drag | No cross-window pointer capture; Wayland has no window positions/screen points. | X11 tear-out/drop implemented; Wayland uses Move tab to window…/Move to new window (T-20/T-22 substitute). |
+| 6 | Custom Linux titlebar | Rune's early Linux frame had no interactive edge resize. | ADR-030 (supersedes ADR-007/028): lmdv draws its own 32 pt titlebar on Linux, Windows and macOS, with `RUNE_LINUX_FRAME=0` native Linux fallback; rounded corners/X11 compositor and Windows 11 rounding residuals OI-253. |
+| 7 | SVG export | Rune originally had no public display list and `rune-mermaid`'s scene was private. | Upstream `rune_mermaid::render_svg`/`Drawing::to_svg` provides static Mermaid SVG; exports embed SVG/PNG, lightbox copies/saves PNG only; no SVG document export (V-08 SVG copy/save gap remains). |
+| 8 | Linux spellcheck | Rune's checker is a stub on Linux. | Implemented app-side: `spellbook` + Hunspell dictionaries, underline spans in both editor modes, suggestions appended to Rune's field menu (OI-174 fixed); switch hidden without a dictionary. |
+| 9 | Multi-caret | `TextEdit` originally had one anchor/focus and no secondary caret API. | Landed upstream in Rune `TextEdit`; lmdv wires `Ctrl+D` and `Ctrl+Alt+↑/↓` in the active field (active block in block mode); modifier-click multi-caret not wired. |
+| 10 | Rune pre-release | Pinned rev, no PRs, five `[patch.crates-io]` vendor dirs must be repeated in our workspace. | Vendor whole pinned workspace with zero local patches since v0.14; bumps are upstream copies plus app API/golden adaptations. |
 
 ---
 
@@ -154,16 +155,16 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 
 | Behavior | Specified | Planned | Status |
 |---|---|---|---|
-| W-01/02/03/05/06/08 | Themed draggable titlebar, caption buttons, Snap zones | Native Linux frame + themed toolbar; system controls | **substitute**, v1 |
-| T-20 / T-22 | Tear-off placed under pointer; drop on another window | X11 exact if spike works; Wayland new window compositor-placed / menu move | **spike**, partial gap |
+| W-01/02/03/05/06/08 | Themed draggable titlebar, caption buttons, Snap zones | lmdv draws a 32 pt title row on all platforms (ADR-030): Linux flat app-drawn captions with `RUNE_LINUX_FRAME=0` native fallback, Windows Rune captions/Aero Snap/snap layouts, macOS traffic lights; only the title row drags | **done** for W-01/W-02/W-04; W-03/05/06/08 n/a on Linux (Windows uses Rune's custom frame); Windows 11 rounding/caption polarity residuals OI-252/253 |
+| T-20 / T-22 | Tear-off placed under pointer; drop on another window | X11 tear-out/drop works via in-process transfer; Wayland has no window positions and uses compositor-placed tear-out / Move tab to window… | **substitute** (X11 exact; Wayland menu/compositor fallback) |
 | W-07 | Always-on-top | X11 works; Wayland no-op | **accepted-gap** on Wayland |
 | X-04 | System print dialog | PDF + system viewer/print | **substitute** |
 | X-15 | PDF parent folders | One stricter rule for every format: an existing canonical parent is required and folders are never created | **substitute** (user 2026-11-24) |
-| X-08 | Native Word equations (OMML) | Images first; OMML optional | **proposed gap** |
-| X-08 / V-08 | SVG export | PNG first; SVG spike | **proposed gap** |
+| X-08 | Native Word equations (OMML) | DOCX uses 2× PNG math with TeX in `descr`/`title`; OMML deferred | **accepted substitute** for formulas (OI-066, user 2026-11-13); DOCX footnotes (OI-077) and Word TOC field (OI-078) are done |
+| X-08 / V-08 | SVG export and preview copy menu | Exports embed Mermaid SVG/PNG; lightbox offers Copy 2×/4× and Save PNG only; there is no SVG document export or Copy/Save SVG | **partial/open** (OI-255): V-08's SVG menu entries remain unimplemented; exports are done |
 | S-07/08/09/25 | Windows associations, New template, recent/jump list, alias | XDG MIME, `~/.local/bin`, app recents; `.desktop` actions optional; Settings → **Make default…** applies the XDG association in one press (`lmdv_io::assoc::linux`); the installer writes a `~/Templates` New-document template (DE dependent) | **substitute** |
 | S-11/15/16/17, W-03/05/06/08, I-05 | Store/MSIX/WebView2-native behavior | Not applicable | **n/a** |
-| M-12 | Full Mermaid 11 | 17 native families; unsupported → code block | **substitute** |
+| M-12 | Full Mermaid 11 | 17 native families; unsupported/invalid → source code block with localized error | **substitute** |
 | R-20/X-03 | Rich copy of a selection | `Ctrl+C` on an article selection maps its top-level blocks to the source range and exports the rich fragment + selected text; block-granular. `Ctrl+Shift+C` stays whole-document | **done** |
 | R-07 | Space pages the article even with a control focused | Keyboard focus on an interactive control keeps Space activation (accessibility-first); PageDown always pages and Space pages with the article/block focused | **substitute** (OI-161, user 2026-11-20) |
 | R-19 | Find reveal centring and landing flash | Find reveal centres from painted highlight boxes (including exact inner-scroller x); the static 1.2 s landing band and the outline list wrapper remain accepted substitutes | **substitute** (OI-163, geometry halves fixed) |
@@ -175,10 +176,10 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | E-14 | Opening another document while editing a dirty buffer asks “You have unsaved changes. Discard them?” | No prompt: each tab keeps its own editor session, undo and crash draft, so switching documents discards nothing. Every destructive path (tab/window/native close, quit) still asks Save / Don't save / Cancel, and a save in flight defers the close. | **substitute** (user, 2026-11-18) |
 | T-SHARED | A file may be edited independently in two windows (CodeMirror buffers + conflict detection) | One canonical buffer + one editor lease; other windows are live viewers; explicit takeover | **substitute** (ADR-004/023) |
 | T-28 | No tab restoration across a full restart (only window geometry) | Session restore is an intentional extension; editor text comes from drafts | **extension** |
-| E-MULTI | Multi-cursor (`Ctrl+D`, add cursor above/below) | Single selection in v1; `Ctrl+D` selects next occurrence; full model needs a Rune caret-rect patch | **gap until P7** |
-| E-SPELL | WebView2 spellcheck follows the UI language | Spellbook (Hunspell) engine in `lmdv-edit`, system/user dictionaries, underline spans in both editor modes, toggle hidden without a dictionary; the right-click suggestion menu is still open (OI-174) | **implemented (Linux)** |
-| L-MEDIA | Video/audio playback in the document | Local relative video/audio play inline through Rune's Linux `Player`; failure or a non-local source keeps the placeholder + “Open externally”. `<track>` subtitles remain a gap | **done** (subtitles separate) |
-| X-SVG | Copy/save diagram SVG | Upstream `rune_mermaid::render_svg` / `Drawing::to_svg` (Rune `07bf8c5d3`) provide static SVG; the lightbox rasterizes 2×/4×/Save PNG and export embeds SVG/PNG | **implemented** |
+| E-MULTI | Multi-cursor (`Ctrl+D`, add cursor above/below) | Upstream Rune `TextEdit` multi-caret (wired since v0.12): `Ctrl+D` selects the word/adds the next occurrence, `Ctrl+Alt+↑/↓` add carets above/below in the active field (active block in block mode); Rune paints carets and applies edits across all of them. Modifier-click multi-caret not wired | **done** (E-29; active-field scope) |
+| E-SPELL | WebView2 spellcheck follows the UI language | Spellbook (Hunspell) engine in `lmdv-edit`, system/user dictionaries, underline spans in both editor modes, suggestions appended to Rune's field menu (OI-174 fixed); toggle hidden without a dictionary; locale chosen at first scan with English fallback | **implemented (Linux)** |
+| L-MEDIA | Video/audio playback in the document | Local relative video/audio play inline through Rune's Linux `Player` (needs GStreamer 1.0 + codec plugins); failure or a non-local source keeps the placeholder + “Open externally”. `<track>` subtitles remain a gap | **done** (subtitles separate) |
+| X-SVG | Copy/save diagram SVG | Upstream `rune_mermaid::render_svg` / `Drawing::to_svg` provide static SVG; HTML/EPUB/rich-copy exports embed it, DOCX/PDF rasterize it, and the lightbox rasterizes 2×/4×/Save PNG. The lightbox has no Copy/Save SVG entries yet and there is no SVG document export | **partial** (exports done; V-08 SVG copy/save open, OI-255; see §2.4) |
 | S-RECENT | Windows Recent items + jump list | In-app recents; optional XDG recent-manager integration later | **substitute/gap** |
 | H-RATE | Store rating prompt | Not applicable on Linux | **n/a** |
 

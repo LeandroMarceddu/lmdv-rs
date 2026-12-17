@@ -1,8 +1,16 @@
 # lmdv — architecture and orchestration plan
 
-**Status:** detailed design snapshot. `docs/ARCHITECTURE.md` is the condensed, current summary; this file
-keeps the full type sketches, rationale, rejected alternatives and module trees. The phase summary is in
-`PLAN.md`; the subagent contract is in `AGENTS.md`; the risk register is in `docs/RISKS_AND_SPIKES.md`.
+**Status:** original detailed design snapshot. `docs/ARCHITECTURE.md` is the condensed, current summary;
+this file keeps the full type sketches, rationale, rejected alternatives and module trees. The phase
+summary is in `PLAN.md`; the subagent contract is in `AGENTS.md`; the risk register is in
+`docs/RISKS_AND_SPIKES.md`.
+
+**Implementation drift (v0.16.0):** where this file disagrees with the current checkout, `ARCHITECTURE.md`,
+`DECISIONS.md`, `FEATURE_PARITY.md`, `STATUS.md` and the code win. Since this snapshot: local Rune patches
+are retired (pin `f968704`); inline math uses upstream `InlineImage`; multi-caret is upstream `TextEdit`;
+Linux spellcheck shipped with field-menu suggestions; and lmdv draws its own 32 pt titlebar on Linux,
+Windows and macOS (ADR-030; `RUNE_LINUX_FRAME=0` keeps the native Linux frame). Earlier sections describe
+the original design plan; §6.6, §6.7 and Appendix B are updated below to the current behavior.
 
 **Inputs read:** the behavior spec, Rune at
 `f4ec14e…` (`vendor/rune/`), `BEHAVIOR_SPEC.md` (342 behavior rows),
@@ -74,7 +82,7 @@ These are facts from the pinned source, not README claims.
 | Clipboard writes HTML + text on Linux via `arboard`. | `crates/rune/src/clipboard/native.rs` | “Copy as rich text” is a `Tx::copy_rich` call, no browser needed. |
 | `AppSpec::on_key` only sees keys the focused control did not consume. | `tooling.rs` docs | Editor shortcut handling must live in the editor's `on_input_key`; global reading keys live in `on_key`. |
 | Native menus are macOS/Windows only. | `crates/rune/src/native_menu/mod.rs:1` | Linux uses an in-app menu bar/popup menus; do not plan native menus. |
-| `TextEdit` has one selection; no multi-cursor, no gutter, no find/replace. Undo is 128 steps / 1 MiB full snapshots. | `crates/rune/src/edit.rs:38`, `edit/history.rs` | Multi-cursor is a later, explicit feature; find/replace and line ops are app-side. |
+| At the original snapshot: `TextEdit` had one selection, no multi-caret, no gutter and no find/replace; undo is 128 steps / 1 MiB full snapshots. Upstream multi-caret now exists and is wired (E-MULTI). | `crates/rune/src/edit.rs:38`, `edit/history.rs` | Find/replace and line ops are app-side; multi-caret uses upstream `TextEdit`. |
 | Typing cost scales with the whole field: ~12 ms per keystroke at 50 KB, ~46 ms at 200 KB. One field per block: ~0.8/2.6 ms. | `RUNE_CAPABILITY_MAP.md §2.3`, Rune `examples/long_note.rs` | Adopt the two-mode editor (D12). Do not attempt a single 1 MB text field. |
 | `Gpu::headless`, `Renderer`, `Offscreen`, `read`, `write_png` are public. | `crates/rune/src/render.rs:550,1052,1120,1138` | Diagram/doc PNG export can run in an export worker with its own `Runtime`, no subprocess and no window. |
 | `rune::task::spawn` exists; `Waker` is `Arc<dyn Fn() + Send + Sync>`. | `crates/rune/src/task.rs`, `runtime/cx.rs:36` | Use plain threads for jobs; the waker is the only UI wake path. |
@@ -1300,31 +1308,24 @@ All commands edit source text only; the file stays plain Markdown.
 - Slash menu: at line start after `/`, show a filtered popup over the editor; insert templates (table,
   mermaid, math, code, callout, heading). Keyboard: Up/Down/Enter/Esc.
 
-### 6.6 Multi-cursor
+### 6.6 Multi-caret
 
-Do not fake it. The pinned `TextEdit` has exactly one anchor/focus pair and no public offset→rect API.
-
-Staged plan:
-
-1. **Phase 3:** single selection. `Ctrl+D` selects the next occurrence (replacing the selection); `Alt+L`
-   selects the line; `Ctrl+Alt+↑/↓` are disabled with a notice. This preserves every other editing behavior.
-2. **Phase 7:** add a Rune patch exposing `Cx::caret_rects()` or `TextEdit` secondary ranges, then
-   `lmdv-edit::MultiCursor`:
-   - `Vec<Cursor { anchor, focus }>`, primary first;
-   - `on_input_key` applies insert/delete to all ranges as one `undo_group`, computing offsets from last to
-     first;
-   - draw secondary carets as 1 pt `el()`s positioned by the patched rects;
-   - IME composes only at the primary; other cursors insert the committed text.
-3. If the patch is rejected, ship a **documented gap**: multi-cursor commands are absent. Do not ship
-   “invisible” multi-cursor edits.
+Implemented via upstream Rune `TextEdit` multi-caret; there is no local Rune patch and no app-side caret
+model. `Ctrl+D` selects the word at the caret, then adds the next occurrence selection on further presses;
+`Ctrl+Alt+↑/↓` add carets above/below the edge caret, in the active field (active block in block mode).
+Rune paints the carets and applies typing, Backspace/Delete, paste, copy/cut and undo/redo across the caret
+set; lmdv forwards the keys and reveals the primary selection. Modifier-click multi-caret
+(`El::multi_caret_click`) is not wired.
 
 ### 6.7 Spellcheck
 
-- Rune's Linux checker is a stub. Define `lmdv-edit::Spell` with a worker and `zspell` (Hunspell-compatible)
-  or `spellbook`; load dictionaries from `/usr/share/hunspell` plus optional bundled en/it/de/fr/es files.
-- Check the visible text on a 300 ms debounce; return misspelled byte ranges; paint with `Span::underline` or
-  a dedicated squiggle color. Suggestions go into the editor context menu.
-- Toggle is `editor.spellcheck`; if no dictionary is available, hide the toggle and record `gap` in parity.
+- Rune's Linux checker is a stub. `lmdv-edit::Spell` uses `spellbook` (Hunspell) with dictionaries found in
+  the app's data folder, `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` and `/usr/share/myspell`.
+- Check the visible text on a 300 ms debounce (visible blocks only in block mode); paint misspelled byte
+  ranges with underline spans in both editor modes. Suggestions are appended to Rune's built-in field menu
+  (OI-174 fixed).
+- Toggle is `editor.spellcheck` (stored in `prefs.json`; OI-175 accepted-gap); hide the switch when no
+  dictionary is available. Locale is chosen at first scan with English fallback.
 - Do not block typing on the checker.
 
 ### 6.8 Drafts, save, line endings, conflicts
@@ -1786,7 +1787,7 @@ Do not touch: shared files, other crates, vendor/rune except the assigned patch,
 vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev 39a8c3fb…; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
+- Rune pinned rev `f968704`; no webview; Linux primary; Windows compile-checked with core runtime user-confirmed; macOS compile-checked only; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.
 - Keep the public API exactly as frozen; if it must change, stop and report.
@@ -2077,12 +2078,12 @@ Use the IDs from `BEHAVIOR_SPEC.md` directly; do not renumber. Area prefixes: `R
 New implementation-specific rows (mark `substitute`/`gap`):
 
 - `T-SHARED` shared canonical buffer + edit lease (substitute for independent window buffers).
-- `W-CSD` native Linux frame / no client-side decorated resize (substitute).
+- `W-CSD` own 32 pt titlebar (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame (fallback).
 - `D-CROSS` cross-window tab drag X11; Wayland menu fallback (substitute).
-- `L-MEDIA` Linux video/audio opens externally (substitute).
-- `E-MULTI` multi-cursor absent until patched (gap or done in P7).
-- `E-SPELL` Linux spellcheck engine optional (substitute/gap).
-- `X-SVG` diagram SVG export optional; PNG is the gate (gap).
+- `L-MEDIA` local video/audio plays inline on Linux via Rune `Player`; non-local/failed keeps Open externally (subtitles gap).
+- `E-MULTI` multi-caret via upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` in the active field; modifier-click not wired) (done).
+- `E-SPELL` Linux spellcheck via `spellbook` with field-menu suggestions (implemented; substitute for WebView2).
+- `X-SVG` static Mermaid SVG via upstream `render_svg`/`Drawing::to_svg`; exports embed SVG/PNG, lightbox PNG-only (V-08 SVG copy/save open).
 - `S-RECENT` no Windows jump list; optional XDG recent-manager integration (gap).
 - `H-RATE` no Store rating prompt (gap).
 

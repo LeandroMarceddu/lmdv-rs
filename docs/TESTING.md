@@ -191,7 +191,7 @@ The gate is build-I/O heavy, not test-I/O heavy: linking one debug test binary w
 
 There are no local Rune patches; upstream `rune-kit-core` tests cover the behaviors the six kit patches used to add. Run those upstream shell tests after a vendor bump; no separate patch-proof build is needed.
 
-**CI** (`.github/workflows/ci.yml`) runs the full gate on `ubuntu-latest` for pushes to `main` and pull requests, with the native winit/wgpu/fontconfig packages installed. `windows-latest` runs only `cargo check --workspace --all-targets`; Windows is compile-checked, never expected to pass Linux-only scripts or GUI tests.
+**CI** (`.github/workflows/ci.yml`) runs the full gate on `ubuntu-latest` for pushes to `main` and pull requests, with the native winit/wgpu/fontconfig packages installed. `windows-latest` runs only `cargo check --workspace --all-targets`; Windows is compile-checked, never expected to pass Linux-only scripts or GUI tests. Windows core runtime was manually confirmed (OI-155), but the 0.16 titlebar is runtime-unverified on Windows/macOS and macOS runtime is untested; macOS release tarballs are built on GitHub's macOS runners (there is no macOS check job).
 
 ```bash
 # full gate — orchestrator only
