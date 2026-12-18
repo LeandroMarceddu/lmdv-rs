@@ -4,6 +4,14 @@
 **Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.1 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
 **Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (platform signatures, reproducible builds, runtime verification of the 0.16 titlebar, OI-201).
 
+## v0.16.1 release (2026-12-18)
+
+- Small follow-up release: diagram-only Copy as SVG / Save as SVG… in the
+  lightbox copy/save menu (V-08, OI-255). Curated notes in
+  `docs/releases/v0.16.1.md`; CHANGELOG, README asset names, version 0.16.1,
+  start golden/tree and `Cargo.lock` updated.
+- Parity audit back to 282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a.
+
 ## V-08 / OI-255 — fixed (2026-12-18)
 
 - The lightbox now retains the static Mermaid SVG the preview laid out and offers diagram-only **Copy as SVG** (`image/svg+xml` plus plain-text `ClipboardOffer` fallback) and **Save as SVG…** (localized `diagram.svg` default, SVG filter, `LMDV_LIGHTBOX_DIR` headless seam, shared atomic worker save and notices by `poll_lightbox`). Picture menus keep only Copy 2×/4× and Save PNG…; diagram menu order is Copy image, Copy large image, Copy as SVG, separator, Save PNG…, Save as SVG…. No locale keys were added.

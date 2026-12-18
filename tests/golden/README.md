@@ -4,7 +4,8 @@ This is the committed headless corpus for the `docs/TESTING.md` §4 layers. It
 was assembled from existing deterministic `AppSpec` scenes; it is intentionally
 small — one representative frame per main surface — and grows when a scene
 lands, not when a machine happens to be free. Last regenerated 2026-12-15 at
-Rune `f968704` (it had been stale since the 2026-11-28 / v0.11 capture).
+Rune `f968704`; `start`/`start-sepia` were refreshed 2026-12-18 for the 0.16.1
+version string.
 
 | Scene | PNG | Tree | Surface |
 |---|---|---|---|

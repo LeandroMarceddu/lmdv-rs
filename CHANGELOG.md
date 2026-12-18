@@ -5,6 +5,16 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.16.1] — 2026-12-18
+
+### Added
+
+- Diagram previews in the lightbox now offer **Copy as SVG** (static SVG
+  markup on the clipboard as `image/svg+xml` plus a plain-text fallback) and
+  **Save as SVG…** (localized `.svg` default name, SVG filter, atomic worker
+  save), completing V-08 / OI-255. Picture menus stay PNG-only. No locale keys
+  or Rune changes were needed.
+
 ## [0.16.0] — 2026-12-15
 
 ### Changed

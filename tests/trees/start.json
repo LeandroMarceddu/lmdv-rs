@@ -811,7 +811,7 @@
                                                                       66.8,
                                                                       12.0
                                                                     ],
-                                                                    "name": "Dec 5, 2026",
+                                                                    "name": "Dec 8, 2026",
                                                                     "role": "label"
                                                                   }
                                                                 ],
@@ -891,7 +891,7 @@
                                                               12.0
                                                             ],
                                                             "key": "start-version",
-                                                            "name": "Version 0.16.0",
+                                                            "name": "Version 0.16.1",
                                                             "role": "label"
                                                           },
                                                           {
@@ -4365,7 +4365,7 @@
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "Dec 5, 2026",
+      "text": "Dec 8, 2026",
       "textSize": [
         66.77,
         12.0
@@ -4585,7 +4585,7 @@
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "Version 0.16.0",
+      "text": "Version 0.16.1",
       "textSize": [
         78.94,
         12.0
