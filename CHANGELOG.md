@@ -5,6 +5,33 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Added
+
+- Inline SVG now supports safe `<style>`/inline CSS for presentation paint,
+  compound/class/id/tag selectors with cascade/inheritance, `<symbol>` and
+  nested `<svg>` with `<use>` width/height/viewBox sizing, exact affine radial
+  gradients on transformed shapes, and sampled gradient strokes preserving
+  caps/joins/dashes (bounded; midpoint fallback past budget).
+- Subtitle cues now render inline `<b>/<i>/<u>` styling and WebVTT
+  align/line/position/size placement as overlays on the video frame; multiple
+  local subtitle/caption tracks get selector chips, poster images render as
+  thumbnails/fallbacks, and HTML/EPUB exports embed local `<track>` files
+  (data URIs in HTML, media files + manifest entries in EPUB).
+- `<sub>`/`<sup>` now shift their baseline through Rune's
+  `span_baseline_offset` (raised superscript, lowered subscript) instead of
+  shrink-only glyphs.
+- Ctrl/Cmd+click multi-caret now works in every app text field.
+
+### Changed
+
+- Rename/move link scanning covers the folder browser root (when the document
+  is inside it), the source and destination folders and open-document folders,
+  in addition to open documents; each root is bounded to 4,000 Markdown files.
+- Folder-wide replacement and search behavior documented limits; accepted
+  residuals for SVG (`clip-path`/masks, radial focal offsets, spread repeat/
+  reflect, external/linked CSS) and subtitles (cue classes/animations/vertical
+  writing, SRT positioning) remain tracked in OI-257/OI-258.
+
 ## [0.17.0] — 2026-12-18
 
 ### Added

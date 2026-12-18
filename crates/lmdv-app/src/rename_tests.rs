@@ -370,6 +370,39 @@ fn link_rewrites_preserve_crlf_for_open_and_folder_files() {
 }
 
 #[test]
+fn rename_rewrites_links_across_the_browser_root_and_destination_folder() {
+    let temp = TempDir::new().unwrap();
+    let target = write(&temp.path().join("src/target.md"), "# Target\n");
+    let dest_link = write(&temp.path().join("dest/link.md"), "# Dest\n\n[t](../src/target.md)\n");
+    let notes_link = write(&temp.path().join("notes/other.md"), "# Notes\n\n[t](../src/target.md)\n");
+    let mut state = window(&temp);
+    state.set_browser_root(temp.path().to_path_buf());
+    open_file(&mut state, target.clone());
+
+    submit(&mut state, "renamed.md", &temp.path().join("dest").display().to_string());
+    wait_confirm(&mut state);
+    let confirm = match state.ui.rename.as_ref() {
+        Some(RenameDialog::Confirm(confirm)) => confirm.clone(),
+        _ => unreachable!(),
+    };
+    assert!(
+        confirm.affected.iter().any(|entry| entry.path == dest_link),
+        "the destination-folder file linking the moved document is found: {:?}",
+        confirm.affected
+    );
+    assert!(
+        confirm.affected.iter().any(|entry| entry.path == notes_link),
+        "files elsewhere under the browser root are scanned: {:?}",
+        confirm.affected
+    );
+    state.confirm_rename();
+    wait_done(&mut state);
+    assert_eq!(std::fs::read_to_string(&dest_link).unwrap(), "# Dest\n\n[t](renamed.md)\n");
+    assert_eq!(std::fs::read_to_string(&notes_link).unwrap(), "# Notes\n\n[t](../dest/renamed.md)\n");
+    assert!(temp.path().join("dest/renamed.md").is_file());
+}
+
+#[test]
 fn dirty_affected_document_is_listed_and_only_saved_after_continue() {
     let temp = TempDir::new().unwrap();
     let target = write(&temp.path().join("target.md"), "# Target\n");

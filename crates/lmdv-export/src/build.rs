@@ -35,6 +35,8 @@ const MATH_SIZE: f32 = 16.0;
 const MATH_COLOR: [u8; 4] = [31, 35, 40, 255];
 /// The largest data URI image the exporter decodes on its own.
 const MAX_DATA_IMAGE: usize = 8 * 1024 * 1024;
+/// The largest local subtitle/caption track the exporter embeds on its own.
+const MAX_SUBTITLE: usize = 2 * 1024 * 1024;
 
 /// Builds the model.
 pub(crate) fn build(doc: &MdDoc, opts: &ExportOptions, assets: &dyn AssetResolver) -> Result<ExportDoc, ExportError> {
@@ -762,7 +764,8 @@ impl<'a> Builder<'a> {
 
     /// Prepares an allowed HTML subtree: pictures are collapsed to one source,
     /// images become asset ids, media sources become local file URLs or plain
-    /// links, and source/track children are dropped.
+    /// links, local subtitle/caption tracks become data URIs, and other
+    /// source/track children are dropped.
     fn prepare_html(&mut self, node: &HtmlNode) -> Result<HtmlNode, ExportError> {
         let mut node = node.clone();
         self.prepare_node(&mut node)?;
@@ -781,7 +784,11 @@ impl<'a> Builder<'a> {
             }
             HtmlTag::Video | HtmlTag::Audio => {
                 self.prepare_media(node);
-                self.prepare_children(node)
+                if node.attr("src").is_some_and(|src| src.starts_with("file:///")) {
+                    self.prepare_media_children(node)
+                } else {
+                    self.prepare_children(node)
+                }
             }
             HtmlTag::A => {
                 let href = node.attr("href").map(str::to_owned);
@@ -820,6 +827,68 @@ impl<'a> Builder<'a> {
         }
         node.children = children;
         Ok(())
+    }
+
+    /// Prepares the children of a media element that will be emitted: direct
+    /// local subtitle/caption `<track>` children stay as self-contained tracks;
+    /// other source/track children keep being dropped.
+    fn prepare_media_children(&mut self, node: &mut HtmlNode) -> Result<(), ExportError> {
+        let old = std::mem::take(&mut node.children);
+        let mut children = Vec::with_capacity(old.len());
+        for child in old {
+            match child {
+                HtmlChild::Node(child) if child.tag == HtmlTag::Track => {
+                    if let Some(track) = self.prepare_track(&child) {
+                        children.push(HtmlChild::Node(track));
+                    }
+                }
+                HtmlChild::Node(mut child) => {
+                    if matches!(child.tag, HtmlTag::Source | HtmlTag::Track) {
+                        continue;
+                    }
+                    self.prepare_node(&mut child)?;
+                    if is_empty_html(&child) {
+                        continue;
+                    }
+                    children.push(HtmlChild::Node(child));
+                }
+                HtmlChild::Text(text) => children.push(HtmlChild::Text(text)),
+            }
+        }
+        node.children = children;
+        Ok(())
+    }
+
+    /// Keeps only local subtitle/caption `<track>` children the resolver can
+    /// supply, embedding their bytes as a data URI and dropping every other
+    /// attribute.
+    fn prepare_track(&mut self, node: &HtmlNode) -> Option<HtmlNode> {
+        let kind = node.attr("kind").map(str::trim).unwrap_or_default();
+        if !(kind.is_empty() || kind.eq_ignore_ascii_case("subtitles") || kind.eq_ignore_ascii_case("captions")) {
+            return None;
+        }
+        let src = local_subtitle_src(node.attr("src")?)?;
+        let asset = self.resolver.subtitle(src)?;
+        let mime = subtitle_mime(asset.mime)?;
+        if asset.bytes.is_empty() || asset.bytes.len() > MAX_SUBTITLE {
+            return None;
+        }
+        let payload = base64::engine::general_purpose::STANDARD.encode(&asset.bytes);
+        let mut attrs = Vec::new();
+        if !kind.is_empty() {
+            attrs.push(("kind".to_owned(), kind.to_ascii_lowercase()));
+        }
+        attrs.push(("src".to_owned(), format!("data:{mime};base64,{payload}")));
+        if let Some(lang) = node.attr("srclang").map(str::trim).filter(|value| !value.is_empty()) {
+            attrs.push(("srclang".to_owned(), lang.to_owned()));
+        }
+        if let Some(label) = node.attr("label").map(str::trim).filter(|value| !value.is_empty()) {
+            attrs.push(("label".to_owned(), label.to_owned()));
+        }
+        if let Some(default) = node.attr("default") {
+            attrs.push(("default".to_owned(), default.to_owned()));
+        }
+        Some(HtmlNode { tag: HtmlTag::Track, attrs, children: Vec::new(), srcset: Vec::new() })
     }
 
     fn prepare_img(&mut self, node: &mut HtmlNode) {
@@ -1054,6 +1123,71 @@ fn is_remote_asset(src: &str) -> bool {
     }
     crate::link::scheme(src)
         .is_some_and(|scheme| !scheme.eq_ignore_ascii_case("file") && !scheme.eq_ignore_ascii_case("data"))
+}
+
+/// The local document-relative spelling of a `<track src>`, or `None` for an
+/// empty source, a `data:`/`file:`/other scheme, a network/device spelling, an
+/// absolute path or a `..` that climbs out of the document folder.
+fn local_subtitle_src(src: &str) -> Option<&str> {
+    let src = src.trim();
+    if src.is_empty() || src.chars().any(char::is_control) {
+        return None;
+    }
+    if is_remote_asset(src) || crate::link::scheme(src).is_some() {
+        return None;
+    }
+    let (path, _) = lmdv_md::url_path_and_fragment(src);
+    if !is_relative_local_track_path(path) {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(path);
+    if !is_relative_local_track_path(&decoded) {
+        return None;
+    }
+    Some(src)
+}
+
+/// Whether a URL path is a non-empty relative local path that never climbs
+/// above its starting folder.
+fn is_relative_local_track_path(path: &str) -> bool {
+    let path = path.trim();
+    if path.is_empty() || path.chars().any(char::is_control) {
+        return false;
+    }
+    if path.starts_with('/') || path.starts_with('\\') || path.starts_with("//") {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
+    if crate::link::scheme(path).is_some() {
+        return false;
+    }
+    let mut depth = 0usize;
+    for component in path.split(['/', '\\']) {
+        match component {
+            "" | "." => {}
+            ".." => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            _ => depth += 1,
+        }
+    }
+    depth > 0
+}
+
+/// Maps a resolver MIME type to the subtitle types the exporter embeds.
+fn subtitle_mime(mime: &str) -> Option<&'static str> {
+    let mime = mime.split(';').next().unwrap_or_default().trim();
+    match mime.to_ascii_lowercase().as_str() {
+        "text/vtt" => Some("text/vtt"),
+        "application/x-subrip" => Some("application/x-subrip"),
+        _ => None,
+    }
 }
 
 /// Maps a resolver MIME type to the static types the exporter embeds.

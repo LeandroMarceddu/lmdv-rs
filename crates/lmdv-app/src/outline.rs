@@ -636,6 +636,7 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
                     tx.focus("outline-filter", false);
                 })
                 .build(kit)
+                .multi_caret_click(rune::MultiCaretClick::Primary)
                 .key("outline-filter"),
         );
     }

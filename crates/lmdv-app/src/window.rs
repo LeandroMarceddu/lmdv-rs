@@ -2973,6 +2973,22 @@ impl WindowState {
     }
 
     /// Validates the name and target path and starts the worker link scan.
+    /// The folder browser root (or its git worktree root) that contains
+    /// `old_path`, used to widen the rename link scan beyond the file's own
+    /// folder. `None` falls back to the source/destination/open-document folders.
+    fn rename_scan_root(&self, old_path: &Path) -> Option<PathBuf> {
+        let old_abs = lmdv_io::absolute_lexical(old_path);
+        let candidates =
+            [self.browser.git_root.as_deref(), self.browser.canonical_root.as_deref(), self.browser.root.as_deref()];
+        for root in candidates.into_iter().flatten() {
+            let root_abs = lmdv_io::absolute_lexical(root);
+            if old_abs.starts_with(&root_abs) {
+                return Some(root_abs);
+            }
+        }
+        None
+    }
+
     pub(crate) fn submit_rename_form(&mut self) {
         let Some(RenameDialog::Form(form)) = self.ui.rename.as_ref() else { return };
         if form.scanning {
@@ -2994,7 +3010,16 @@ impl WindowState {
         };
         let open_paths = self.rename_open_documents().into_iter().map(|(_, path)| path).collect();
         let aliases = rename_wiki_aliases(&old_path);
-        let job = self.shared.jobs().prepare_rename(self.worker.clone(), doc, old_path, target, open_paths, aliases);
+        let scan_root = self.rename_scan_root(&old_path);
+        let job = self.shared.jobs().prepare_rename(
+            self.worker.clone(),
+            doc,
+            old_path,
+            target,
+            open_paths,
+            aliases,
+            scan_root,
+        );
         if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
             form.scanning = true;
             form.scan_job = Some(job);

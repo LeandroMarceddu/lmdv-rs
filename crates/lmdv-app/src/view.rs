@@ -2287,6 +2287,7 @@ fn find_bar(tab: &Tab, state: &WindowState, kit: &Kit) -> El {
     let find = &editor.find;
     let bar = &tab.view.find_bar;
     let query = text_input(&bar.query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(crate::edit_ui::FIND_QUERY_KEY)
         .single_line()
         .label(lmdv_i18n::t!("cm.find"))
@@ -2365,6 +2366,7 @@ fn find_bar(tab: &Tab, state: &WindowState, kit: &Kit) -> El {
     let mut stack = col().key("find-bar").w_full().fill(c.layer_01).child(query_row);
     if find.replace_open {
         let replace = text_input(&bar.replace, kit.ty.ui)
+            .multi_caret_click(rune::MultiCaretClick::Primary)
             .key(crate::edit_ui::FIND_REPLACE_KEY)
             .single_line()
             .label(lmdv_i18n::t!("cm.replace"))
@@ -2453,6 +2455,7 @@ fn find_option_button(
 fn goto_line_bar(goto: &GotoLine, kit: &Kit) -> El {
     let c = &kit.c;
     let field = text_input(&goto.input, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(crate::edit_ui::GOTO_FIELD_KEY)
         .single_line()
         .label(lmdv_i18n::t!("cm.gotoLine"))
@@ -2881,6 +2884,7 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
     let c = &kit.c;
     let find = &tab.view.reader_find;
     let query = text_input(&find.query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(READER_FIND_QUERY_KEY)
         .single_line()
         .label(lmdv_i18n::t!("cm.find"))
@@ -3585,6 +3589,7 @@ fn content_search_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Ki
     let c = &kit.c;
     let Some(panel) = state.ui.content_search.as_ref() else { return };
     let field = text_input(&state.content_search_query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key("content-search-input")
         .single_line()
         .label(lmdv_i18n::t!("content.title"))
@@ -3994,6 +3999,7 @@ fn annotation_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
     let Some(target) = state.ui.annotation.as_ref() else { return };
     let note = text_input(&state.annotation_note, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key("annotation-note")
         .label(lmdv_i18n::t!("ann.note"))
         .placeholder(lmdv_i18n::t!("ann.hint"), c.text_faint)
@@ -4044,6 +4050,7 @@ fn bookmark_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
         .on_close(|state: &mut WindowState| state.close_bookmark_dialog());
     if panel.action == crate::window::BookmarkAction::Add {
         let name = text_input(&state.bookmark_name, kit.ty.ui)
+            .multi_caret_click(rune::MultiCaretClick::Primary)
             .key("bookmark-name-input")
             .single_line()
             .label(lmdv_i18n::t!("bookmark.name"))
@@ -4123,6 +4130,7 @@ fn workspaces_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
         WorkspaceAction::Delete => lmdv_i18n::t!("workspace.deleteTitle"),
     };
     let name = text_input(&state.workspace_name, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key("workspace-name-input")
         .single_line()
         .label(lmdv_i18n::t!("workspace.name"))
@@ -4203,6 +4211,7 @@ fn rename_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     match dialog {
         crate::window::RenameDialog::Form(form) => {
             let name = text_input(&state.rename_name, kit.ty.ui)
+                .multi_caret_click(rune::MultiCaretClick::Primary)
                 .key(RENAME_NAME_KEY)
                 .single_line()
                 .label(lmdv_i18n::t!("rename.name"))
@@ -4210,6 +4219,7 @@ fn rename_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .on_edit(|state: &mut WindowState| &mut state.rename_name)
                 .on_input_key(|state: &mut WindowState, event, tx| state.rename_input_key(event, tx));
             let folder = text_input(&state.rename_folder, kit.ty.ui)
+                .multi_caret_click(rune::MultiCaretClick::Primary)
                 .key(RENAME_FOLDER_KEY)
                 .single_line()
                 .label(lmdv_i18n::t!("rename.folder"))
@@ -4377,6 +4387,7 @@ fn bulk_replace_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
     let busy = state.bulk.writing;
     let find = text_input(&state.bulk_query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(BULK_FIND_KEY)
         .single_line()
         .label(lmdv_i18n::t!("bulk.find"))
@@ -4387,6 +4398,7 @@ fn bulk_replace_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
         .on_input_change(|state: &mut WindowState, _| state.bulk_fields_changed())
         .on_input_key(|state: &mut WindowState, event, tx| state.bulk_input_key(event, tx));
     let replace = text_input(&state.bulk_replace, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(BULK_REPLACE_KEY)
         .single_line()
         .label(lmdv_i18n::t!("bulk.replace"))

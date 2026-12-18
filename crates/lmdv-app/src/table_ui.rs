@@ -217,6 +217,7 @@ fn preview_panel(preview: &TablePreview, kit: &Kit, width: f32, height: f32, sor
         .child(close);
 
     let filter = text_input(&preview.query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(TABLE_PREVIEW_FILTER_KEY)
         .single_line()
         .label(lmdv_i18n::t!("zoom.filter"))
@@ -708,6 +709,8 @@ fn grid_column_index(col_id: &str) -> Option<usize> {
 /// `GridEditState` buffer, with app-owned undo/redo and grid copy/cut keys.
 fn grid_cell_editor(coord: CellCoord, editor: &TextEdit, kit: &Kit) -> El {
     text_input(editor, scaled(kit.ty.text_small, 1.0))
+        .multi_caret_click(rune::MultiCaretClick::Primary)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .single_line()
         .label(TableGrid::cell_label(coord.row, coord.col))
         .w_full()
@@ -771,6 +774,7 @@ pub(crate) fn tools_overlay(state: &WindowState, kit: &Kit, layer: &mut Vec<El>)
         .build(kit)
         .key("table-tools-reset");
     let tsv = text_input(&tools.tsv, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key("table-tools-tsv")
         .label(lmdv_i18n::t!("table.pasteTsv"))
         .placeholder(lmdv_i18n::t!("table.tsvHint"), c.text_faint)

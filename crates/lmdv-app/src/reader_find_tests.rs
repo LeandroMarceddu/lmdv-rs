@@ -59,6 +59,36 @@ fn active_tab(state: &WindowState) -> &Tab {
 }
 
 #[test]
+fn modifier_click_adds_a_second_caret_in_the_reader_find_field() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Find", "alpha beta gamma\n");
+    state.show_reader_find("alpha beta gamma");
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    runtime.frame(1.0 / 60.0);
+    let rect = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(crate::reader_find::READER_FIND_QUERY_KEY))
+        .expect("the reading find query field");
+    let left = rect.rect[0] + rect.inset[0];
+    let width = (rect.rect[2] - rect.inset[0] - rect.inset[2]).max(1.0);
+    let y = rect.rect[1] + rect.inset[1] + 8.0;
+    for (fraction, mods) in [(0.2, Mods::default()), (0.7, Mods { ctrl: true, cmd: true, ..Mods::default() })] {
+        let x = left + width * fraction;
+        runtime.physical_input(rune::PhysicalInput::Modifiers(mods));
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
+        runtime.frame(1.0 / 60.0);
+    }
+    let carets = active_tab(&runtime.state).view.reader_find.query.carets();
+    assert_eq!(carets.len(), 2, "Ctrl+click also adds a caret in non-editor fields: {carets:?}");
+}
+
+#[test]
 fn matching_is_case_insensitive_plain_and_in_document_order() {
     let doc = lmdv_md::parse(
         "# Akeneo\n\nAkeneo and akeneo.\n\n| Field | Value |\n| --- | --- |\n| Akeneo | x |\n\n**Akeneo** works.\n",

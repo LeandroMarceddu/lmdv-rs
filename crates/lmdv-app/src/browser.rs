@@ -2148,7 +2148,7 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
     if !state.browser_search.text.is_empty() {
         search = search.clear_button();
     }
-    let search = search.build(kit).key(BROWSER_SEARCH_KEY);
+    let search = search.build(kit).multi_caret_click(rune::MultiCaretClick::Primary).key(BROWSER_SEARCH_KEY);
 
     let body = if root.is_none() {
         empty_state(
@@ -2592,6 +2592,7 @@ mod oi227_tests {
         git(&["init", "-q"]);
         git(&["config", "user.email", "test@example.invalid"]);
         git(&["config", "user.name", "Test"]);
+        git(&["config", "commit.gpgsign", "false"]);
         let nested = repo.join("sub").join("deep folder");
         std::fs::create_dir_all(&nested).unwrap();
         let file = nested.join("note.md");

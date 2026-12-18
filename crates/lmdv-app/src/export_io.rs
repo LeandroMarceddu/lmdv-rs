@@ -163,6 +163,53 @@ pub(crate) fn reveal_path(path: &Path) -> Result<(), String> {
     lmdv_io::reveal_in_file_manager(path).map_err(|error| error.to_string())
 }
 
+/// The largest subtitle track exported: 2 MiB, matching the reader's track cap.
+const MAX_SUBTITLE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Resolves a local document-relative `<track>` source through the path policy
+/// and returns its bytes with a static subtitle MIME type.
+///
+/// Only local relative paths under `root` are read: network, device, absolute,
+/// escaping and `data:` sources answer `None`. WebVTT is detected by `.vtt`
+/// extension or a `WEBVTT` header; SubRip requires `.srt`.
+pub(crate) fn subtitle_asset(root: &Path, src: &str) -> Option<ExportedAsset> {
+    let src = src.trim();
+    if src.is_empty() || src.chars().any(char::is_control) {
+        return None;
+    }
+    if src.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:")) {
+        return None;
+    }
+    let path = crate::media::resolve_local_src(root, src)?;
+    let mut policy = PathPolicy::new(root);
+    policy.max_bytes = MAX_SUBTITLE_BYTES;
+    let (resolved, bytes) = policy.read_asset(&path).ok()?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_SUBTITLE_BYTES {
+        return None;
+    }
+    let mime = subtitle_mime(&resolved.path, &bytes)?;
+    Some(ExportedAsset::new(mime, bytes))
+}
+
+/// The static MIME type for a local subtitle file: `.vtt` or a `WEBVTT` header
+/// is WebVTT, `.srt` is SubRip, anything else is refused.
+fn subtitle_mime(path: &Path, bytes: &[u8]) -> Option<&'static str> {
+    let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("vtt") => Some("text/vtt"),
+        Some("srt") => Some("application/x-subrip"),
+        _ if has_webvtt_header(bytes) => Some("text/vtt"),
+        _ => None,
+    }
+}
+
+/// Whether `bytes` begin with a WebVTT header line (`WEBVTT` followed by a
+/// space, tab, newline or end of file, optionally after a UTF-8 BOM).
+fn has_webvtt_header(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    bytes.starts_with(b"WEBVTT") && bytes.get(6).is_none_or(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+}
+
 /// Resolves a local picture through the document's path policy and returns its
 /// bytes and MIME type. Network URLs, `data:` URIs and pictures outside the
 /// document folder are refused; a Mermaid diagram is serialized to static SVG.
@@ -206,6 +253,10 @@ impl AssetResolver for ExportAssets {
 
     fn diagram(&self, source: &str) -> Option<ExportedAsset> {
         Some(ExportedAsset::new("image/svg+xml", diagram_svg(source)?))
+    }
+
+    fn subtitle(&self, src: &str) -> Option<ExportedAsset> {
+        subtitle_asset(self.root.as_deref()?, src)
     }
 }
 
@@ -261,5 +312,45 @@ mod tests {
         assert_eq!(mime_for(&avif, Path::new("picture")), "image/avif");
         assert_eq!(mime_for(&avif, Path::new("picture.avif")), "image/avif");
         assert!(!is_avif(b"\x89PNG\r\n\x1a\n"), "a PNG is not an AVIF");
+    }
+
+    #[test]
+    fn export_assets_resolve_local_subtitle_tracks_and_refuse_others() {
+        let dir = tempfile::tempdir().expect("temp folder");
+        std::fs::write(dir.path().join("en.vtt"), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n").unwrap();
+        std::fs::write(dir.path().join("fr.srt"), "1\n00:00:01,000 --> 00:00:02,000\nSalut\n").unwrap();
+        std::fs::write(dir.path().join("captions"), "WEBVTT\n").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "not subtitles\n").unwrap();
+        std::fs::write(dir.path().join("empty.vtt"), "").unwrap();
+        let source = dir.path().join("notes.md");
+        let assets = ExportAssets::for_source(Some(&source));
+
+        let vtt = assets.subtitle("en.vtt").expect("a local WebVTT track");
+        assert_eq!(vtt.mime, "text/vtt");
+        assert!(vtt.bytes.starts_with(b"WEBVTT"));
+        let srt = assets.subtitle("./fr.srt").expect("a local SRT track");
+        assert_eq!(srt.mime, "application/x-subrip");
+        let header = assets.subtitle("captions").expect("a header-detected WebVTT track");
+        assert_eq!(header.mime, "text/vtt");
+
+        assert_eq!(assets.subtitle("notes.txt"), None);
+        assert_eq!(assets.subtitle("empty.vtt"), None);
+        assert_eq!(assets.subtitle("missing.vtt"), None);
+        for refused in [
+            "",
+            "data:text/vtt;base64,V0VCVlRU",
+            "https://example.test/en.vtt",
+            "file:///etc/passwd",
+            "/etc/passwd",
+            "../outside.vtt",
+            "%2e%2e/outside.vtt",
+            "//server/share/en.vtt",
+            r"\\server\share\en.vtt",
+            r"C:\media\en.vtt",
+        ] {
+            assert_eq!(assets.subtitle(refused), None, "{refused} must be refused");
+        }
+        let no_source = ExportAssets::for_source(None);
+        assert_eq!(no_source.subtitle("en.vtt"), None, "pasted text has no document folder");
     }
 }

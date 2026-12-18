@@ -89,6 +89,7 @@ mod theme;
 mod tests;
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::rc::Rc;
 
 use lmdv_md::MdDoc;
@@ -163,6 +164,12 @@ pub fn media_link(src: &str) -> String {
     format!("media:{src}")
 }
 
+/// The link destination that selects a subtitle/caption track by its raw index
+/// in the media element's `<track>` list.
+pub fn subtitle_track_link(src: &str, index: usize) -> String {
+    format!("subtitle-track:{src}:{index}")
+}
+
 /// Hands the renderer a picture for an image source.
 ///
 /// The app resolves the path against the document folder and its path policy
@@ -204,6 +211,63 @@ pub struct SubtitleTrack {
     pub default: bool,
 }
 
+/// An inline style inside a subtitle cue (WebVTT/SRT markup).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubtitleStyle {
+    Bold,
+    Italic,
+    Underline,
+}
+
+/// One styled byte range inside a [`SubtitleCue::text`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubtitleSpan {
+    pub range: Range<usize>,
+    pub style: SubtitleStyle,
+}
+
+/// The horizontal alignment of a subtitle cue (WebVTT `align`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubtitleAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// One active subtitle cue: its plain text, inline styling and placement
+/// settings from the WebVTT cue settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubtitleCue {
+    /// Cue text in source order (plain text; styling is in `spans`).
+    pub text: String,
+    /// Styled byte ranges in `text`.
+    pub spans: Vec<SubtitleSpan>,
+    /// Horizontal alignment; default centered.
+    pub align: SubtitleAlign,
+    /// Vertical placement as a percentage of the video frame (0 top, 100
+    /// bottom); `None` uses the renderer's default bottom placement.
+    pub line_percent: Option<f32>,
+    /// Horizontal anchor as a percentage of the frame width (0 left, 100
+    /// right); `None` follows `align`.
+    pub position_percent: Option<f32>,
+    /// Cue box width as a percentage of the frame width; `None` uses full width.
+    pub size_percent: Option<f32>,
+}
+
+impl SubtitleCue {
+    /// A centered, unstyled cue with default placement.
+    pub fn plain(text: String) -> Self {
+        Self {
+            text,
+            spans: Vec::new(),
+            align: SubtitleAlign::Center,
+            line_percent: None,
+            position_percent: None,
+            size_percent: None,
+        }
+    }
+}
+
 /// Hands the renderer a native player for a block `<video>`/`<audio>` source.
 ///
 /// The app resolves `src` against the document folder and its path policy
@@ -226,10 +290,29 @@ pub trait MediaResolver {
     fn set_subtitle_tracks(&self, _media_src: &str, _tracks: &[SubtitleTrack]) {}
 
     /// The active subtitle cue texts for `media_src` at `time_secs`, in cue
-    /// order. The renderer joins non-empty entries with a newline below the
-    /// native video frame; an empty result draws no subtitle element.
+    /// order. Kept for resolvers that only return plain text; the renderer
+    /// uses [`MediaResolver::active_subtitle_cues`] for styling and placement.
     fn active_subtitle(&self, _media_src: &str, _time_secs: f64) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The active styled subtitle cues for `media_src` at `time_secs`, in cue
+    /// order. The default wraps non-empty [`MediaResolver::active_subtitle`]
+    /// lines in plain centered cues, so a resolver can implement either method.
+    fn active_subtitle_cues(&self, media_src: &str, time_secs: f64) -> Vec<SubtitleCue> {
+        self.active_subtitle(media_src, time_secs)
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .map(SubtitleCue::plain)
+            .collect()
+    }
+
+    /// The raw index (into the track slice passed to
+    /// [`MediaResolver::set_subtitle_tracks`]) of the currently active
+    /// subtitle/caption track, when known. The renderer uses it to mark the
+    /// selected track chip.
+    fn selected_subtitle_track(&self, _media_src: &str) -> Option<usize> {
+        None
     }
 }
 

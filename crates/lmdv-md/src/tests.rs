@@ -1819,6 +1819,184 @@ fn inline_svg_keeps_defs_use_and_gradient_definitions() {
 }
 
 #[test]
+fn svg_style_subset_sanitizes_css_attributes_and_classes() {
+    let doc = doc(concat!(
+        "<div><svg viewBox=\"0 0 40 40\">",
+        "<style>",
+        "/* safe comment */ ",
+        "rect { fill: #00ff00; stroke: url(#g); stroke-width: 2 }",
+        ".hot, .warm { fill: #ff0000; }",
+        "#special { stroke: #0000ff }",
+        "@import url(https://evil.test/x.css);",
+        ".danger { fill: url(https://evil.test/p.svg); stroke: expression(alert(1)); behavior: url(x) }",
+        ".escape { fill: \\75 rl(#g) }",
+        ".bad:hover { fill: red }",
+        "stop.s0 { stop-color: #ff0000 }",
+        "</style>",
+        "<linearGradient id=\"g\"><stop offset=\"0\" class=\"s0\" style=\"stop-opacity: 0.5\"/>",
+        "<stop offset=\"1\" stop-color=\"blue\"/></linearGradient>",
+        "<rect id=\"special\" class=\"hot big ok!bad\" ",
+        "style=\"fill: #123456; stroke: url(https://evil.test/x); stroke-width: 3\" onclick=\"evil()\"/>",
+        "<script>alert(1)</script>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = child_node(fragment, "svg").expect("svg");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    let style = marked
+        .iter()
+        .find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("style"))
+        .expect("an SVG style node survives");
+    let css = style.text();
+    assert!(css.contains("rect { fill:#00ff00;stroke:url(#g);stroke-width:2 }"), "safe rule: {css:?}");
+    assert!(css.contains(".hot, .warm { fill:#ff0000 }"), "comma group: {css:?}");
+    assert!(css.contains("#special { stroke:#0000ff }"), "id selector: {css:?}");
+    assert!(css.contains("stop.s0 { stop-color:#ff0000 }"), "compound selector: {css:?}");
+    assert!(!css.contains("@import"), "at-rules are dropped: {css:?}");
+    assert!(!css.contains("evil.test"), "external URLs are refused: {css:?}");
+    assert!(!css.contains("expression") && !css.contains("behavior"), "unsafe CSS is refused: {css:?}");
+    assert!(!css.contains("\\\\75") && !css.contains("75 rl"), "CSS escapes are refused: {css:?}");
+    assert!(!css.contains(":hover") && !css.contains("/*"), "unsupported selectors/comments do not leak: {css:?}");
+
+    let gradient =
+        marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("lineargradient")).expect("gradient");
+    assert_eq!(gradient.attr("id"), Some("g"));
+    let stops: Vec<&HtmlNode> =
+        marked.iter().filter(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("stop")).collect();
+    assert_eq!(stops.len(), 2);
+    assert_eq!(stops[0].attr("class"), Some("s0"));
+    assert_eq!(stops[0].attr("style"), Some("stop-opacity:0.5"));
+    assert_eq!(stops[1].attr("stop-color"), Some("blue"));
+
+    let rect = marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("rect")).expect("rect");
+    assert_eq!(rect.attr("id"), Some("special"));
+    assert_eq!(rect.attr("class"), Some("hot big"), "unsafe class tokens are dropped");
+    assert_eq!(rect.attr("style"), Some("fill:#123456;stroke-width:3"), "inline style is sanitized");
+    assert!(rect.attr("onclick").is_none(), "event handlers never survive");
+    let mut scripts = Vec::new();
+    collect_tag(fragment, "script", &mut scripts);
+    assert!(scripts.is_empty(), "script elements stay escaped/dropped");
+}
+
+#[test]
+fn svg_malicious_stylesheets_and_inline_styles_are_refused() {
+    let doc = doc(concat!(
+        "<div><svg viewBox=\"0 0 10 10\">",
+        "<style>@import url(https://evil.test/x.css);</style>",
+        "<rect width=\"5\" height=\"5\" ",
+        "style=\"fill: url(https://evil.test/p.svg); stroke: expression(alert(1))\"/>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = child_node(fragment, "svg").expect("svg");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    assert!(
+        marked.iter().all(|node| node.attr(crate::html::SVG_SHAPE_ATTR) != Some("style")),
+        "a stylesheet with only unsafe at-rules is dropped: {marked:?}"
+    );
+    let rect = marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("rect")).expect("rect");
+    assert!(rect.attr("style").is_none(), "an all-unsafe inline style attribute is dropped");
+    assert!(!svg.text().contains("evil.test"));
+    assert!(!svg.text().contains("expression"));
+}
+
+#[test]
+fn svg_style_is_dropped_inside_inline_svg_without_css_text_leak() {
+    let parsed = doc(concat!(
+        "Before <svg viewBox=\"0 0 10 10\"><style>rect { fill: red }</style>",
+        "<rect width=\"10\" height=\"10\"/></svg> after\n",
+    ));
+    let Block::Para(inline) = &parsed.blocks[0] else { panic!("para: {:?}", parsed.blocks[0]) };
+    assert_eq!(inline.text, format!("Before {} after", crate::model::OBJECT_CHAR));
+    let object = inline
+        .objects
+        .iter()
+        .find_map(|object| object.html.as_ref().filter(|node| node.tag == HtmlTag::Svg))
+        .expect("inline svg object");
+    let mut marked = Vec::new();
+    marked_svg_nodes(object, &mut marked);
+    let style = marked
+        .iter()
+        .find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("style"))
+        .expect("the inline svg stylesheet survives inside the object tree");
+    assert!(style.text().contains("rect { fill:red }"), "sanitized CSS: {:?}", style.text());
+    // A top-level raw `<style>` still follows GitHub's tagfilter.
+    let top = doc("<style>body { color: red }</style>\n");
+    let Block::HtmlBlock(node) = &top.blocks[0] else { panic!("html block: {:?}", top.blocks[0]) };
+    assert!(node.text().contains("<style>"), "prose style is shown literally: {:?}", node.text());
+}
+
+#[test]
+fn svg_symbols_and_root_class_style_are_preserved() {
+    let doc = doc(concat!(
+        "<div><svg viewBox=\"0 0 20 20\" id=\"root\" class=\"root good\" style=\"fill: red\">",
+        "<defs><symbol id=\"sym\" viewBox=\"0 0 10 10\" preserveAspectRatio=\"xMinYMin meet\">",
+        "<rect width=\"10\" height=\"10\" class=\"a b\"/></symbol></defs>",
+        "<use href=\"#sym\" x=\"1\" y=\"2\" width=\"5\" height=\"6\"/>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = child_node(fragment, "svg").expect("svg");
+    assert_eq!(svg.attr("id"), Some("root"), "root SVG ids stay un-namespaced for internal CSS/refs");
+    assert_eq!(svg.attr("class"), Some("root good"));
+    assert_eq!(svg.attr("style"), Some("fill:red"));
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    let symbol = marked
+        .iter()
+        .find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("symbol"))
+        .expect("symbol is allowlisted inside svg");
+    assert_eq!(symbol.attr("id"), Some("sym"));
+    assert_eq!(symbol.attr("viewbox"), Some("0 0 10 10"));
+    assert_eq!(symbol.attr("preserveaspectratio"), Some("xMinYMin meet"));
+    let rect = marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("rect")).expect("symbol child");
+    assert_eq!(rect.attr("class"), Some("a b"));
+    let use_node = marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("use")).expect("use");
+    assert_eq!(use_node.attr("width"), Some("5"));
+    assert_eq!(use_node.attr("height"), Some("6"));
+}
+
+#[test]
+fn svg_css_rule_and_length_limits_hold() {
+    let mut rules = String::new();
+    for index in 0..80 {
+        rules.push_str(&format!(".c{index} {{ fill: #ff0000 }}\n"));
+    }
+    let source =
+        format!("<div><svg viewBox=\"0 0 10 10\"><style>{rules}</style><rect width=\"5\" height=\"5\"/></svg></div>\n");
+    let parsed = doc(&source);
+    let Block::HtmlBlock(fragment) = &parsed.blocks[0] else { panic!("html block") };
+    let svg = child_node(fragment, "svg").expect("svg");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    let style = marked.iter().find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("style")).expect("style");
+    assert_eq!(style.text().matches('{').count(), 64, "stylesheet rules are capped at 64");
+
+    let huge =
+        format!("<div><svg viewBox=\"0 0 10 10\"><style>{}</style></svg></div>\n", ".a { fill: red } ".repeat(800));
+    let parsed = doc(&huge);
+    let Block::HtmlBlock(fragment) = &parsed.blocks[0] else { panic!("html block") };
+    let svg = child_node(fragment, "svg").expect("svg");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    assert!(
+        marked.iter().all(|node| node.attr(crate::html::SVG_SHAPE_ATTR) != Some("style")),
+        "an oversized stylesheet is dropped"
+    );
+}
+
+#[test]
 fn entity_and_escape_boundaries_map_back_to_their_source_spelling() {
     let source = "A &amp; B \\*C\\* &copy; D\n";
     let doc = doc(source);

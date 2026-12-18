@@ -3,7 +3,10 @@
 //! Raw HTML is parsed with html5ever into a throwaway tree, then converted to
 //! [`HtmlNode`] with an allowlist: unknown tags keep their children as text,
 //! `script`/`style`/`iframe`/`object`/`embed`/`noscript` drop the element and
-//! its content, and no attribute outside the security list survives.
+//! its content, and no attribute outside the security list survives. Inside
+//! `<svg>`, a `<style>` element and inline `style` attributes keep only a
+//! bounded, safe subset of SVG presentation declarations (never scripts,
+//! `@import`, CSS escapes or non-local URLs).
 
 use std::borrow::Cow;
 
@@ -38,6 +41,8 @@ const SVG_ELEMENTS: &[&str] = &[
     "g",
     "defs",
     "use",
+    "symbol",
+    "svg",
     "lineargradient",
     "radialgradient",
     "stop",
@@ -46,8 +51,8 @@ pub(crate) const SVG_SHAPE_ATTR: &str = "data-lmdv-shape";
 
 /// Geometry, paint and gradient-definition attributes that may survive on an
 /// SVG shape or definition. Event handlers, URLs other than local `#id`/SVG
-/// link references, and arbitrary style are refused; long path/point lists are
-/// capped below.
+/// link references, CSS escapes and non-local `url()` paint servers are
+/// refused; long path/point lists and CSS are capped below.
 const SVG_ATTRS: &[&str] = &[
     "x",
     "y",
@@ -79,7 +84,9 @@ const SVG_ATTRS: &[&str] = &[
     "stroke-opacity",
     "stroke-linecap",
     "stroke-linejoin",
+    "stroke-miterlimit",
     "stroke-dasharray",
+    "stroke-dashoffset",
     "viewbox",
     "preserveaspectratio",
     "color",
@@ -89,19 +96,56 @@ const SVG_ATTRS: &[&str] = &[
     "stop-opacity",
 ];
 
-/// Escape the `<` of GitHub-filtered tags.
+/// CSS limits for the SVG `<style>` subset. Rules, selectors, declarations and
+/// values are bounded so a hostile sheet cannot grow the tree or work per node.
+const MAX_SVG_CSS_BYTES: usize = 8192;
+const MAX_SVG_CSS_RULES: usize = 64;
+const MAX_SVG_CSS_DECLARATIONS: usize = 256;
+const MAX_SVG_CSS_RULE_DECLARATIONS: usize = 32;
+const MAX_SVG_CSS_VALUE_LEN: usize = 128;
+const MAX_SVG_CSS_SELECTOR_LEN: usize = 128;
+const MAX_SVG_CSS_SELECTOR_PARTS: usize = 8;
+const MAX_SVG_CLASS_TOKENS: usize = 16;
+const MAX_SVG_CLASS_LEN: usize = 64;
+
+/// The presentation properties the SVG CSS subset may set. Both declarations
+/// and presentation attributes share this list.
+const SVG_CSS_PROPERTIES: &[&str] = &[
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "fill-rule",
+    "opacity",
+    "fill-opacity",
+    "stroke-opacity",
+    "stop-color",
+    "stop-opacity",
+    "color",
+];
+
+/// Escape the `<` of GitHub-filtered tags. Inside an open `<svg>` element the
+/// `<style>` tag is left for the SVG subtree converter, which keeps only its
+/// bounded safe CSS subset; every other filtered tag (scripts included) is
+/// still escaped everywhere.
 pub(crate) fn tagfilter(text: &str) -> Cow<'_, str> {
     let bytes = text.as_bytes();
     let mut out: Option<String> = None;
     let mut copied = 0;
     let mut index = 0;
+    let mut svg_depth = 0usize;
     while index < bytes.len() {
         if bytes[index] != b'<' {
             index += 1;
             continue;
         }
         let mut name_start = index + 1;
-        if bytes.get(name_start) == Some(&b'/') {
+        let closing = bytes.get(name_start) == Some(&b'/');
+        if closing {
             name_start += 1;
         }
         let mut name_end = name_start;
@@ -111,11 +155,22 @@ pub(crate) fn tagfilter(text: &str) -> Cow<'_, str> {
         let name = &text[name_start..name_end];
         let terminated =
             bytes.get(name_end).is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'));
-        if !name.is_empty() && terminated && FILTERED.iter().any(|tag| tag.eq_ignore_ascii_case(name)) {
-            let target = out.get_or_insert_with(|| String::with_capacity(text.len() + 16));
-            target.push_str(&text[copied..index]);
-            target.push_str("&lt;");
-            copied = index + 1;
+        if !name.is_empty() && terminated {
+            let is_style = name.eq_ignore_ascii_case("style");
+            let filtered = FILTERED.iter().any(|tag| tag.eq_ignore_ascii_case(name)) && !(is_style && svg_depth > 0);
+            if filtered {
+                let target = out.get_or_insert_with(|| String::with_capacity(text.len() + 16));
+                target.push_str(&text[copied..index]);
+                target.push_str("&lt;");
+                copied = index + 1;
+            }
+            if name.eq_ignore_ascii_case("svg") {
+                if closing {
+                    svg_depth = svg_depth.saturating_sub(1);
+                } else {
+                    svg_depth += 1;
+                }
+            }
         }
         index = name_end.max(index + 1);
     }
@@ -183,6 +238,31 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
         }
         NodeData::Element { name, attrs, .. } => {
             let name = name.local.as_ref();
+            let lower = name.to_ascii_lowercase();
+            // Clip/mask definitions are unsupported; dropping the container
+            // keeps their children from drawing as ordinary shapes.
+            if in_svg && matches!(lower.as_str(), "clippath" | "mask") {
+                return Vec::new();
+            }
+            // `<style>` inside `<svg>` is an SVG stylesheet node, not the
+            // dropped HTML element: only its bounded safe CSS declaration
+            // subset survives, with no attributes or element children.
+            if in_svg && lower == "style" {
+                let mut raw = String::new();
+                if !collect_style_text(node, &mut raw, MAX_SVG_CSS_BYTES + 1) {
+                    return Vec::new();
+                }
+                let Some(css) = sanitize_svg_css(&raw) else { return Vec::new() };
+                if css.is_empty() {
+                    return Vec::new();
+                }
+                return vec![HtmlChild::Node(HtmlNode {
+                    tag: HtmlTag::Span,
+                    attrs: vec![(SVG_SHAPE_ATTR.to_owned(), "style".to_owned())],
+                    children: vec![HtmlChild::Text(css)],
+                    srcset: Vec::new(),
+                })];
+            }
             if DROPPED.iter().any(|tag| tag.eq_ignore_ascii_case(name)) {
                 return Vec::new();
             }
@@ -191,11 +271,12 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
             // Inside `<svg>`, shapes keep their geometry and presentation
             // attributes in a marked span. The marker is internal and the same
             // URL policy as every other element still applies to `href`.
-            if in_svg && SVG_ELEMENTS.iter().any(|tag| tag.eq_ignore_ascii_case(&name.to_ascii_lowercase())) {
-                let shape = name.to_ascii_lowercase();
+            if in_svg && SVG_ELEMENTS.iter().any(|tag| tag.eq_ignore_ascii_case(&lower)) {
+                let shape = lower;
                 let mut kept = vec![(SVG_SHAPE_ATTR.to_owned(), shape.clone())];
                 kept.extend(filter_svg_attrs(&shape, raw_attrs));
-                let nested = matches!(shape.as_str(), "g" | "defs" | "lineargradient" | "radialgradient");
+                let nested =
+                    matches!(shape.as_str(), "g" | "defs" | "lineargradient" | "radialgradient" | "symbol" | "svg");
                 let children = convert_children_in(&node.children.borrow(), nested);
                 return vec![HtmlChild::Node(HtmlNode {
                     tag: HtmlTag::Span,
@@ -208,7 +289,8 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
                 // Unknown tag: keep its children as text, as GitHub does.
                 return convert_children_in(&node.children.borrow(), in_svg);
             };
-            let (attrs, srcset) = filter_attrs(tag, raw_attrs);
+            let (attrs, srcset) =
+                if tag == HtmlTag::Svg { filter_svg_root_attrs(raw_attrs) } else { filter_attrs(tag, raw_attrs) };
             let children = convert_children_in(&node.children.borrow(), in_svg || tag == HtmlTag::Svg);
             vec![HtmlChild::Node(HtmlNode { tag, attrs, children, srcset })]
         }
@@ -218,8 +300,8 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
 
 /// The SVG subset's attribute filter. `href` follows the ordinary safe-URL
 /// policy for links, but `<use>` and gradient inheritance accept only local
-/// `#id` references. Numbers and colours are bounded, and everything else is
-/// refused.
+/// `#id` references. Numbers, colours, classes and safe CSS declarations are
+/// bounded, and everything else is refused.
 fn filter_svg_attrs(element: &str, attrs: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut kept = Vec::new();
     for (name, value) in attrs {
@@ -239,23 +321,379 @@ fn filter_svg_attrs(element: &str, attrs: Vec<(String, String)>) -> Vec<(String,
             }
             continue;
         }
+        if name == "class" {
+            if let Some(classes) = sanitize_svg_class(&value) {
+                kept.push(("class".to_owned(), classes));
+            }
+            continue;
+        }
+        if name == "style" {
+            if let Some(style) = sanitize_svg_style_attr(&value) {
+                kept.push(("style".to_owned(), style));
+            }
+            continue;
+        }
         if !SVG_ATTRS.contains(&name.as_str()) {
             continue;
         }
-        let cap = match name.as_str() {
-            "d" | "points" => 4096,
-            "gradienttransform" => 256,
-            _ => 128,
-        };
-        if value.len() > cap || value.chars().any(|ch| ch.is_control() && !ch.is_whitespace()) {
-            continue;
+        if let Some(pair) = filter_svg_presentation_attr(&name, &value) {
+            kept.push(pair);
         }
-        if matches!(name.as_str(), "fill" | "stroke" | "stop-color") && !safe_svg_paint(&value) {
-            continue;
-        }
-        kept.push((name, value));
     }
     kept
+}
+
+/// Attribute validation shared by SVG shape/definition elements and the root
+/// `<svg>` element.
+fn filter_svg_presentation_attr(name: &str, value: &str) -> Option<(String, String)> {
+    let cap = match name {
+        "d" | "points" => 4096,
+        "gradienttransform" => 256,
+        _ => 128,
+    };
+    if value.len() > cap || value.chars().any(|ch| ch.is_control() && !ch.is_whitespace()) {
+        return None;
+    }
+    if matches!(name, "fill" | "stroke" | "stop-color" | "color") && !safe_svg_paint(value) {
+        return None;
+    }
+    Some((name.to_owned(), value.to_owned()))
+}
+
+/// The root `<svg>` keeps both the ordinary HTML-safe attributes and the SVG
+/// geometry/presentation subset (including safe class, id, style and paint).
+fn filter_svg_root_attrs(attrs: Vec<(String, String)>) -> (Vec<(String, String)>, Vec<SrcSetCandidate>) {
+    let (mut kept, srcset) = filter_attrs(HtmlTag::Svg, attrs.clone());
+    for (name, value) in filter_svg_attrs("svg", attrs) {
+        if let Some(existing) = kept.iter_mut().find(|(key, _)| key == &name) {
+            existing.1 = value;
+        } else {
+            kept.push((name, value));
+        }
+    }
+    (kept, srcset)
+}
+
+/// Collect the raw text of a `<style>` element, bounded before sanitizing.
+fn collect_style_text(node: &Handle, out: &mut String, cap: usize) -> bool {
+    let mut stack = vec![node.clone()];
+    while let Some(current) = stack.pop() {
+        let children = current.children.borrow().clone();
+        for child in children.into_iter().rev() {
+            match &child.data {
+                NodeData::Text { contents } => {
+                    let text = contents.borrow();
+                    if out.len().saturating_add(text.len()) > cap {
+                        return false;
+                    }
+                    out.push_str(&text);
+                }
+                NodeData::Element { .. } => stack.push(child),
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
+/// Safe class tokens for SVG elements and CSS `.class` matching.
+fn sanitize_svg_class(value: &str) -> Option<String> {
+    let mut classes: Vec<&str> = Vec::new();
+    for token in value.split_whitespace() {
+        if classes.len() >= MAX_SVG_CLASS_TOKENS {
+            break;
+        }
+        if token.len() > MAX_SVG_CLASS_LEN {
+            continue;
+        }
+        let bytes = token.as_bytes();
+        let Some(&first) = bytes.first() else { continue };
+        if !is_css_ident_start(first) || !bytes[1..].iter().all(|byte| is_css_ident_continue(*byte)) {
+            continue;
+        }
+        if !classes.contains(&token) {
+            classes.push(token);
+        }
+    }
+    (!classes.is_empty()).then(|| classes.join(" "))
+}
+
+fn is_css_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'-')
+}
+
+fn is_css_ident_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+}
+
+/// Characters or tokens refused anywhere in SVG CSS: escapes (so they cannot
+/// spell `url`, `expression`, `@import` or a script scheme), at-rules,
+/// comments, markup delimiters and `!important`.
+fn css_has_forbidden(raw: &str) -> bool {
+    raw.contains('\\')
+        || raw.contains('@')
+        || raw.contains("/*")
+        || raw.contains("*/")
+        || raw.contains('<')
+        || raw.contains('>')
+        || raw.contains('!')
+        || raw.chars().any(|ch| ch.is_control() && !ch.is_whitespace())
+}
+
+fn css_value_has_forbidden(value: &str) -> bool {
+    if css_has_forbidden(value) {
+        return true;
+    }
+    let lower = value.to_ascii_lowercase();
+    ["expression", "javascript", "vbscript", "data:", "behavior", "-moz-binding", "/*", "*/"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn css_number(value: &str, allow_percent: bool) -> bool {
+    let value = value.trim();
+    if value.is_empty() || value.len() > MAX_SVG_CSS_VALUE_LEN {
+        return false;
+    }
+    let (number, percent) = match value.strip_suffix('%') {
+        Some(number) => (number.trim(), true),
+        None => (value.strip_suffix("px").unwrap_or(value).trim(), false),
+    };
+    if percent && !allow_percent {
+        return false;
+    }
+    number.parse::<f32>().is_ok_and(|number| number.is_finite())
+}
+
+fn css_dasharray_valid(value: &str) -> bool {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("inherit") {
+        return true;
+    }
+    let mut count = 0usize;
+    for token in value.split(|ch: char| ch == ',' || ch.is_whitespace()).filter(|token| !token.is_empty()) {
+        count += 1;
+        if count > 64 {
+            return false;
+        }
+        let token = token.trim();
+        let number = token.strip_suffix("px").unwrap_or(token);
+        if !number.parse::<f32>().is_ok_and(|number| number.is_finite() && number >= 0.0) {
+            return false;
+        }
+    }
+    count > 0
+}
+
+fn sanitize_svg_css_value(name: &str, raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if value.is_empty() || value.len() > MAX_SVG_CSS_VALUE_LEN || css_value_has_forbidden(value) {
+        return None;
+    }
+    let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = collapsed.to_ascii_lowercase();
+    let ok = match name {
+        "fill" | "stroke" | "stop-color" | "color" => safe_svg_paint(&collapsed),
+        "stroke-width" | "stroke-dashoffset" | "stroke-miterlimit" => css_number(&collapsed, false),
+        "opacity" | "fill-opacity" | "stroke-opacity" | "stop-opacity" => css_number(&collapsed, true),
+        "stroke-dasharray" => css_dasharray_valid(&collapsed),
+        "stroke-linecap" => matches!(lower.as_str(), "butt" | "round" | "square" | "inherit"),
+        "stroke-linejoin" => matches!(lower.as_str(), "miter" | "round" | "bevel" | "inherit"),
+        "fill-rule" => matches!(lower.as_str(), "nonzero" | "evenodd" | "inherit"),
+        _ => false,
+    };
+    ok.then_some(collapsed)
+}
+
+fn sanitize_svg_declarations(body: &str, max: usize) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for part in body.split(';') {
+        if out.len() >= max {
+            break;
+        }
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let Some((name, value)) = part.split_once(':') else { continue };
+        let name = name.trim().to_ascii_lowercase();
+        if !SVG_CSS_PROPERTIES.contains(&name.as_str()) {
+            continue;
+        }
+        let Some(value) = sanitize_svg_css_value(&name, value) else { continue };
+        if let Some(existing) = out.iter_mut().find(|(key, _)| key == &name) {
+            existing.1 = value;
+        } else {
+            out.push((name, value));
+        }
+    }
+    out
+}
+
+fn join_svg_declarations(declarations: &[(String, String)]) -> String {
+    declarations.iter().map(|(name, value)| format!("{name}:{value}")).collect::<Vec<_>>().join(";")
+}
+
+/// Sanitize an inline SVG `style` attribute into canonical declarations; an
+/// empty or unsafe declaration list yields `None`.
+fn sanitize_svg_style_attr(value: &str) -> Option<String> {
+    if value.len() > MAX_SVG_CSS_BYTES || css_has_forbidden(value) {
+        return None;
+    }
+    let declarations = sanitize_svg_declarations(value, MAX_SVG_CSS_RULE_DECLARATIONS);
+    if declarations.is_empty() { None } else { Some(join_svg_declarations(&declarations)) }
+}
+
+fn valid_svg_selector(selector: &str) -> bool {
+    if selector.is_empty()
+        || selector.len() > MAX_SVG_CSS_SELECTOR_LEN
+        || selector.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return false;
+    }
+    let bytes = selector.as_bytes();
+    let Some(&first) = bytes.first() else { return false };
+    let mut index = 0usize;
+    let mut parts = 0usize;
+    if first == b'*' {
+        index = 1;
+        parts = 1;
+    } else if first.is_ascii_alphabetic() {
+        index = 1;
+        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'-' | b'_')) {
+            index += 1;
+        }
+        if index > 32 {
+            return false;
+        }
+        parts = 1;
+    }
+    while index < bytes.len() {
+        let prefix = bytes[index];
+        if !matches!(prefix, b'.' | b'#') {
+            return false;
+        }
+        index += 1;
+        let Some(&start_byte) = bytes.get(index) else { return false };
+        if !is_css_ident_start(start_byte) {
+            return false;
+        }
+        let start = index;
+        index += 1;
+        while index < bytes.len() && is_css_ident_continue(bytes[index]) {
+            index += 1;
+        }
+        if index - start > MAX_SVG_CLASS_LEN {
+            return false;
+        }
+        parts += 1;
+        if parts > MAX_SVG_CSS_SELECTOR_PARTS {
+            return false;
+        }
+    }
+    parts > 0
+}
+
+fn sanitize_svg_selectors(raw: &str, remaining: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        if out.len() >= remaining {
+            break;
+        }
+        let selector = part.trim();
+        if valid_svg_selector(selector) {
+            out.push(selector.to_owned());
+        }
+    }
+    out
+}
+
+fn strip_svg_css_comments(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find("*/")?;
+        out.push(' ');
+        rest = &after[end + 2..];
+    }
+    if rest.contains("*/") {
+        return None;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn skip_svg_css_at_rule(rest: &str) -> &str {
+    let body = rest.strip_prefix('@').unwrap_or(rest);
+    let semi = body.find(';');
+    let brace = body.find('{');
+    match (semi, brace) {
+        (Some(semi), Some(brace)) if semi < brace => &body[semi + 1..],
+        (_, Some(brace)) => {
+            let after = &body[brace + 1..];
+            match after.find('}') {
+                Some(end) => after[end + 1..].trim_start(),
+                None => "",
+            }
+        }
+        (Some(semi), None) => &body[semi + 1..],
+        (None, None) => "",
+    }
+}
+
+/// Sanitize an SVG `<style>` stylesheet. Only simple compound selectors and
+/// the presentation-property allowlist survive; at-rules are skipped and CSS
+/// escapes, external `url()` values, `expression()`, comments around unsafe
+/// tokens and malformed rules are refused declaration-by-declaration.
+fn sanitize_svg_css(raw: &str) -> Option<String> {
+    if raw.len() > MAX_SVG_CSS_BYTES
+        || raw.contains('<')
+        || raw.contains('>')
+        || raw.contains('!')
+        || raw.chars().any(|ch| ch.is_control() && !ch.is_whitespace())
+    {
+        return None;
+    }
+    let cleaned = strip_svg_css_comments(raw)?;
+    let mut rules: Vec<String> = Vec::new();
+    let mut rest = cleaned.trim();
+    let mut selectors_total = 0usize;
+    let mut declarations_total = 0usize;
+    while !rest.is_empty() && rules.len() < MAX_SVG_CSS_RULES {
+        if rest.starts_with('@') {
+            rest = skip_svg_css_at_rule(rest).trim_start();
+            continue;
+        }
+        let Some(open) = rest.find('{') else { break };
+        let selector_raw = rest[..open].trim();
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else { break };
+        let body = &after_open[..close];
+        rest = after_open[close + 1..].trim_start();
+        if selector_raw.is_empty() || body.contains('{') {
+            continue;
+        }
+        let remaining_selectors = MAX_SVG_CSS_RULES.saturating_sub(selectors_total);
+        let selectors = sanitize_svg_selectors(selector_raw, remaining_selectors);
+        if selectors.is_empty() {
+            continue;
+        }
+        let remaining_declarations =
+            MAX_SVG_CSS_DECLARATIONS.saturating_sub(declarations_total).min(MAX_SVG_CSS_RULE_DECLARATIONS);
+        if remaining_declarations == 0 {
+            break;
+        }
+        let declarations = sanitize_svg_declarations(body, remaining_declarations);
+        if declarations.is_empty() {
+            continue;
+        }
+        selectors_total += selectors.len();
+        declarations_total += declarations.len();
+        rules.push(format!("{} {{ {} }}", selectors.join(", "), join_svg_declarations(&declarations)));
+    }
+    (!rules.is_empty()).then(|| rules.join("\n"))
 }
 
 /// Paint values may be plain colours or local `url(#id)` paint servers;
@@ -560,11 +998,15 @@ pub(crate) fn image_from_html(node: &HtmlNode) -> Option<ImageBlock> {
 }
 
 /// Whether a raw inline tag belongs to the tagfilter set.
+///
+/// Inline `<style>` is left to the inline builder's dropped-element handling
+/// rather than escaped into prose: an inline `<svg>` re-parses its source
+/// slice through the SVG subtree converter, and CSS must not leak as text.
 pub(crate) fn is_filtered_tag_name(raw: &str) -> bool {
     let inner = raw.strip_prefix('<').unwrap_or(raw);
     let inner = inner.strip_prefix('/').unwrap_or(inner);
     let name_end = inner.find(|ch: char| !ch.is_ascii_alphanumeric()).unwrap_or(inner.len());
-    name_end > 0 && is_filtered_tag(&inner[..name_end])
+    name_end > 0 && !inner[..name_end].eq_ignore_ascii_case("style") && is_filtered_tag(&inner[..name_end])
 }
 
 /// One parsed inline HTML tag.

@@ -286,6 +286,7 @@ fn theme_page(state: &WindowState, kit: &Kit, system_dark: bool) -> El {
         .on_edit(|state: &mut WindowState| &mut state.settings.theme_token_edit)
         .on_change(|state: &mut WindowState, _: &mut Tx| state.theme_token_changed())
         .build(kit)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(SETTINGS_THEME_INPUT);
     page = page.child(setting_row("settings-theme-value-row", lmdv_i18n::t!("set.themeSelect"), None, input, kit));
     if state.settings.theme_invalid {

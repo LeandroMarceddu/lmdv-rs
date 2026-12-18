@@ -3,6 +3,7 @@
 //! text) the way `--tree` does.
 
 use std::cell::Cell;
+use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use lmdv_md::MdDoc;
@@ -744,7 +745,7 @@ fn a_resolved_media_card_is_keyed_from_src_and_keeps_the_open_chip() {
             // `.video(&player, SurfaceFit::Fit)`. This test exercises the same
             // box/key/chip with an identity attach, so it constructs no Player
             // and needs no GStreamer or codecs.
-            renderer.native_media_card("./clip.mp4", "video", "./clip.mp4", "", None, &[], |frame| frame)
+            renderer.native_media_card("./clip.mp4", "video", "./clip.mp4", "", None, &[], &[], None, |frame| frame)
         },
         (760.0, 400.0),
         rune::Env::new(true, 1.0),
@@ -771,7 +772,8 @@ struct FakeMediaHooks {
 
 struct FakeMediaResolver {
     hooks: Rc<FakeMediaHooks>,
-    cues: Vec<String>,
+    cues: Vec<crate::SubtitleCue>,
+    selected_track: Option<usize>,
     with_player: bool,
 }
 
@@ -791,9 +793,13 @@ impl crate::MediaResolver for FakeMediaResolver {
         self.hooks.track_calls.borrow_mut().push((media_src.to_owned(), tracks.to_vec()));
     }
 
-    fn active_subtitle(&self, media_src: &str, time_secs: f64) -> Vec<String> {
+    fn active_subtitle_cues(&self, media_src: &str, time_secs: f64) -> Vec<crate::SubtitleCue> {
         self.hooks.time_calls.borrow_mut().push((media_src.to_owned(), time_secs));
         self.cues.clone()
+    }
+
+    fn selected_subtitle_track(&self, _media_src: &str) -> Option<usize> {
+        self.selected_track
     }
 }
 
@@ -804,13 +810,18 @@ struct FakeMediaScene {
     resolver: FakeMediaResolver,
 }
 
-fn render_with_fake_media(source: &str, cues: Vec<String>, with_player: bool) -> (ElTree, Rc<FakeMediaHooks>) {
+fn render_with_fake_media(
+    source: &str,
+    cues: Vec<crate::SubtitleCue>,
+    selected_track: Option<usize>,
+    with_player: bool,
+) -> (ElTree, Rc<FakeMediaHooks>) {
     let hooks = Rc::new(FakeMediaHooks::default());
     let state = FakeMediaScene {
         doc: lmdv_md::parse(source),
         theme: DocTheme::neutral(false),
         style: MarkdownStyle::neutral(false),
-        resolver: FakeMediaResolver { hooks: hooks.clone(), cues, with_player },
+        resolver: FakeMediaResolver { hooks: hooks.clone(), cues, selected_track, with_player },
     };
     let mut runtime = rune::Runtime::new(
         state,
@@ -826,9 +837,22 @@ fn render_with_fake_media(source: &str, cues: Vec<String>, with_player: bool) ->
 }
 
 #[test]
-fn media_tracks_are_filtered_and_active_cues_render_below_the_player() {
+fn media_tracks_are_filtered_and_active_cues_overlay_the_player() {
     let source = "<div><video src=\"./clip.mp4\"><track kind=\"subtitles\" src=\"en.vtt\" srclang=\"en\" label=\"English\" default><track kind=\"metadata\" src=\"meta.vtt\"><track kind=\"captions\" src=\"fr.vtt\" srclang=\"fr\" label=\"Français\"><track src=\"bare.vtt\"></video></div>\n";
-    let (tree, hooks) = render_with_fake_media(source, vec!["Hello".into(), "world".into()], true);
+    let cues = vec![
+        crate::SubtitleCue {
+            text: "Hello".into(),
+            align: crate::SubtitleAlign::Center,
+            ..crate::SubtitleCue::plain(String::new())
+        },
+        crate::SubtitleCue {
+            text: "world".into(),
+            align: crate::SubtitleAlign::Left,
+            line_percent: Some(80.0),
+            ..crate::SubtitleCue::plain(String::new())
+        },
+    ];
+    let (tree, hooks) = render_with_fake_media(source, cues, Some(0), true);
 
     let calls = hooks.track_calls.borrow();
     let (media_src, tracks) = calls.last().expect("the media element tells the resolver its tracks");
@@ -852,24 +876,79 @@ fn media_tracks_are_filtered_and_active_cues_render_below_the_player() {
     assert_eq!(time_src, "./clip.mp4");
     assert!(time.is_finite() && time.abs() < 0.001, "player time at rest: {time}");
 
-    let cue = tree.by_key("media-subtitle:./clip.mp4").expect("active cues draw below the frame");
-    let text = cue.text.as_deref().unwrap_or_default();
-    assert!(text.contains("Hello") && text.contains("world"), "cues join with a newline: {text:?}");
+    let first = tree.by_key("media-subtitle:./clip.mp4:0").expect("first cue overlays the frame");
+    assert!(tree.has_text("Hello"), "the first cue text is drawn");
+    let second = tree.by_key("media-subtitle:./clip.mp4:1").expect("second cue overlays the frame");
+    assert!(tree.has_text("world"), "the second cue text is drawn");
+    assert!(
+        second.rect[1] < first.rect[1],
+        "line:80% sits above the default bottom line: {:?} vs {:?}",
+        first.rect,
+        second.rect
+    );
+    let frame = tree.by_key("media-frame:./clip.mp4").expect("the frame owns the overlay");
     assert!(tree.has_key("media-player:./clip.mp4"));
     assert!(tree.has_key("media:./clip.mp4"), "the external-open chip stays");
+    assert!(
+        first.rect[0] >= frame.rect[0] && first.rect[0] + first.rect[2] <= frame.rect[0] + frame.rect[2] + 0.5,
+        "cue stays inside the frame horizontally: {:?} in {:?}",
+        first.rect,
+        frame.rect
+    );
+    assert!(tree.has_key("media-subtitle-tracks:./clip.mp4"), "multiple tracks get selector chips");
+    assert_eq!(
+        tree.by_key("media-subtitle-track:./clip.mp4:0").and_then(|element| element.text.as_deref()),
+        Some("English")
+    );
+    assert_eq!(
+        tree.by_key("media-subtitle-track:./clip.mp4:1").and_then(|element| element.text.as_deref()),
+        Some("Français")
+    );
+    assert_eq!(
+        tree.by_key("media-subtitle-track:./clip.mp4:2").and_then(|element| element.text.as_deref()),
+        Some("bare.vtt")
+    );
+}
+
+#[test]
+fn styled_placed_subtitle_cue_uses_spans_alignment_and_placement() {
+    let source = "<div><video src=\"./clip.mp4\"><track kind=\"subtitles\" src=\"en.vtt\" default></video></div>\n";
+    let cue = crate::SubtitleCue {
+        text: "Bold it".into(),
+        spans: vec![
+            crate::SubtitleSpan { range: 0..4, style: crate::SubtitleStyle::Bold },
+            crate::SubtitleSpan { range: 5..7, style: crate::SubtitleStyle::Italic },
+        ],
+        align: crate::SubtitleAlign::Right,
+        line_percent: Some(20.0),
+        position_percent: Some(90.0),
+        size_percent: Some(50.0),
+    };
+    let (tree, _) = render_with_fake_media(source, vec![cue], Some(0), true);
+    let element = tree.by_key("media-subtitle:./clip.mp4").expect("single cue keeps the stable key");
+    assert!(tree.has_text("Bold it"), "the styled cue text is drawn");
+    let frame = tree.by_key("media-frame:./clip.mp4").expect("the frame");
+    assert!(element.rect[0] >= frame.rect[0], "positioned inside the frame: {:?}", element.rect);
+    assert!(
+        element.rect[1] >= frame.rect[1] && element.rect[1] <= frame.rect[1] + frame.rect[3] * 0.4,
+        "near the top line: {:?}",
+        element.rect
+    );
+    assert!(!tree.has_key("media-subtitle-tracks:./clip.mp4"), "one track needs no selector");
 }
 
 #[test]
 fn absent_media_cues_and_placeholders_draw_no_subtitle_element() {
     let source = "<div><video src=\"./clip.mp4\"><track kind=\"subtitles\" src=\"en.vtt\" default></video></div>\n";
 
-    let (empty, hooks) = render_with_fake_media(source, Vec::new(), true);
+    let (empty, hooks) = render_with_fake_media(source, Vec::new(), None, true);
     assert!(!hooks.time_calls.borrow().is_empty(), "the renderer still asks for cues at the player time");
     assert!(empty.has_key("media-player:./clip.mp4"));
     assert!(empty.has_key("media:./clip.mp4"));
     assert!(!empty.has_key("media-subtitle:./clip.mp4"), "no active cue draws no subtitle element");
 
-    let (placeholder, placeholder_hooks) = render_with_fake_media(source, vec!["hidden".into()], false);
+    let (placeholder, placeholder_hooks) =
+        render_with_fake_media(source, vec![crate::SubtitleCue::plain("hidden".into())], None, false);
     assert!(!placeholder_hooks.track_calls.borrow().is_empty(), "tracks are still described to the resolver");
     assert!(placeholder_hooks.time_calls.borrow().is_empty(), "no player means no cue query");
     assert!(placeholder.has_key("media:./clip.mp4"), "the placeholder card keeps its external chip");
@@ -2308,6 +2387,20 @@ fn find_html_tag<'a>(node: &'a lmdv_md::HtmlNode, name: &str) -> Option<&'a lmdv
     })
 }
 
+fn shape_from_svg(source: &str, text: rune::Color) -> rune::shape::Shape {
+    let doc = lmdv_md::parse(source);
+    let fragment = match &doc.blocks[0] {
+        lmdv_md::Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = find_html_tag(fragment, "svg").expect("svg node");
+    crate::html::svg_shape(svg, text)
+}
+
+fn close_to(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.01
+}
+
 #[test]
 fn svg_shapes_build_fills_strokes_and_group_transforms() {
     let doc = lmdv_md::parse(concat!(
@@ -2485,16 +2578,24 @@ fn svg_defs_gradients_resolve_linear_radial_inheritance_and_fallback() {
     }
     assert_eq!(radial.stops().len(), 2);
 
-    // A gradient stroke is approximated with the gradient's midpoint solid.
+    // A gradient stroke is sampled as coloured triangles, not a solid midpoint.
     let stroke_gradient = shape
         .ops
         .iter()
         .find_map(|op| match op {
-            rune::shape::Op::Stroke { width, color, .. } if (*width - 2.0).abs() < 0.001 => Some(*color),
+            rune::shape::Op::Tris(tris) if !tris.colors.is_empty() => Some(tris),
             _ => None,
         })
-        .expect("the rect gradient stroke fallback");
-    assert!(stroke_gradient.r > 0.0 && stroke_gradient.a > 0.9, "midpoint sample: {stroke_gradient:?}");
+        .expect("the rect gradient stroke triangles");
+    assert!(
+        stroke_gradient.colors.iter().all(|color| color.a > 0.9),
+        "stroke opacity applies to every sampled triangle: {:?}",
+        stroke_gradient.colors
+    );
+    assert!(
+        shape.ops.iter().all(|op| !matches!(op, rune::shape::Op::Stroke { width, .. } if (*width - 2.0).abs() < 0.001)),
+        "the gradient stroke keeps no midpoint solid approximation"
+    );
 
     // A missing gradient with a trailing currentColor falls back to the text colour.
     let fallback_stroke = shape
@@ -2588,6 +2689,410 @@ fn svg_defs_and_use_expand_local_references_with_translation_and_cycle_guard() {
     assert_eq!(blue_boxes.len(), 1, "the cycle breaks after one draw");
     assert!((blue_boxes[0].0 - 10.0).abs() < 0.001 && (blue_boxes[0].1 - 10.0).abs() < 0.001);
     assert!(!green, "an unreferenced definition is never drawn");
+}
+
+#[test]
+fn svg_object_bounding_box_gradients_use_local_bbox_and_exact_ellipses() {
+    let shape = shape_from_svg(
+        concat!(
+            "<div><svg viewBox=\"0 0 200 100\"><defs>",
+            "<linearGradient id=\"lg\"><stop offset=\"0\" stop-color=\"#ff0000\"/>",
+            "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>",
+            "<radialGradient id=\"rg\"><stop offset=\"0\" stop-color=\"#ffffff\"/>",
+            "<stop offset=\"1\" stop-color=\"#000000\"/></radialGradient>",
+            "<linearGradient id=\"gt\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\" ",
+            "gradientTransform=\"rotate(90 .5 .5)\"><stop offset=\"0\" stop-color=\"#ff0000\"/>",
+            "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>",
+            "</defs>",
+            "<rect x=\"1\" y=\"2\" width=\"20\" height=\"10\" fill=\"url(#lg)\" transform=\"translate(5 7) rotate(90)\"/>",
+            "<rect x=\"0\" y=\"0\" width=\"40\" height=\"10\" fill=\"url(#rg)\" transform=\"rotate(90)\"/>",
+            "<rect x=\"0\" y=\"0\" width=\"40\" height=\"20\" fill=\"url(#gt)\"/>",
+            "</svg></div>\n",
+        ),
+        rune::Color::BLACK,
+    );
+
+    // Local bbox [1,2,20,10], then the shape transform moves the gradient with
+    // the rotated rect: local endpoints (1,2) and (21,2) become (3,8) and (3,28).
+    let linear = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::FillGradient { gradient, .. } => match gradient.kind() {
+                rune::shape::GradientKind::Linear { start, .. }
+                    if close_to(start[0], 3.0) && close_to(start[1], 8.0) =>
+                {
+                    Some(gradient.as_ref())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("rotated rect linear gradient");
+    match linear.kind() {
+        rune::shape::GradientKind::Linear { start, end } => {
+            assert!(close_to(start[0], 3.0) && close_to(start[1], 8.0), "start: {start:?}");
+            assert!(close_to(end[0], 3.0) && close_to(end[1], 28.0), "end: {end:?}");
+        }
+        other => panic!("expected linear gradient: {other:?}"),
+    }
+
+    // Radial objectBoundingBox gradient on the rotated 40x10 rect: the local
+    // ellipse (radii 20, 5 about (20, 5)) rotates 90 degrees to centre (-5, 20).
+    let radial = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::FillGradient { gradient, .. } => match gradient.kind() {
+                rune::shape::GradientKind::Radial { center, .. } if close_to(center[0], -5.0) => {
+                    Some(gradient.as_ref())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("rotated rect radial gradient");
+    match radial.kind() {
+        rune::shape::GradientKind::Radial { center, radius, rotation } => {
+            assert!(close_to(center[0], -5.0) && close_to(center[1], 20.0), "center: {center:?}");
+            assert!(close_to(radius[0], 20.0) && close_to(radius[1], 5.0), "radii: {radius:?}");
+            assert!(close_to(rotation, FRAC_PI_2), "rotation: {rotation}");
+        }
+        other => panic!("expected radial gradient: {other:?}"),
+    }
+
+    // objectBoundingBox gradientTransform applies before the bounding-box map:
+    // rotating the unit horizontal gradient 90 degrees about (.5,.5) maps its
+    // endpoints (0,0)-(1,0) to (1,0)-(1,1), then the 40x20 bbox gives (40,0)-(40,20).
+    let transformed = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { rect, gradient, .. } if *rect == [0.0, 0.0, 40.0, 20.0] => {
+                Some(gradient.as_ref())
+            }
+            _ => None,
+        })
+        .expect("gradientTransform rect fill");
+    match transformed.kind() {
+        rune::shape::GradientKind::Linear { start, end } => {
+            assert!(close_to(start[0], 40.0) && close_to(start[1], 0.0), "start: {start:?}");
+            assert!(close_to(end[0], 40.0) && close_to(end[1], 20.0), "end: {end:?}");
+        }
+        other => panic!("expected linear gradient: {other:?}"),
+    }
+}
+
+#[test]
+fn svg_use_symbol_and_nested_svg_viewbox_sizing_scales_and_translates() {
+    let shape = shape_from_svg(
+        concat!(
+            "<div><svg viewBox=\"0 0 100 100\"><defs>",
+            "<symbol id=\"meet\" viewBox=\"0 0 10 10\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#ff0000\"/></symbol>",
+            "<symbol id=\"stretch\" viewBox=\"0 0 10 10\" preserveAspectRatio=\"none\">",
+            "<rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#00ff00\"/></symbol>",
+            "<symbol id=\"novb\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#ff00ff\"/></symbol>",
+            "<symbol id=\"full\" viewBox=\"0 0 10 10\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#00ffff\"/></symbol>",
+            "<svg id=\"nested\" viewBox=\"0 0 10 10\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#0000ff\"/></svg>",
+            "<g id=\"plain\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#ffff00\"/></g>",
+            "</defs>",
+            "<use href=\"#meet\" x=\"5\" y=\"7\" width=\"40\" height=\"20\"/>",
+            "<use href=\"#stretch\" x=\"0\" y=\"0\" width=\"40\" height=\"20\"/>",
+            "<use href=\"#nested\" x=\"10\" y=\"20\" width=\"20\" height=\"20\"/>",
+            "<use href=\"#plain\" x=\"1\" y=\"2\" width=\"50\" height=\"50\"/>",
+            "<use href=\"#novb\" x=\"3\" y=\"4\" width=\"100\" height=\"100\"/>",
+            "<use href=\"#full\" x=\"5\" y=\"5\"/>",
+            "</svg></div>\n",
+        ),
+        rune::Color::BLACK,
+    );
+    let find_bounds = |matches: &dyn Fn(rune::Color) -> bool| -> [f32; 4] {
+        shape
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                rune::shape::Op::Fill { points, color, .. } if matches(*color) => {
+                    let mut min_x = f32::INFINITY;
+                    let mut min_y = f32::INFINITY;
+                    let mut max_x = f32::NEG_INFINITY;
+                    let mut max_y = f32::NEG_INFINITY;
+                    for point in points {
+                        min_x = min_x.min(point[0]);
+                        min_y = min_y.min(point[1]);
+                        max_x = max_x.max(point[0]);
+                        max_y = max_y.max(point[1]);
+                    }
+                    Some([min_x, min_y, max_x - min_x, max_y - min_y])
+                }
+                _ => None,
+            })
+            .expect("expected fill bounds")
+    };
+    let bounds = |target: &str| {
+        let expected = rune::color::hex(target).expect("valid hex");
+        find_bounds(&|color| {
+            (color.r - expected.r).abs() < 0.001
+                && (color.g - expected.g).abs() < 0.001
+                && (color.b - expected.b).abs() < 0.001
+        })
+    };
+
+    // xMidYMid meet in 40x20: scale 2, centred x offset 10, then use x/y (5,7).
+    let red = bounds("#ff0000");
+    assert!(close_to(red[0], 15.0) && close_to(red[1], 7.0), "meet origin: {red:?}");
+    assert!(close_to(red[2], 20.0) && close_to(red[3], 20.0), "meet size: {red:?}");
+
+    // preserveAspectRatio="none" stretches the 10x10 viewBox to 40x20.
+    let green = bounds("#00ff00");
+    assert!(close_to(green[0], 0.0) && close_to(green[1], 0.0), "stretch origin: {green:?}");
+    assert!(close_to(green[2], 40.0) && close_to(green[3], 20.0), "stretch size: {green:?}");
+
+    // A referenced nested <svg> keeps its viewBox content scaled into 20x20 at (10,20).
+    let blue = bounds("#0000ff");
+    assert!(close_to(blue[0], 10.0) && close_to(blue[1], 20.0), "nested svg origin: {blue:?}");
+    assert!(close_to(blue[2], 20.0) && close_to(blue[3], 20.0), "nested svg size: {blue:?}");
+
+    // Width/height on a <use> of a plain group only translate; sizing is ignored.
+    let yellow = bounds("#ffff00");
+    assert!(close_to(yellow[0], 1.0) && close_to(yellow[1], 2.0), "plain use origin: {yellow:?}");
+    assert!(close_to(yellow[2], 10.0) && close_to(yellow[3], 10.0), "plain use unscaled: {yellow:?}");
+
+    // A <symbol> without a viewBox does not scale its coordinate system.
+    let magenta = bounds("#ff00ff");
+    assert!(close_to(magenta[0], 3.0) && close_to(magenta[1], 4.0), "no-viewBox symbol origin: {magenta:?}");
+    assert!(close_to(magenta[2], 10.0) && close_to(magenta[3], 10.0), "no-viewBox symbol unscaled: {magenta:?}");
+
+    // A <use> with no width/height defaults to 100% of the 100x100 viewport.
+    let cyan = bounds("#00ffff");
+    assert!(close_to(cyan[0], 5.0) && close_to(cyan[1], 5.0), "default symbol use origin: {cyan:?}");
+    assert!(close_to(cyan[2], 100.0) && close_to(cyan[3], 100.0), "default symbol use size: {cyan:?}");
+}
+
+#[test]
+fn svg_css_rules_specificity_inheritance_styles_and_stop_colors_apply() {
+    let shape = shape_from_svg(
+        concat!(
+            "<div><svg viewBox=\"0 0 80 60\">",
+            "<style>",
+            "rect { stroke-width: 1 }",
+            ".hot { fill: #ff0000; stroke-width: 3 }",
+            "#special { fill: #0000ff }",
+            ".grp { fill: #ff8000; stroke-linecap: square; stroke-width: 4 }",
+            ".same { fill: #00ffff }",
+            "rect.same { fill: #ff00ff }",
+            ".order { fill: #00ffff }",
+            ".order { fill: #ff00ff }",
+            ".dashed { stroke: #000000; stroke-width: 2; stroke-dasharray: 4 2; stroke-dashoffset: 1; stroke-linecap: butt }",
+            ".painted { fill: url(#g) }",
+            "stop.s0 { stop-color: #00ff00 }",
+            "</style>",
+            "<defs><linearGradient id=\"g\"><stop offset=\"0\" class=\"s0\"/>",
+            "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs>",
+            "<rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#ffff00\" class=\"hot\"/>",
+            "<rect x=\"10\" y=\"0\" width=\"10\" height=\"10\" class=\"hot\" style=\"fill:#123456\"/>",
+            "<rect id=\"special\" class=\"hot\" x=\"20\" y=\"0\" width=\"10\" height=\"10\"/>",
+            "<g class=\"grp\"><rect x=\"30\" y=\"0\" width=\"10\" height=\"10\"/></g>",
+            "<rect class=\"same\" x=\"0\" y=\"10\" width=\"10\" height=\"10\" fill=\"none\"/>",
+            "<rect class=\"order\" x=\"10\" y=\"10\" width=\"10\" height=\"10\"/>",
+            "<line x1=\"0\" y1=\"30\" x2=\"20\" y2=\"30\" class=\"dashed\"/>",
+            "<rect x=\"0\" y=\"20\" width=\"10\" height=\"10\" fill=\"url(#g)\"/>",
+            "<rect class=\"painted\" x=\"40\" y=\"0\" width=\"10\" height=\"10\"/>",
+            "</svg></div>\n",
+        ),
+        rune::Color::BLACK,
+    );
+    let rect_color = |rect_target: [f32; 4]| -> rune::Color {
+        shape
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                rune::shape::Op::Rect { rect, color, .. } if *rect == rect_target => Some(*color),
+                rune::shape::Op::RectGradient { rect, .. } if *rect == rect_target => None,
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing rect {rect_target:?} in {:?}", shape.ops))
+    };
+    let hex = |value: &str| rune::color::hex(value).expect("hex");
+    assert_eq!(rect_color([0.0, 0.0, 10.0, 10.0]), hex("#ff0000"), "CSS class beats presentation fill");
+    assert_eq!(rect_color([10.0, 0.0, 10.0, 10.0]), hex("#123456"), "inline style wins");
+    assert_eq!(rect_color([20.0, 0.0, 10.0, 10.0]), hex("#0000ff"), "id specificity beats class");
+    assert_eq!(rect_color([30.0, 0.0, 10.0, 10.0]), hex("#ff8000"), "group fill inherits to child");
+    assert_eq!(rect_color([0.0, 10.0, 10.0, 10.0]), hex("#ff00ff"), "compound selector beats class and fill=none attr");
+    assert_eq!(rect_color([10.0, 10.0, 10.0, 10.0]), hex("#ff00ff"), "later equal-specificity rule wins");
+
+    let styled = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::StrokeStyled(styled) => Some(styled.as_ref()),
+            _ => None,
+        })
+        .expect("CSS dashed line is styled");
+    assert_eq!(styled.style.dash_array(), &[4.0, 2.0]);
+    assert!(close_to(styled.style.dash_offset(), 1.0));
+    assert_eq!(styled.style.cap(), rune::shape::LineCap::Butt);
+    assert!(close_to(styled.width, 2.0));
+
+    let gradient = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { rect, gradient, .. } if *rect == [0.0, 20.0, 10.0, 10.0] => {
+                Some(gradient.as_ref())
+            }
+            _ => None,
+        })
+        .expect("gradient-filled rect");
+    assert_eq!(gradient.stops().len(), 2);
+    assert_eq!(gradient.stops()[0].1, hex("#00ff00"), "CSS stop-color applies");
+    assert_eq!(gradient.stops()[1].1, hex("#0000ff"));
+
+    let css_gradient = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { rect, gradient, .. } if *rect == [40.0, 0.0, 10.0, 10.0] => {
+                Some(gradient.as_ref())
+            }
+            _ => None,
+        })
+        .expect("CSS fill:url(#g) resolves the local gradient");
+    assert_eq!(css_gradient.stops()[0].1, hex("#00ff00"));
+}
+
+#[test]
+fn svg_gradient_strokes_sample_colors_and_keep_dashes() {
+    let shape = shape_from_svg(
+        concat!(
+            "<div><svg viewBox=\"0 0 100 20\"><defs>",
+            "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\">",
+            "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>",
+            "</defs>",
+            "<line x1=\"0\" y1=\"5\" x2=\"100\" y2=\"5\" stroke=\"url(#g)\" stroke-width=\"4\"/>",
+            "<path d=\"M0 15 L100 15\" fill=\"none\" stroke=\"url(#g)\" stroke-width=\"2\" ",
+            "stroke-dasharray=\"10 5\" stroke-linecap=\"round\"/>",
+            "</svg></div>\n",
+        ),
+        rune::Color::BLACK,
+    );
+    let tris: Vec<&rune::shape::TrisOp> = shape
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            rune::shape::Op::Tris(tris) => Some(tris.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tris.len(), 2, "line and dashed path gradient strokes are triangle meshes");
+    assert!(
+        shape.ops.iter().all(|op| !matches!(op, rune::shape::Op::Stroke { .. } | rune::shape::Op::StrokeStyled(_)))
+    );
+
+    let line = &tris[0];
+    assert!(line.colors.len() >= 8, "long line is subdivided for sampling: {}", line.colors.len());
+    let mut samples: Vec<(f32, rune::Color)> = line
+        .colors
+        .iter()
+        .enumerate()
+        .map(|(index, color)| {
+            let points = &line.points[index * 3..index * 3 + 3];
+            let x = (points[0][0] + points[1][0] + points[2][0]) / 3.0;
+            (x, *color)
+        })
+        .collect();
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let left = samples.first().expect("left triangle").1;
+    let right = samples.last().expect("right triangle").1;
+    assert!(left.r > left.b, "left sample is red-ish: {left:?}");
+    assert!(right.b > right.r, "right sample is blue-ish: {right:?}");
+    let distinct = samples.iter().filter(|(_, color)| color.r < 0.95 && color.b < 0.95).count();
+    assert!(
+        distinct > 4,
+        "the gradient is sampled across the stroke: {distinct} mixed of {} triangles: {:?}",
+        line.colors.len(),
+        samples.iter().take(12).collect::<Vec<_>>()
+    );
+
+    let dashed = &tris[1];
+    assert!(!dashed.colors.is_empty(), "dashed gradient stroke still draws");
+    assert!(dashed.points.len() >= 6, "dashed stroke has triangle geometry");
+    let first = dashed.colors[0];
+    let last = *dashed.colors.last().expect("last color");
+    assert!(
+        (first.r - last.r).abs() > 0.05 || (first.b - last.b).abs() > 0.05,
+        "dash triangles carry sampled gradient colors: {first:?} .. {last:?}"
+    );
+}
+
+#[test]
+fn svg_gradient_stroke_overflow_falls_back_to_midpoint_solid() {
+    let d = format!("M0 0 {}", "C0 30000 30000 30000 30000 0 ".repeat(5));
+    let source = format!(
+        concat!(
+            "<div><svg viewBox=\"0 0 30000 10\"><defs>",
+            "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"30000\" y2=\"0\">",
+            "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>",
+            "</defs><path d=\"{}\" fill=\"none\" stroke=\"url(#g)\" stroke-width=\"2\"/></svg></div>\n"
+        ),
+        d
+    );
+    let shape = shape_from_svg(&source, rune::Color::BLACK);
+    assert!(
+        shape.ops.iter().all(|op| !matches!(op, rune::shape::Op::Tris(_))),
+        "over-budget gradient stroke does not emit sampled triangles"
+    );
+    let color = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::Stroke { width, color, .. } if close_to(*width, 2.0) => Some(*color),
+            _ => None,
+        })
+        .expect("over-budget gradient stroke falls back to a solid midpoint stroke");
+    assert!(color.r > 0.1 && color.b > 0.1, "midpoint of red->blue is purple-ish: {color:?}");
+}
+
+#[test]
+fn svg_radial_focal_spread_and_clip_path_stay_bounded_and_unsupported() {
+    let shape = shape_from_svg(
+        concat!(
+            "<div><svg viewBox=\"0 0 40 40\">",
+            "<defs><radialGradient id=\"r\" cx=\"0.5\" cy=\"0.5\" r=\"0.5\" fx=\"0.2\" fy=\"0.3\" spreadMethod=\"reflect\">",
+            "<stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#000000\"/></radialGradient>",
+            "<clipPath id=\"c\"><rect width=\"5\" height=\"5\"/></clipPath></defs>",
+            "<rect x=\"0\" y=\"0\" width=\"40\" height=\"40\" fill=\"url(#r)\" clip-path=\"url(#c)\" ",
+            "style=\"clip-path: url(#c); fill: url(#r)\"/>",
+            "</svg></div>\n",
+        ),
+        rune::Color::BLACK,
+    );
+    let gradient = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { gradient, .. } => Some(gradient.as_ref()),
+            _ => None,
+        })
+        .expect("radial gradient fill");
+    match gradient.kind() {
+        rune::shape::GradientKind::Radial { center, radius, rotation } => {
+            assert!(close_to(center[0], 20.0) && close_to(center[1], 20.0), "center: {center:?}");
+            assert!(close_to(radius[0], 20.0) && close_to(radius[1], 20.0), "radius: {radius:?}");
+            assert!(rotation.abs() < 0.01);
+        }
+        other => panic!("expected radial gradient: {other:?}"),
+    }
+    assert!(
+        shape
+            .ops
+            .iter()
+            .any(|op| matches!(op, rune::shape::Op::RectGradient { rect, .. } if *rect == [0.0, 0.0, 40.0, 40.0])),
+        "clip-path is ignored and the gradient rect stays unclipped"
+    );
+    assert!(
+        shape.ops.iter().all(|op| !matches!(op, rune::shape::Op::Rect { rect, .. } if *rect == [0.0, 0.0, 5.0, 5.0])),
+        "clipPath children are not drawn as shapes"
+    );
 }
 
 #[test]

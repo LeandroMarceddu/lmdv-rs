@@ -299,6 +299,32 @@ fn subtitle_default_track_wins_and_other_kinds_are_ignored() {
 }
 
 #[test]
+fn subtitle_cues_carry_inline_styles_and_cue_settings() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    fs::write(
+        dir.path().join("styled.vtt"),
+        "WEBVTT\n\n00:00:01.000 --> 00:00:03.000 align:end line:top position:20% size:70%\n<b>Bold</b> <i>it</i>\n",
+    )
+    .expect("write vtt");
+    media.update_subtitle_tracks("./clip.mp4", &[track("styled.vtt", "subtitles", true)]);
+    wait_for_wake(&signal);
+    let cues = media.active_subtitle_cues("./clip.mp4", 2.0);
+    assert_eq!(cues.len(), 1);
+    assert_eq!(cues[0].text, "Bold it");
+    assert_eq!(cues[0].align, lmdv_render::SubtitleAlign::Right);
+    assert_eq!(cues[0].line_percent, Some(0.0));
+    assert_eq!(cues[0].position_percent, Some(20.0));
+    assert_eq!(cues[0].size_percent, Some(70.0));
+    assert_eq!(
+        cues[0].spans,
+        vec![
+            lmdv_render::SubtitleSpan { range: 0..4, style: lmdv_render::SubtitleStyle::Bold },
+            lmdv_render::SubtitleSpan { range: 5..7, style: lmdv_render::SubtitleStyle::Italic },
+        ]
+    );
+}
+
+#[test]
 fn subtitle_first_eligible_track_wins_without_a_default() {
     let (dir, media, _wakes, signal) = subtitle_media();
     fs::write(dir.path().join("first.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nFirst\n").expect("write first");
@@ -313,6 +339,39 @@ fn subtitle_first_eligible_track_wins_without_a_default() {
     assert_eq!(media.subtitle_spawn_count(), 1);
     wait_for_wake(&signal);
     assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["First"]);
+}
+
+#[test]
+fn subtitle_track_selection_switches_tracks_and_refuses_invalid_picks() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    fs::write(dir.path().join("en.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n").expect("write en");
+    fs::write(dir.path().join("meta.vtt"), "WEBVTT\n").expect("write meta");
+    fs::write(dir.path().join("fr.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nBonjour\n").expect("write fr");
+    let tracks =
+        [track("en.vtt", "subtitles", true), track("meta.vtt", "metadata", false), track("fr.vtt", "captions", false)];
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    wait_for_wake(&signal);
+    assert_eq!(media.selected_subtitle_track_index("./clip.mp4"), Some(0), "the default track is active");
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Hello"]);
+
+    reset_signal(&signal);
+    assert!(media.select_subtitle_track("./clip.mp4", 2), "a local caption track can be picked");
+    wait_for_wake(&signal);
+    assert_eq!(media.selected_subtitle_track_index("./clip.mp4"), Some(2));
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Bonjour"]);
+    assert!(!media.select_subtitle_track("./clip.mp4", 2), "picking the active track is a no-op");
+    assert!(!media.select_subtitle_track("./clip.mp4", 1), "metadata is not a subtitle track");
+    assert!(!media.select_subtitle_track("./clip.mp4", 9), "an out-of-range track is refused");
+
+    reset_signal(&signal);
+    media.update_subtitle_tracks("./clip.mp4", &[track("en.vtt", "subtitles", true)]);
+    wait_for_wake(&signal);
+    assert_eq!(
+        media.selected_subtitle_track_index("./clip.mp4"),
+        Some(0),
+        "a stale selection falls back to the remaining track"
+    );
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Hello"]);
 }
 
 #[test]

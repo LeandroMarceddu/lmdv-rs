@@ -58,8 +58,9 @@ impl Default for ExportOptions {
 /// Asset bytes supplied by the application, with their MIME type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportedAsset {
-    /// The image MIME type (`image/png`, `image/jpeg`, …). Non-image types are
-    /// rejected by the exporter.
+    /// The asset MIME type (`image/png`, `image/jpeg`, … for pictures;
+    /// `text/vtt` or `application/x-subrip` for subtitle tracks). Other types
+    /// are rejected by the exporter.
     pub mime: &'static str,
     /// The encoded file bytes.
     pub bytes: Vec<u8>,
@@ -72,7 +73,7 @@ impl ExportedAsset {
     }
 }
 
-/// Resolves document images and Mermaid diagrams to bytes.
+/// Resolves document images, subtitles and Mermaid diagrams to bytes.
 ///
 /// The implementation belongs to the application: it applies the document
 /// folder and the path policy, decodes the picture and returns the encoded
@@ -80,16 +81,28 @@ impl ExportedAsset {
 /// `data:` sources; a network URL is never fetched and is shown as alt text.
 /// Returning `None` means the picture is missing and the export keeps its alt
 /// text, so the output is still self-contained.
+///
+/// Only local document-relative `<track>` subtitle/caption sources are passed
+/// to [`AssetResolver::subtitle`]; the HTML and EPUB writers embed the returned
+/// bytes as a self-contained data URI or package media file. Remote, `data:`,
+/// absolute and escaping track sources are never fetched or embedded.
 pub trait AssetResolver {
     /// The picture for an image source, with the alt text as written.
     fn image(&self, src: &str, alt: &str) -> Option<ExportedAsset>;
     /// A PNG or SVG for a Mermaid source. `None` keeps the diagram source as a
     /// code block.
     fn diagram(&self, source: &str) -> Option<ExportedAsset>;
+    /// The bytes for a local `<track>` subtitle or caption source, with
+    /// `text/vtt` or `application/x-subrip` as its MIME type. `None` (the
+    /// default) drops the track from the export.
+    fn subtitle(&self, _src: &str) -> Option<ExportedAsset> {
+        None
+    }
 }
 
-/// A resolver with no assets: images keep their alt text and diagrams their
-/// source. Useful for tests and for exports without picture access.
+/// A resolver with no assets: images keep their alt text, diagrams their
+/// source and subtitle tracks are dropped. Useful for tests and for exports
+/// without picture access.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoAssets;
 

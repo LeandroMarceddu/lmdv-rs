@@ -52,6 +52,9 @@ pub enum LinkTarget {
     Details(String),
     /// A media placeholder's external open.
     Media(String),
+    /// A subtitle/caption track selector on a media card: media source and raw
+    /// track index.
+    SubtitleTrack { src: String, index: usize },
     /// An inline (text-span) picture, by block key and object index.
     InlineImage { block: String, index: usize },
     /// `http`, `https`, `mailto` or `tel`.
@@ -253,6 +256,12 @@ impl WindowState {
         if let Some(src) = dest.strip_prefix("media:") {
             return LinkTarget::Media(src.to_owned());
         }
+        if let Some(spec) = dest.strip_prefix("subtitle-track:")
+            && let Some((src, index)) = spec.rsplit_once(':')
+            && let Ok(index) = index.parse::<usize>()
+        {
+            return LinkTarget::SubtitleTrack { src: src.to_owned(), index };
+        }
         if let Some(spec) = dest.strip_prefix("image:")
             && let Some((block, index)) = spec.rsplit_once(':')
             && let Ok(index) = index.parse::<usize>()
@@ -329,6 +338,13 @@ impl WindowState {
                 Some(path) => self.open_external(&path),
                 None => self.notice(lmdv_i18n::t!("link.openFailed", "name" => src)),
             },
+            LinkTarget::SubtitleTrack { src, index } => {
+                if let Some(media) = self.active_tab().and_then(|tab| tab.view.media.clone())
+                    && media.select_subtitle_track(&src, index)
+                {
+                    tx.instant();
+                }
+            }
             LinkTarget::InlineImage { block, index } => self.open_inline_media(&block, index, tx),
             LinkTarget::External(url) => {
                 if let Err(error) = tx.open_url(&url) {
@@ -772,7 +788,7 @@ pub(crate) fn local_destination_spelling(dest: &str) -> Option<(String, Option<S
         return None;
     }
     // Renderer pseudo-targets: none of them names a file in the folder.
-    for prefix in ["fn:", "fnref:", "copy-code:", "details:", "media:", "image:"] {
+    for prefix in ["fn:", "fnref:", "copy-code:", "details:", "media:", "subtitle-track:", "image:"] {
         if dest.starts_with(prefix) {
             return None;
         }
@@ -999,6 +1015,10 @@ mod tests {
             LinkTarget::External("https://example.test/a".to_owned())
         );
         assert_eq!(state.classify_link("media:./clip.mp4"), LinkTarget::Media("./clip.mp4".to_owned()));
+        assert_eq!(
+            state.classify_link(&lmdv_render::subtitle_track_link("./clip.mp4", 2)),
+            LinkTarget::SubtitleTrack { src: "./clip.mp4".to_owned(), index: 2 }
+        );
         assert_eq!(state.classify_link("image:b3:1"), LinkTarget::InlineImage { block: "b3".to_owned(), index: 1 });
         assert!(matches!(state.classify_link("javascript:alert(1)"), LinkTarget::Refused(_)));
         assert!(matches!(state.classify_link("file:///etc/passwd"), LinkTarget::Refused(_)));

@@ -151,30 +151,68 @@ pub enum JobMsg {
     BulkWritten { job: JobId, outcomes: Vec<crate::bulk_replace::BulkWriteOutcome> },
 }
 
-/// Validates `old_path` -> `new_path` and scans the document folder for
-/// unopened Markdown files whose links point at the old path.
+/// The most Markdown files one rename link scan reads from one root.
+const MAX_RENAME_SCAN_FILES: usize = 4_000;
+
+/// Validates `old_path` -> `new_path` and scans unopened Markdown files whose
+/// links point at the old path.
+///
+/// The scan covers the folder browser root when the window passed one, the
+/// source and destination folders, and the folders of open documents (nested
+/// roots are folded into their ancestor) so cross-folder links and links in a
+/// move's destination folder are rewritten too. Each root is bounded by
+/// [`MAX_RENAME_SCAN_FILES`]; unreadable files and duplicate roots/files are
+/// skipped.
 fn prepare_rename_worker(
     old_abs: &Path,
     new_path: &Path,
     open_paths: &[PathBuf],
     aliases: &[String],
+    scan_root: Option<&Path>,
 ) -> Result<(PathBuf, Vec<crate::backlinks::LinkFileReport>), lmdv_io::RenameError> {
     let target = lmdv_io::rename::prepare_move(old_abs, new_path)?;
-    let root = old_abs.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
     let open_abs: Vec<PathBuf> = open_paths.iter().map(|path| lmdv_io::absolute_lexical(path)).collect();
-    let mut hits = Vec::new();
-    if let Ok(listing) = lmdv_io::tree::list_tree(&root) {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut add_root = |root: Option<PathBuf>| {
+        if let Some(root) = root {
+            let root = lmdv_io::absolute_lexical(&root);
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+    };
+    add_root(scan_root.map(Path::to_path_buf));
+    add_root(old_abs.parent().map(Path::to_path_buf));
+    add_root(target.parent().map(Path::to_path_buf));
+    for path in &open_abs {
+        add_root(path.parent().map(Path::to_path_buf));
+    }
+    // Drop roots nested inside another root; the ancestor's walk includes them.
+    roots.sort_by_key(|root| root.components().count());
+    let mut scan_roots: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if scan_roots.iter().any(|kept| root.starts_with(kept)) {
+            continue;
+        }
+        scan_roots.push(root);
+    }
+    let mut candidates = std::collections::BTreeSet::new();
+    for root in &scan_roots {
+        let Ok((listing, _)) = lmdv_io::tree::list_tree_capped(root, MAX_RENAME_SCAN_FILES) else { continue };
         for entry in listing.files() {
             let path = lmdv_io::absolute_lexical(&entry.path);
             if path == old_abs || open_abs.iter().any(|open| open == &path) {
                 continue;
             }
-            let Ok(loaded) = read_document(&path) else { continue };
-            let rewrite =
-                crate::backlinks::rewrite_links_for_move(loaded.buffer.text(), &path, old_abs, &target, aliases);
-            if rewrite.replacements > 0 {
-                hits.push(crate::backlinks::LinkFileReport { path, links: rewrite.replacements });
-            }
+            candidates.insert(path);
+        }
+    }
+    let mut hits = Vec::new();
+    for path in candidates {
+        let Ok(loaded) = read_document(&path) else { continue };
+        let rewrite = crate::backlinks::rewrite_links_for_move(loaded.buffer.text(), &path, old_abs, &target, aliases);
+        if rewrite.replacements > 0 {
+            hits.push(crate::backlinks::LinkFileReport { path, links: rewrite.replacements });
         }
     }
     Ok((target, hits))
@@ -897,6 +935,7 @@ impl JobHub {
         new_path: PathBuf,
         open_paths: Vec<PathBuf>,
         aliases: Vec<String>,
+        scan_root: Option<PathBuf>,
     ) -> JobId {
         let job = self.allocate();
         let worker_mailbox = mailbox.clone();
@@ -904,11 +943,13 @@ impl JobHub {
         let worker_new = new_path.clone();
         let worker_open = open_paths.clone();
         let worker_aliases = aliases.clone();
+        let worker_scan = scan_root.clone();
         let fallback_old = old_path.clone();
         let fallback_new = new_path.clone();
         let spawned = rune::task::spawn("lmdv-rename-prepare", move || {
             let old_abs = lmdv_io::absolute_lexical(&worker_old);
-            let result = prepare_rename_worker(&old_abs, &worker_new, &worker_open, &worker_aliases);
+            let result =
+                prepare_rename_worker(&old_abs, &worker_new, &worker_open, &worker_aliases, worker_scan.as_deref());
             worker_mailbox.post(JobMsg::RenamePrepared { job, doc, old_path: worker_old, result });
         });
         if let Err(error) = spawned {
@@ -1494,6 +1535,10 @@ impl EpubAssets {
         }
     }
 
+    fn subtitle_track(&self, src: &str) -> Option<ExportedAsset> {
+        crate::export_io::subtitle_asset(self.root.as_deref()?, src)
+    }
+
     fn picture(&self, src: &str) -> Option<ExportedAsset> {
         let src = src.trim();
         if src.is_empty() || src.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:")) {
@@ -1539,6 +1584,10 @@ impl AssetResolver for EpubAssets {
     fn diagram(&self, source: &str) -> Option<ExportedAsset> {
         crate::export_io::diagram_svg(source).map(|svg| ExportedAsset::new("image/svg+xml", svg))
     }
+
+    fn subtitle(&self, src: &str) -> Option<ExportedAsset> {
+        self.subtitle_track(src)
+    }
 }
 
 #[cfg(test)]
@@ -1553,6 +1602,35 @@ mod tests {
     use super::*;
     use crate::test_support;
     use crate::window::{CloseOutcome, WindowState};
+
+    #[test]
+    fn epub_export_assets_resolve_local_subtitles_and_refuse_escapes() {
+        let dir = TempDir::new().expect("temp folder");
+        std::fs::write(dir.path().join("en.vtt"), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n").unwrap();
+        std::fs::write(dir.path().join("fr.srt"), "1\n00:00:01,000 --> 00:00:02,000\nSalut\n").unwrap();
+        let assets = EpubAssets::for_source(Some(&dir.path().join("notes.md")));
+        let vtt = AssetResolver::subtitle(&assets, "./en.vtt").expect("a local WebVTT track");
+        assert_eq!(vtt.mime, "text/vtt");
+        assert!(vtt.bytes.starts_with(b"WEBVTT"));
+        let srt = AssetResolver::subtitle(&assets, "fr.srt").expect("a local SRT track");
+        assert_eq!(srt.mime, "application/x-subrip");
+
+        for refused in [
+            "",
+            "data:text/vtt;base64,V0VCVlRU",
+            "https://example.test/en.vtt",
+            "/etc/passwd",
+            "../outside.vtt",
+            "file:///etc/passwd",
+            "//server/share/en.vtt",
+            r"C:\media\en.vtt",
+            "missing.vtt",
+        ] {
+            assert_eq!(AssetResolver::subtitle(&assets, refused), None, "{refused} must be refused");
+        }
+        let pasted = EpubAssets::for_source(None);
+        assert_eq!(AssetResolver::subtitle(&pasted, "en.vtt"), None, "pasted text has no document folder");
+    }
 
     /// Polls until the active document satisfies `done`.
     ///

@@ -6,7 +6,7 @@
 
 use std::io::{Cursor, Read};
 
-use lmdv_export::{EPUB_MIME, ExportOptions, NoAssets, export_epub};
+use lmdv_export::{AssetResolver, EPUB_MIME, ExportOptions, ExportedAsset, NoAssets, export_epub};
 use zip::CompressionMethod;
 use zip::ZipArchive;
 
@@ -30,6 +30,14 @@ fn text(bytes: &[u8], name: &str) -> String {
     let mut entry = zip.by_name(name).unwrap_or_else(|_| panic!("{name} is in the EPUB"));
     let mut out = String::new();
     entry.read_to_string(&mut out).unwrap();
+    out
+}
+
+fn bytes_of(bytes: &[u8], name: &str) -> Vec<u8> {
+    let mut zip = archive(bytes);
+    let mut entry = zip.by_name(name).unwrap_or_else(|_| panic!("{name} is in the EPUB"));
+    let mut out = Vec::new();
+    entry.read_to_end(&mut out).unwrap();
     out
 }
 
@@ -145,6 +153,75 @@ fn duplicate_and_escaped_headings_stay_aligned_and_well_formed() {
     }
     assert_eq!(links[0].1, "Fish & Chips <3");
     assert!(links[2].1.contains("apostrophe"), "the label comes from the heading text: {:?}", links[2].1);
+}
+
+#[test]
+fn subtitle_tracks_are_extracted_as_manifest_media_files() {
+    struct TrackAssets;
+    impl AssetResolver for TrackAssets {
+        fn image(&self, src: &str, _alt: &str) -> Option<ExportedAsset> {
+            (src.ends_with("pic.png")).then(|| ExportedAsset::new("image/png", b"\x89PNG\r\n\x1a\nlmdv".to_vec()))
+        }
+
+        fn diagram(&self, _source: &str) -> Option<ExportedAsset> {
+            None
+        }
+
+        fn subtitle(&self, src: &str) -> Option<ExportedAsset> {
+            if src.ends_with("en.vtt") {
+                Some(ExportedAsset::new("text/vtt", b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n".to_vec()))
+            } else if src.ends_with("fr.srt") {
+                Some(ExportedAsset::new("application/x-subrip", b"1\n00:00:01,000 --> 00:00:02,000\nSalut\n".to_vec()))
+            } else {
+                None
+            }
+        }
+    }
+
+    let markdown = concat!(
+        "# Media\n\n",
+        "![a picture](pic.png)\n\n",
+        "<div><video src=\"./clip.mp4\" controls>",
+        "<track kind=\"subtitles\" src=\"./en.vtt\" srclang=\"en\" label=\"English\" default>",
+        "<track kind=\"captions\" src=\"./fr.srt\" srclang=\"fr\" label=\"Francais\">",
+        "</video></div>\n",
+    );
+    let doc = lmdv_md::parse(markdown);
+    let opts = ExportOptions { source_path: Some("/home/jane/docs/notes.md".into()), ..ExportOptions::default() };
+    let first = export_epub(&doc, &opts, &TrackAssets).expect("a packaged EPUB");
+    let second = export_epub(&doc, &opts, &TrackAssets).expect("a packaged EPUB");
+    assert_eq!(first, second, "track packaging stays deterministic");
+
+    let vtt = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n";
+    let srt = b"1\n00:00:01,000 --> 00:00:02,000\nSalut\n";
+    assert_eq!(bytes_of(&first, "OEBPS/media/track-0001.vtt"), vtt);
+    assert_eq!(bytes_of(&first, "OEBPS/media/track-0002.srt"), srt);
+    assert_eq!(bytes_of(&first, "OEBPS/images/img-0001.png"), b"\x89PNG\r\n\x1a\nlmdv");
+
+    let opf = text(&first, "OEBPS/content.opf");
+    assert!(opf.contains("<item id=\"img1\" href=\"images/img-0001.png\" media-type=\"image/png\" />"), "{opf}");
+    assert!(opf.contains("<item id=\"track1\" href=\"media/track-0001.vtt\" media-type=\"text/vtt\" />"), "{opf}");
+    assert!(
+        opf.contains("<item id=\"track2\" href=\"media/track-0002.srt\" media-type=\"application/x-subrip\" />"),
+        "{opf}"
+    );
+
+    let content = text(&first, CONTENT);
+    assert!(!content.contains("src=\"data:"), "no data URI is left in the content:\n{content}");
+    assert!(content.contains("images/img-0001.png"));
+    assert!(content.contains("media/track-0001.vtt") && content.contains("media/track-0002.srt"));
+    let document = xml(&content);
+    let tracks: Vec<roxmltree::Node<'_, '_>> =
+        document.descendants().filter(|node| node.has_tag_name("track")).collect();
+    assert_eq!(tracks.len(), 2, "both tracks are inside the video element:\n{content}");
+    assert_eq!(tracks[0].attribute("kind"), Some("subtitles"));
+    assert_eq!(tracks[0].attribute("src"), Some("media/track-0001.vtt"));
+    assert_eq!(tracks[0].attribute("srclang"), Some("en"));
+    assert_eq!(tracks[0].attribute("label"), Some("English"));
+    assert_eq!(tracks[0].attribute("default"), Some("default"));
+    assert_eq!(tracks[1].attribute("kind"), Some("captions"));
+    assert_eq!(tracks[1].attribute("src"), Some("media/track-0002.srt"));
+    assert!(tracks[1].attribute("default").is_none());
 }
 
 #[test]

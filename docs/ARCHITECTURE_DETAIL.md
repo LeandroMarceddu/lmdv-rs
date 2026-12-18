@@ -1063,7 +1063,9 @@ children as text; for `script/style/iframe/object/embed/noscript`, drop the elem
 Linux, Windows and macOS play local files inline through Rune's native `Player` backends (#5324;
 Windows/macOS playback and the subtitle overlay were runtime-verified 2026-12-18); a failed or non-local
 source keeps the poster/audio card with an “Open externally” action. Local `<track>` WebVTT/SRT
-subtitles are parsed app-side and rendered with the active video/audio player.
+subtitles are parsed app-side, rendered with inline `<b>/<i>/<u>` styling and WebVTT
+align/line/position/size overlays on the frame, switched with track-selector chips for local tracks, and
+embedded in HTML/EPUB exports; poster images draw as thumbnails/fallbacks.
 
 **Autolinks.** Apply a small `linkify` pass to plain text runs (not code/math/HTML): `http://`, `https://`,
 `www.` with the specified boundary rules (not inside a path or longer host), plus `<mail@x>` from pulldown.
@@ -1316,9 +1318,9 @@ Implemented via upstream Rune `TextEdit` multi-caret; there is no local Rune pat
 model. `Ctrl+D` selects the word at the caret, then adds the next occurrence selection on further presses;
 `Ctrl+Alt+↑/↓` add carets above/below the edge caret, in the active field (active block in block mode).
 Rune paints the carets and applies typing, Backspace/Delete, paste, copy/cut and undo/redo across the caret
-set; lmdv forwards the keys and reveals the primary selection. Source and block-mode fields also set
-`multi_caret_click(MultiCaretClick::Primary)`, so Ctrl/Cmd+click adds a caret; fields outside the editor stay
-single-caret.
+set; lmdv forwards the keys and reveals the primary selection. Every app text field also sets
+`multi_caret_click(MultiCaretClick::Primary)`, so Ctrl/Cmd+click adds a caret everywhere; `Ctrl+D` and
+`Ctrl+Alt+↑/↓` remain editor-field chords.
 
 ### 6.7 Spellcheck
 
@@ -2086,7 +2088,7 @@ New implementation-specific rows (mark `substitute`/`gap`):
 - `W-CSD` own 32 pt titlebar (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame (fallback).
 - `D-CROSS` cross-window tab drag X11; Wayland menu fallback (substitute).
 - `L-MEDIA` local video/audio plays inline on Linux/Windows/macOS via Rune `Player` backends with app-side `<track>` WebVTT/SRT subtitles; non-local/failed keeps Open externally.
-- `E-MULTI` multi-caret via upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓`, Ctrl/Cmd+click in the active field) (done).
+- `E-MULTI` multi-caret via upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` in the active editor field; Ctrl/Cmd+click in every text field) (done).
 - `E-SPELL` Linux spellcheck via `spellbook` with field-menu suggestions (implemented; substitute for WebView2).
 - `X-SVG` static Mermaid SVG via upstream `render_svg`/`Drawing::to_svg`; exports embed SVG/PNG, lightbox PNG-only (V-08 SVG copy/save open).
 - `S-RECENT` no Windows jump list; optional XDG recent-manager integration (gap).

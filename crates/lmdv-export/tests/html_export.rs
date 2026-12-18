@@ -456,6 +456,135 @@ fn dark_only_pictures_are_removed() {
     assert_eq!(html.matches("<img").count(), 1);
 }
 
+struct TrackAssets {
+    calls: Cell<usize>,
+}
+
+impl TrackAssets {
+    fn new() -> Self {
+        Self { calls: Cell::new(0) }
+    }
+}
+
+impl AssetResolver for TrackAssets {
+    fn image(&self, _src: &str, _alt: &str) -> Option<ExportedAsset> {
+        None
+    }
+
+    fn diagram(&self, _source: &str) -> Option<ExportedAsset> {
+        None
+    }
+
+    fn subtitle(&self, src: &str) -> Option<ExportedAsset> {
+        self.calls.set(self.calls.get() + 1);
+        if src.contains("missing") {
+            None
+        } else if src.ends_with(".srt") {
+            Some(ExportedAsset::new("application/x-subrip", b"1\n00:00:01,000 --> 00:00:02,000\nSalut\n".to_vec()))
+        } else {
+            Some(ExportedAsset::new("text/vtt", b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n".to_vec()))
+        }
+    }
+}
+
+#[test]
+fn local_subtitle_tracks_are_embedded_with_their_safe_attributes() {
+    let assets = TrackAssets::new();
+    let markdown = concat!(
+        "<div><video src=\"./clip.mp4\" controls>",
+        "<track kind=\"subtitles\" src=\"./en.vtt\" srclang=\"en\" label=\"English &amp; more\" default onload=\"x\">",
+        "<track kind=\"captions\" src=\"./fr.srt\" srclang=\"fr\" label=\"Francais\">",
+        "<track src=\"./bare.vtt\" srclang=\"de\" label=\"Deutsch\">",
+        "<track kind=\"metadata\" src=\"./meta.vtt\">",
+        "</video></div>\n",
+    );
+    let opts = ExportOptions { source_path: Some("/home/jane/docs/notes.md".into()), ..ExportOptions::default() };
+    let html = export(markdown, &opts, &assets);
+    assert_eq!(assets.calls.get(), 3, "only local subtitle/caption tracks reach the resolver");
+
+    let vtt = base64::engine::general_purpose::STANDARD.encode(b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n");
+    let srt = base64::engine::general_purpose::STANDARD.encode(b"1\n00:00:01,000 --> 00:00:02,000\nSalut\n");
+    let expected = format!(
+        concat!(
+            "<video controls preload=\"none\" src=\"file:///home/jane/docs/clip.mp4\">",
+            "<track kind=\"subtitles\" src=\"data:text/vtt;base64,{}\" srclang=\"en\" label=\"English &amp; more\" default>",
+            "<track kind=\"captions\" src=\"data:application/x-subrip;base64,{}\" srclang=\"fr\" label=\"Francais\">",
+            "<track src=\"data:text/vtt;base64,{}\" srclang=\"de\" label=\"Deutsch\">",
+            "</video>"
+        ),
+        vtt, srt, vtt
+    );
+    assert!(html.contains(&expected), "{html}");
+    assert!(!html.contains("onload"));
+    assert!(!html.contains("meta.vtt"));
+    assert!(!html.contains("src=\"./en.vtt\""));
+}
+
+#[test]
+fn unsafe_remote_and_non_media_tracks_are_dropped() {
+    let assets = TrackAssets::new();
+    let markdown = concat!(
+        "<div><video src=\"./clip.mp4\" controls>",
+        "<track kind=\"subtitles\" src=\"https://example.com/remote.vtt\" default>",
+        "<track kind=\"subtitles\" src=\"../outside.vtt\">",
+        "<track kind=\"subtitles\" src=\"/private/absolute.vtt\">",
+        "<track kind=\"subtitles\" src=\"file:///etc/passwd\">",
+        "<track kind=\"subtitles\" src=\"//server/share/unc.vtt\">",
+        "<track kind=\"subtitles\" src=\"C:\\media\\drive.vtt\">",
+        "<track kind=\"subtitles\" src=\"%2e%2e/encoded.vtt\">",
+        "<track kind=\"subtitles\" src=\"data:text/vtt;base64,TUVUQURBVEE=\">",
+        "<track kind=\"subtitles\" src=\"./missing.vtt\">",
+        "<track kind=\"metadata\" src=\"./meta.vtt\">",
+        "<track kind=\"subtitles\" src=\"./local.vtt\" default>",
+        "</video></div>\n\n",
+        "<div><track kind=\"subtitles\" src=\"./outside-media.vtt\"></div>\n",
+    );
+    let opts = ExportOptions { source_path: Some("/home/jane/docs/notes.md".into()), ..ExportOptions::default() };
+    let html = export(markdown, &opts, &assets);
+
+    assert_eq!(assets.calls.get(), 2, "only the two local, eligible tracks reach the resolver");
+    assert_eq!(html.matches("src=\"data:text/vtt;base64,").count(), 1);
+    assert!(html.contains("<track kind=\"subtitles\" src=\"data:text/vtt;base64,"));
+    for refused in [
+        "remote.vtt",
+        "outside.vtt",
+        "absolute.vtt",
+        "/etc/passwd",
+        "server/share",
+        "drive.vtt",
+        "encoded.vtt",
+        "TUVUQURBVEE=",
+        "missing.vtt",
+        "meta.vtt",
+        "outside-media.vtt",
+        "example.com",
+    ] {
+        assert!(!html.contains(refused), "{refused} leaked into the export: {html}");
+    }
+}
+
+#[test]
+fn remote_media_tracks_stay_dropped_and_audio_tracks_are_emitted() {
+    let assets = TrackAssets::new();
+    let markdown = concat!(
+        "<div><video src=\"https://example.com/clip.mp4\"><track kind=\"subtitles\" src=\"./remote-media.vtt\" default></video></div>\n\n",
+        "<div><audio src=\"./song.mp3\"><track kind=\"subtitles\" src=\"./en.vtt\" default></audio></div>\n",
+    );
+    let opts = ExportOptions { source_path: Some("/home/jane/docs/notes.md".into()), ..ExportOptions::default() };
+    let html = export(markdown, &opts, &assets);
+    assert_eq!(assets.calls.get(), 1, "a remote media track is never handed to the resolver");
+    assert!(!html.contains("<video controls"));
+    assert!(html.contains("<a href=\"https://example.com/clip.mp4\">video</a>"));
+    assert!(!html.contains("remote-media.vtt"));
+    assert!(
+        html.contains(
+            "<audio controls preload=\"none\" src=\"file:///home/jane/docs/song.mp3\"><track kind=\"subtitles\" src=\"data:text/vtt;base64,"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("</audio>"));
+}
+
 #[test]
 fn document_labels_follow_the_export_language() {
     let markdown = concat!(

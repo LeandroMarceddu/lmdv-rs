@@ -86,6 +86,7 @@ fn palette_panel(state: &WindowState, kit: &Kit, width: f32, list_max: f32) -> E
     let active_key = palette.active.filter(|active| palette.entry(*active).is_some()).map(option_key);
 
     let field = text_input(&palette.query, kit.ty.ui)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .key(PALETTE_INPUT_KEY)
         .single_line()
         .role("combobox")

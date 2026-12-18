@@ -1,8 +1,57 @@
 # Status
 
 **Updated:** 2026-12-18
-**Phase:** v0.17.0 released (app-side limits batch: HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewriting, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink + X11 square fallback, release signing/CI validation). The 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); all P0 rows are done, and Windows/macOS runtime checks for the 0.16 titlebar (caption ink/close hover, Windows 11 DWM rounding), media playback and subtitle overlay were verified 2026-12-18. Remaining: OI-201 wheel-tick cost, first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-251/254 titlebar workarounds, accepted gaps OI-065/257/258 and held/blocked items. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781) and #7579's `EditableGrid`/`GridEditState` is in the pin. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
+**Phase:** v0.17.0 released (app-side limits batch: HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewriting, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink + X11 square fallback, release signing/CI validation), plus an unreleased follow-up batch fixing further README limits (SVG CSS/gradient strokes/use sizing/rotated gradients, subtitle styling/placement/track selector/poster thumbnails/export tracks, `<sub>`/`<sup>` baseline, multi-caret everywhere, wider rename link scan). The 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); all P0 rows are done, and Windows/macOS runtime checks for the 0.16 titlebar (caption ink/close hover, Windows 11 DWM rounding), media playback and subtitle overlay were verified 2026-12-18. Remaining: OI-201 wheel-tick cost, first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-251/254 titlebar workarounds, accepted gaps OI-257/258 and held/blocked items. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781) and #7579's `EditableGrid`/`GridEditState` is in the pin. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
 **Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (signed-tag verification of AppImage `.asc`/optional Authenticode, OI-201).
+
+## Follow-up limit fixes (unreleased after v0.17.0, 2026-12-18)
+
+- **Inline SVG (OI-257):** safe inline `style` and `<style>` CSS for SVG
+  presentation properties with tag/`*`/`.class`/`#id`/compound/comma selectors,
+  specificity/order cascade and inheritance; local pre-transform bounding-box
+  gradients for rotated/skewed shapes and exact affine radial mapping;
+  `<symbol>`/nested `<svg>` support with `<use>` x/y/viewBox sizing and
+  `meet`/`slice`/`none`; gradient strokes sampled over the real stroke mesh
+  with caps/joins/dashes (bounded; midpoint fallback on overflow). Parser drops
+  `clipPath`/`mask` containers and refuses non-local CSS URLs, scripts/events,
+  `@import`, escapes, `expression()` and unknown selectors/properties. Remaining
+  Rune-limited residuals (radial `fx`/`fy`, `spreadMethod`, clip-path/masks,
+  symbol viewport clipping, CSS combinator/pseudo/attribute/at-rule subset) are
+  recorded in OI-257.
+- **Media/subtitles (OI-258):** cached WebVTT/SRT parsing now preserves
+  `<b>/<i>/<u>` spans and WebVTT `align`/`line`/`position`/`size` settings;
+  `MediaResolver::active_subtitle_cues`/`selected_subtitle_track` let the
+  renderer overlay styled/placed cues on the media frame and draw track-selector
+  chips (`subtitle-track:<src>:<index>` links handled by the app) for multiple
+  local tracks. `AppMedia` supports user track selection, poster images render
+  as thumbnails/under the player with the fallback note only when unresolved,
+  and the README Media limit now lists only local-only policy, GStreamer and
+  unsupported cue classes/animations/vertical writing/SRT positioning plus the
+  safety caps.
+- **HTML/EPUB exports (OI-065 fixed):** `<video>/<audio>` direct local
+  subtitle/caption `<track>` children are embedded as safe `data:text/vtt` or
+  `data:application/x-subrip` URIs in HTML; EPUB extracts them to
+  `OEBPS/media/track-*.vtt`/`.srt` with manifest entries and self-closed XHTML
+  `<track>` elements. Remote/data/absolute/escaping track sources are dropped;
+  2 MiB cap and safe attribute retention apply.
+- **Sub/sup baseline (OI-200 fixed):** `lmdv-render` applies Rune's
+  `El::span_baseline_offset` (sub −0.16em, sup +0.30em) on top of the 0.72em
+  glyph size; selection/copy ranges are unchanged.
+- **Multi-caret everywhere:** Ctrl/Cmd+click (`MultiCaretClick::Primary`) is now
+  wired on every app text field, including find bars, table tools/filter,
+  palette, browser/outline search, settings/theme input and rename/bulk/
+  annotation/bookmark/workspace dialogs; `Ctrl+D`/`Ctrl+Alt+↑/↓` remain
+  editor-field chords.
+- **Rename scan scope:** `prepare_rename` scans the folder browser root (or its
+  git worktree when it contains the file), source/destination folders and
+  open-document folders, deduplicates nested roots and candidate files, and is
+  bounded to 4,000 Markdown files per root (`rename_tests::rename_rewrites_links_across_the_browser_root_and_destination_folder`).
+- **Checks:** targeted `lmdv-md` svg/html/security, `lmdv-render` svg/media/inline,
+  `lmdv-export` html/epub, `lmdv-app` media/links/rename/settings/export/reader_find
+  all pass; full `scripts/run-gates.sh` green (`== gate: OK ==`; lmdv-app 1,601
+  passed / 5 ignored; only pre-existing vendor/`lmdv-io` warnings). Git-fixture
+  tests in `browser.rs`/`lmdv-io git.rs` now set local `commit.gpgsign false` so
+  a user's global signing config cannot block headless gate commits on pinentry.
 
 ## v0.17.0 — app-side limits batch (2026-12-18)
 
@@ -1055,5 +1104,5 @@ Every worker-reported limitation is tracked in [`OPEN_ITEMS.md`](OPEN_ITEMS.md) 
 - The macOS-specific Rune test `text::macos::smoothing::tests::pipelines_never_share_masks` fails on Linux; it is unrelated to the patches and not part of the lmdv gate.
 - Accepted math substitute (OI-066): formulas stay 2× PNG with TeX alt; DOCX OMML, rich-copy MathML and selectable/searchable math remain gaps. PDF uses app-supplied system fonts with fallback.
 - Resolved and kept: own 32 pt titlebar on Linux/Windows/macOS (ADR-030, `RUNE_LINUX_FRAME=0` native fallback); X11 cross-window/tab drag with Wayland menu fallback; upstream Rune multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`); editor threshold 64 KiB / 1,500 lines after benchmark (OI-064).
-- Remaining open items: OI-201 wheel-tick cost; OI-251/OI-254 titlebar workarounds; first tagged release with AppImage `.asc`/optional Authenticode secrets. Accepted gaps: OI-065 (export drops `<track>`), OI-257 (SVG approximations), OI-258 (single-track subtitles/no cue styling/poster note). Runtime verification of the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, media playback and subtitle overlay is complete (2026-12-18).
+- Remaining open items: OI-201 wheel-tick cost; OI-251/OI-254 titlebar workarounds; first tagged release with AppImage `.asc`/optional Authenticode secrets. Accepted gaps: OI-257 (Rune-limited SVG focal/spread/clip/CSS subset), OI-258 (cue classes/animations/vertical writing/SRT positioning and local-only caps). Runtime verification of the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, media playback and subtitle overlay is complete (2026-12-18).
 - `typst` adds a large build graph (~37 s clean build here); keep an eye on CI/build time and binary size.

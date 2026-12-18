@@ -4,9 +4,9 @@
 //! standalone document with `data:` images. This module turns that document into
 //! a valid EPUB 3 container: the `mimetype` entry is first and stored, a
 //! `META-INF/container.xml` points at the OPF, and the OPF declares the nav and
-//! content XHTML documents plus one manifest item per extracted image. Data URI
-//! images are written as real files beside the content so a reading app never
-//! has to support `data:` URLs.
+//! content XHTML documents plus one manifest item per extracted image and
+//! subtitle track. Data URI images and tracks are written as real files beside
+//! the content so a reading app never has to support `data:` URLs.
 //!
 //! No file I/O and no network happen here — the bytes are returned to the app,
 //! which writes them through the same atomic, path-checked export job the other
@@ -61,10 +61,10 @@ pub fn epub_from_html(html: &str, title: &str, lang: &str) -> EpubResult {
 }
 
 fn build(html: &str, title: &str, lang: &str) -> EpubResult {
-    let (with_files, images) = extract_data_images(html);
+    let (with_files, images, tracks) = extract_data_assets(html);
     let xhtml = as_xhtml(&with_files);
     let container = container_xml();
-    let opf = package_opf(title, lang, &images);
+    let opf = package_opf(title, lang, &images, &tracks);
     // The nav is built from the finished content so its fragments are exactly
     // the ids that appear on that document's headings (OI-234).
     let nav = nav_xhtml(title, lang, &xhtml);
@@ -87,6 +87,11 @@ fn build(html: &str, title: &str, lang: &str) -> EpubResult {
         writer.start_file(name, file_options(CompressionMethod::Stored)).map_err(zip_failure)?;
         writer.write_all(&image.bytes).map_err(|error| error.to_string())?;
     }
+    for (index, track) in tracks.iter().enumerate() {
+        let name = format!("OEBPS/media/track-{:04}.{}", index + 1, track.extension);
+        writer.start_file(name, file_options(CompressionMethod::Stored)).map_err(zip_failure)?;
+        writer.write_all(&track.bytes).map_err(|error| error.to_string())?;
+    }
     let cursor = writer.finish().map_err(zip_failure)?;
     Ok(cursor.into_inner())
 }
@@ -102,13 +107,24 @@ struct ImageFile {
     bytes: Vec<u8>,
 }
 
-/// Rewrites `data:` image sources to relative files and returns their bytes.
+/// One extracted `data:` subtitle track, with its manifest media type and
+/// extension.
+struct TrackFile {
+    mime: &'static str,
+    extension: &'static str,
+    bytes: Vec<u8>,
+}
+
+/// Rewrites `data:` image and subtitle-track sources to relative files and
+/// returns their bytes.
 ///
-/// A source that is not a base64 data image is left untouched, so the output
-/// stays self-contained even for an unrecognised URI.
-fn extract_data_images(html: &str) -> (String, Vec<ImageFile>) {
+/// A source that is not a base64 data image or supported subtitle track is
+/// left untouched, so the output stays self-contained even for an unrecognised
+/// URI.
+fn extract_data_assets(html: &str) -> (String, Vec<ImageFile>, Vec<TrackFile>) {
     let mut out = String::with_capacity(html.len());
     let mut images = Vec::new();
+    let mut tracks = Vec::new();
     let mut rest = html;
     while let Some(position) = rest.find("src=\"data:") {
         // `src="` is five bytes; keep the attribute's opening in the output.
@@ -116,21 +132,38 @@ fn extract_data_images(html: &str) -> (String, Vec<ImageFile>) {
         let after = &rest[position + 5..];
         let Some(end) = after.find('"') else {
             out.push_str(rest);
-            return (out, images);
+            return (out, images, tracks);
         };
         let uri = &after[..end];
-        match decode_data_image(uri) {
-            Some((mime, extension, bytes)) => {
-                let name = format!("images/img-{:04}.{}", images.len() + 1, extension);
-                out.push_str(&name);
-                images.push(ImageFile { mime, extension, bytes });
-            }
-            None => out.push_str(uri),
+        if let Some((mime, extension, bytes)) = decode_data_image(uri) {
+            let name = format!("images/img-{:04}.{}", images.len() + 1, extension);
+            out.push_str(&name);
+            images.push(ImageFile { mime, extension, bytes });
+        } else if let Some((mime, extension, bytes)) = decode_data_track(uri) {
+            let name = format!("media/track-{:04}.{}", tracks.len() + 1, extension);
+            out.push_str(&name);
+            tracks.push(TrackFile { mime, extension, bytes });
+        } else {
+            out.push_str(uri);
         }
         rest = &after[end..];
     }
     out.push_str(rest);
-    (out, images)
+    (out, images, tracks)
+}
+
+fn decode_data_track(uri: &str) -> Option<(&'static str, &'static str, Vec<u8>)> {
+    let payload = uri.strip_prefix("data:")?;
+    let (meta, encoded) = payload.split_once(',')?;
+    let mime = meta.strip_suffix(";base64")?;
+    let (mime, extension) = match mime {
+        "text/vtt" => ("text/vtt", "vtt"),
+        "application/x-subrip" => ("application/x-subrip", "srt"),
+        _ => return None,
+    };
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    (!bytes.is_empty()).then_some((mime, extension, bytes))
 }
 
 fn decode_data_image(uri: &str) -> Option<(&'static str, &'static str, Vec<u8>)> {
@@ -168,12 +201,13 @@ fn as_xhtml(html: &str) -> String {
     out
 }
 
-const VOID_TAGS: [&str; 6] = ["meta", "hr", "br", "img", "input", "link"];
+const VOID_TAGS: [&str; 7] = ["meta", "hr", "br", "img", "input", "link", "track"];
 
 /// Gives HTML's valueless boolean attributes an XML value.
 ///
-/// The HTML writer emits `<input … disabled>` and `<input … checked>`; XML (and
-/// so XHTML) requires `disabled="disabled"`. Attribute values are left alone.
+/// The HTML writer emits `<input … disabled>`, `<input … checked>`,
+/// `<video controls>` and `<track … default>`; XML (and so XHTML) requires
+/// `disabled="disabled"` and the like. Attribute values are left alone.
 fn normalize_boolean_attributes(tag: &str) -> String {
     let mut out = String::with_capacity(tag.len() + 24);
     let bytes = tag.as_bytes();
@@ -198,7 +232,7 @@ fn normalize_boolean_attributes(tag: &str) -> String {
             continue;
         }
         let boundary = index == 0 || bytes[index - 1].is_ascii_whitespace();
-        let attribute = ["disabled", "checked"].into_iter().find(|name| {
+        let attribute = ["disabled", "checked", "default", "controls", "open"].into_iter().find(|name| {
             tag[index..].starts_with(name)
                 && bytes
                     .get(index + name.len())
@@ -219,7 +253,9 @@ fn normalize_boolean_attributes(tag: &str) -> String {
     out
 }
 
-/// Adds a `/` before the `>` of each HTML void tag, honouring quoted values.
+/// Normalizes boolean attributes on every opening tag and adds a `/` before
+/// the `>` of each HTML void tag (including `<track>`), honouring quoted
+/// values.
 fn close_void_tags(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len() + 32);
@@ -232,7 +268,7 @@ fn close_void_tags(input: &str) -> String {
                 cursor += 1;
             }
             let name = &input[name_start..cursor];
-            if VOID_TAGS.contains(&name) {
+            if !name.is_empty() {
                 let mut end = cursor;
                 let mut quote = 0u8;
                 while end < bytes.len() {
@@ -252,7 +288,7 @@ fn close_void_tags(input: &str) -> String {
                     let tag = normalize_boolean_attributes(&input[index..end]);
                     let self_closed = tag.ends_with('/');
                     out.push_str(&tag);
-                    if !self_closed {
+                    if VOID_TAGS.contains(&name) && !self_closed {
                         out.push_str(" /");
                     }
                     out.push('>');
@@ -281,8 +317,8 @@ fn container_xml() -> String {
 }
 
 /// The EPUB 3 package document. `dcterms:modified` is fixed for determinism.
-fn package_opf(title: &str, lang: &str, images: &[ImageFile]) -> String {
-    let mut out = String::with_capacity(512 + images.len() * 96);
+fn package_opf(title: &str, lang: &str, images: &[ImageFile], tracks: &[TrackFile]) -> String {
+    let mut out = String::with_capacity(512 + images.len() * 96 + tracks.len() * 96);
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str(
         "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"pub-id\" xml:lang=\"",
@@ -308,6 +344,16 @@ fn package_opf(title: &str, lang: &str, images: &[ImageFile]) -> String {
             index + 1,
             image.extension,
             image.mime,
+        );
+    }
+    for (index, track) in tracks.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    <item id=\"track{}\" href=\"media/track-{:04}.{}\" media-type=\"{}\" />",
+            index + 1,
+            index + 1,
+            track.extension,
+            track.mime,
         );
     }
     out.push_str("  </manifest>\n  <spine>\n    <itemref idref=\"content\" />\n  </spine>\n</package>\n");

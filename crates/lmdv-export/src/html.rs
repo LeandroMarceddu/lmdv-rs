@@ -1,10 +1,11 @@
 //! Self-contained HTML serializer.
 //!
 //! One file, no scripts, no network: the stylesheet is inline, every picture and
-//! formula is a `data:` URI, and the HTML subset the parser allowed is written
-//! back with its dangerous attributes dropped. The layout is the original's
-//! export layout — light theme, 16 px sans body, 760 px column — never the
-//! reader's theme or typography (X-07, X-10).
+//! formula is a `data:` URI, local subtitle tracks are embedded as `data:` track
+//! children, and the HTML subset the parser allowed is written back with its
+//! dangerous attributes dropped. The layout is the original's export layout —
+//! light theme, 16 px sans body, 760 px column — never the reader's theme or
+//! typography (X-07, X-10).
 
 use lmdv_i18n::{Key, text_in};
 use lmdv_md::{Align, CalloutKind, HtmlChild, HtmlNode, HtmlTag};
@@ -694,7 +695,9 @@ impl<'a> Writer<'a> {
                 self.out.push_str(name);
                 self.out.push_str(" controls preload=\"none\" src=\"");
                 escape_attr(&mut self.out, src);
-                self.out.push_str("\"></");
+                self.out.push_str("\">");
+                self.html_media_tracks(node);
+                self.out.push_str("</");
                 self.out.push_str(name);
                 self.out.push('>');
             }
@@ -717,6 +720,47 @@ impl<'a> Writer<'a> {
             escape_text(&mut self.out, name);
         }
         self.out.push_str("</span>");
+    }
+
+    /// Writes the already-prepared local subtitle/caption `<track>` children
+    /// inside a media element. Only embedded data URIs with safe attributes are
+    /// emitted, so the export stays self-contained and script-free.
+    fn html_media_tracks(&mut self, node: &HtmlNode) {
+        for child in &node.children {
+            let HtmlChild::Node(track) = child else { continue };
+            if track.tag != HtmlTag::Track {
+                continue;
+            }
+            let Some(src) = track.attr("src").filter(|src| subtitle_data_uri(src)) else { continue };
+            let kind = track.attr("kind").map(str::trim).unwrap_or_default();
+            if !(kind.is_empty() || kind.eq_ignore_ascii_case("subtitles") || kind.eq_ignore_ascii_case("captions")) {
+                continue;
+            }
+            self.out.push_str("<track");
+            if !kind.is_empty() {
+                self.out.push_str(" kind=\"");
+                let kind = kind.to_ascii_lowercase();
+                escape_attr(&mut self.out, &kind);
+                self.out.push('"');
+            }
+            self.out.push_str(" src=\"");
+            escape_attr(&mut self.out, src);
+            self.out.push('"');
+            if let Some(lang) = track.attr("srclang").map(str::trim).filter(|lang| !lang.is_empty()) {
+                self.out.push_str(" srclang=\"");
+                escape_attr(&mut self.out, lang);
+                self.out.push('"');
+            }
+            if let Some(label) = track.attr("label").map(str::trim).filter(|label| !label.is_empty()) {
+                self.out.push_str(" label=\"");
+                escape_attr(&mut self.out, label);
+                self.out.push('"');
+            }
+            if track.attr("default").is_some() {
+                self.out.push_str(" default");
+            }
+            self.out.push('>');
+        }
     }
 
     fn html_attrs(&mut self, node: &HtmlNode, name: &str) {
@@ -779,6 +823,17 @@ impl<'a> Writer<'a> {
 /// Whether a link may be written verbatim.
 fn link_is_writable(link: &ExportLink) -> bool {
     !link.href.is_empty() && href_is_safe(&link.href)
+}
+
+/// Whether an already-prepared track source is an embedded subtitle data URI.
+fn subtitle_data_uri(src: &str) -> bool {
+    let Some(payload) =
+        src.strip_prefix("data:text/vtt;base64,").or_else(|| src.strip_prefix("data:application/x-subrip;base64,"))
+    else {
+        return false;
+    };
+    !payload.is_empty()
+        && payload.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
 }
 
 /// Whether an already-resolved href is safe to write.

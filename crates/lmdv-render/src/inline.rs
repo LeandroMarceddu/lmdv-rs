@@ -98,6 +98,8 @@ struct Rep {
 struct Built {
     text: String,
     spans: Vec<Span>,
+    /// Vertical shifts for `<sub>`/`<sup>` in drawn bytes: positive raises.
+    baselines: Vec<(Range<usize>, f32)>,
     strikes: Vec<Range<usize>>,
     links: Vec<(Range<usize>, String, Option<String>)>,
     /// Pressable inline pictures: drawn bytes, `image:{block}:{object}`, alt.
@@ -118,6 +120,9 @@ impl<'a> Renderer<'a> {
         let built = self.build_inline(inline, opts.strip_tasks);
         let identity = self.note_text(opts.key, &built.text);
         let mut e = rich(built.text, built.spans).font(opts.style).color(opts.color).exact_lines().w_full();
+        for (range, offset) in built.baselines {
+            e = e.span_baseline_offset(range, offset);
+        }
         for (at, slot, child) in built.inline_boxes {
             e = e.inline(at, slot, child);
         }
@@ -381,6 +386,7 @@ impl<'a> Renderer<'a> {
         }
 
         let mut spans = Vec::new();
+        let mut baselines = Vec::new();
         let mut strikes = Vec::new();
         for span in &inline.spans {
             if matches!(span.style, InlineStyle::Plain | InlineStyle::Link) {
@@ -398,10 +404,20 @@ impl<'a> Renderer<'a> {
                 InlineStyle::Code => spans
                     .push(Span::new(start, end).mono().size(self.theme.body.size * 0.9).bg(self.theme.code_bg, 2.0)),
                 InlineStyle::Mark => spans.push(Span::new(start, end).bg(self.theme.mark, 2.0)),
-                // Upstream no longer carries patch 0001's `Span::rise`: keep
-                // the smaller glyphs; Rune has no text-run baseline shift.
-                InlineStyle::Sub => spans.push(Span::new(start, end).size(self.theme.body.size * 0.72)),
-                InlineStyle::Sup => spans.push(Span::new(start, end).size(self.theme.body.size * 0.72)),
+                // The smaller glyphs ride Rune's span baseline offset: sub
+                // lowers by 0.16em, sup raises by 0.30em (CSS-like values).
+                InlineStyle::Sub => {
+                    spans.push(Span::new(start, end).size(self.theme.body.size * 0.72));
+                    if let Some(offset) = baseline_shift(InlineStyle::Sub, self.theme.body.size) {
+                        baselines.push((start..end, offset));
+                    }
+                }
+                InlineStyle::Sup => {
+                    spans.push(Span::new(start, end).size(self.theme.body.size * 0.72));
+                    if let Some(offset) = baseline_shift(InlineStyle::Sup, self.theme.body.size) {
+                        baselines.push((start..end, offset));
+                    }
+                }
                 InlineStyle::Kbd => spans
                     .push(Span::new(start, end).mono().size(self.theme.body.size * 0.85).bg(self.theme.code_bg, 1.5)),
                 InlineStyle::Underline => spans.push(Span::new(start, end).underline(self.theme.text)),
@@ -478,6 +494,7 @@ impl<'a> Renderer<'a> {
         // not fit the text that is actually laid out.
         let len = text.len();
         spans.retain(|span| (span.start as usize) < (span.end as usize) && (span.end as usize) <= len);
+        baselines.retain(|(range, _)| range.start < range.end && range.end <= len);
         strikes.retain(|range| range.start < range.end && range.end <= len);
         links.retain(|(range, _, _)| range.start < range.end && range.end <= len);
         picture_links.retain(|(range, _, _)| range.start < range.end && range.end <= len);
@@ -485,7 +502,7 @@ impl<'a> Renderer<'a> {
         // Highlight work is skipped entirely unless the app asked for it.
         let highlights =
             if self.opts.highlights.is_empty() { Vec::new() } else { self.inline_highlights(inline, &reps, &text) };
-        Built { text, spans, strikes, links, picture_links, inline_boxes, images, uncopied, highlights }
+        Built { text, spans, baselines, strikes, links, picture_links, inline_boxes, images, uncopied, highlights }
     }
 
     /// The source span a formula replaced: its delimiters and its TeX.
@@ -851,6 +868,17 @@ fn markdown_image_end(source: &str) -> Option<usize> {
     None
 }
 
+/// The vertical baseline shift for inline `<sub>`/`<sup>` at `body_size`
+/// points (positive raises). Subscripts lower by 0.16em, superscripts raise by
+/// 0.30em; both keep their smaller 0.72em glyph size.
+fn baseline_shift(style: InlineStyle, body_size: f32) -> Option<f32> {
+    match style {
+        InlineStyle::Sub => Some(-body_size * 0.16),
+        InlineStyle::Sup => Some(body_size * 0.30),
+        _ => None,
+    }
+}
+
 /// Splits overlapping paints into non-overlapping segments, each painted with
 /// the strongest kind that covers it; touching pieces of one highlight merge so
 /// a match broken by a style run is one rounded paint, while another match keeps
@@ -941,6 +969,15 @@ mod tests {
             let opts = RenderOptions::new(760.0, &scene.style, &NoMath, &IMAGES).link_wire(wire);
             render(&scene.doc, &scene.theme, &opts)
         }
+    }
+
+    /// OI-200: `<sub>`/`<sup>` shift their baseline (lower/raise) instead of
+    /// only shrinking; the offsets scale with the body size.
+    #[test]
+    fn sub_and_sup_baseline_offsets_move_in_opposite_directions() {
+        assert_eq!(super::baseline_shift(lmdv_md::InlineStyle::Sub, 16.0), Some(-16.0 * 0.16));
+        assert_eq!(super::baseline_shift(lmdv_md::InlineStyle::Sup, 16.0), Some(16.0 * 0.30));
+        assert_eq!(super::baseline_shift(lmdv_md::InlineStyle::Strong, 16.0), None);
     }
 
     /// V-02: the inline picture's hover hint rides on its link. A span has no

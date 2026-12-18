@@ -9,9 +9,10 @@
 //! text length are bounded so a hostile or broken file cannot grow the cache
 //! or a drawn label without limit.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use lmdv_render::SubtitleTrack;
+use lmdv_render::{SubtitleAlign, SubtitleCue, SubtitleSpan, SubtitleStyle, SubtitleTrack};
 
 use super::resolve_local_src;
 
@@ -26,12 +27,33 @@ pub(crate) const MAX_ACTIVE_CUES: usize = 8;
 /// The most bytes returned for all active cues at one playback time.
 pub(crate) const MAX_ACTIVE_TEXT_BYTES: usize = 2048;
 
-/// One parsed subtitle cue with its half-open `[start, end)` time range.
+/// One parsed subtitle cue with its half-open `[start, end)` time range,
+/// inline styles and WebVTT placement settings.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Cue {
     pub(crate) start: f64,
     pub(crate) end: f64,
     pub(crate) text: String,
+    pub(crate) spans: Vec<SubtitleSpan>,
+    pub(crate) align: SubtitleAlign,
+    pub(crate) line_percent: Option<f32>,
+    pub(crate) position_percent: Option<f32>,
+    pub(crate) size_percent: Option<f32>,
+}
+
+/// Cue placement settings parsed from the timing line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CueSettings {
+    align: SubtitleAlign,
+    line_percent: Option<f32>,
+    position_percent: Option<f32>,
+    size_percent: Option<f32>,
+}
+
+impl Default for CueSettings {
+    fn default() -> Self {
+        Self { align: SubtitleAlign::Center, line_percent: None, position_percent: None, size_percent: None }
+    }
 }
 
 /// One parsed local subtitle or caption track.
@@ -41,22 +63,22 @@ pub(crate) struct ParsedTrack {
 }
 
 impl ParsedTrack {
-    /// The non-empty cue texts active at `time`, in source order, bounded by
+    /// The active styled cues at `time`, in source order, bounded by
     /// [`MAX_ACTIVE_CUES`] and [`MAX_ACTIVE_TEXT_BYTES`].
-    pub(crate) fn active_lines(&self, time: f64) -> Vec<String> {
+    pub(crate) fn active_cues(&self, time: f64) -> Vec<SubtitleCue> {
         if !time.is_finite() {
             return Vec::new();
         }
-        let mut lines: Vec<String> = Vec::new();
+        let mut out: Vec<SubtitleCue> = Vec::new();
         let mut total = 0usize;
         for cue in &self.cues {
             if !(cue.start <= time && time < cue.end) {
                 continue;
             }
-            if lines.len() >= MAX_ACTIVE_CUES {
+            if out.len() >= MAX_ACTIVE_CUES {
                 break;
             }
-            let separator = usize::from(!lines.is_empty());
+            let separator = usize::from(!out.is_empty());
             if total + separator >= MAX_ACTIVE_TEXT_BYTES {
                 break;
             }
@@ -69,37 +91,43 @@ impl ParsedTrack {
                 continue;
             }
             total += separator + end;
-            lines.push(cue.text[..end].to_owned());
+            let spans = cue
+                .spans
+                .iter()
+                .filter_map(|span| {
+                    let start = span.range.start.min(end);
+                    let stop = span.range.end.min(end);
+                    (start < stop).then_some(SubtitleSpan { range: start..stop, style: span.style })
+                })
+                .collect();
+            out.push(SubtitleCue {
+                text: cue.text[..end].to_owned(),
+                spans,
+                align: cue.align,
+                line_percent: cue.line_percent,
+                position_percent: cue.position_percent,
+                size_percent: cue.size_percent,
+            });
         }
-        lines
+        out
+    }
+
+    /// The non-empty cue texts active at `time`, in source order.
+    #[cfg(test)]
+    pub(crate) fn active_lines(&self, time: f64) -> Vec<String> {
+        self.active_cues(time).into_iter().map(|cue| cue.text).collect()
     }
 }
 
-/// Picks the local subtitle/caption track to load for a media element.
+/// Resolves one subtitle/caption track to a local path under `base`.
 ///
-/// Only tracks whose `kind` is absent, `subtitles` or `captions` are
-/// considered, and only local relative sources that stay under `base` resolve.
-/// A `default` track wins over the first eligible track; among several default
-/// tracks the first wins.
-pub(crate) fn select_track(base: &Path, tracks: &[SubtitleTrack]) -> Option<PathBuf> {
-    let mut fallback = None;
-    let mut default = None;
-    for track in tracks {
-        if !is_subtitle_kind(&track.kind) {
-            continue;
-        }
-        let Some(path) = resolve_local_src(base, &track.src) else {
-            continue;
-        };
-        if track.default {
-            if default.is_none() {
-                default = Some(path);
-            }
-        } else if fallback.is_none() {
-            fallback = Some(path);
-        }
+/// Tracks whose kind is not absent/`subtitles`/`captions` and non-local sources
+/// (schemes, absolute paths, `..` escapes) answer `None`.
+pub(crate) fn resolve_track(base: &Path, track: &SubtitleTrack) -> Option<PathBuf> {
+    if !is_subtitle_kind(&track.kind) {
+        return None;
     }
-    default.or(fallback)
+    resolve_local_src(base, &track.src)
 }
 
 /// Whether a `<track kind>` is a subtitle or caption track (an absent kind is
@@ -228,42 +256,78 @@ fn process_block(block: &[&str], webvtt: bool, cues: &mut Vec<Cue>) {
     let Some(timing_index) = timing_index else {
         return;
     };
-    let Some((start, end)) = parse_timing_line(block[timing_index]) else {
+    let Some((start, end, settings)) = parse_timing_line(block[timing_index]) else {
         return;
     };
-    let mut text = String::new();
-    for line in &block[timing_index + 1..] {
-        let cleaned = clean_cue_line(line);
-        if cleaned.is_empty() {
-            continue;
-        }
-        if !text.is_empty() {
-            if MAX_CUE_TEXT_BYTES - text.len() <= 1 {
-                break;
-            }
-            text.push('\n');
-        }
-        let remaining = MAX_CUE_TEXT_BYTES - text.len();
-        if remaining == 0 {
-            break;
-        }
-        push_truncated(&mut text, &cleaned, remaining);
-        if text.len() >= MAX_CUE_TEXT_BYTES {
-            break;
-        }
-    }
+    let (text, spans) = clean_cue_lines(&block[timing_index + 1..]);
     if text.is_empty() {
         return;
     }
-    cues.push(Cue { start, end, text });
+    cues.push(Cue {
+        start,
+        end,
+        text,
+        spans,
+        align: settings.align,
+        line_percent: settings.line_percent,
+        position_percent: settings.position_percent,
+        size_percent: settings.size_percent,
+    });
 }
 
-fn parse_timing_line(line: &str) -> Option<(f64, f64)> {
+fn parse_timing_line(line: &str) -> Option<(f64, f64, CueSettings)> {
     let (left, right) = line.split_once("-->")?;
     let start = parse_timestamp(left.trim())?;
-    let end_token = right.split_whitespace().next()?;
-    let end = parse_timestamp(end_token)?;
-    (end > start).then_some((start, end))
+    let mut tokens = right.split_whitespace();
+    let end = parse_timestamp(tokens.next()?)?;
+    if end <= start {
+        return None;
+    }
+    let mut settings = CueSettings::default();
+    for token in tokens {
+        let Some((key, value)) = token.split_once(':') else { continue };
+        match key.to_ascii_lowercase().as_str() {
+            "align" => settings.align = parse_align(value),
+            "line" => settings.line_percent = parse_line_setting(value),
+            "position" => settings.position_percent = parse_percent_setting(value),
+            "size" => settings.size_percent = parse_percent_setting(value),
+            _ => {}
+        }
+    }
+    Some((start, end, settings))
+}
+
+fn parse_align(value: &str) -> SubtitleAlign {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "start" | "left" => SubtitleAlign::Left,
+        "end" | "right" => SubtitleAlign::Right,
+        _ => SubtitleAlign::Center,
+    }
+}
+
+fn parse_percent_setting(value: &str) -> Option<f32> {
+    let raw = value.trim();
+    let number = raw.strip_suffix('%').unwrap_or(raw).parse::<f32>().ok()?;
+    number.is_finite().then(|| number.clamp(0.0, 100.0))
+}
+
+fn parse_line_setting(value: &str) -> Option<f32> {
+    let raw = value.trim();
+    match raw.to_ascii_lowercase().as_str() {
+        "top" => return Some(0.0),
+        "middle" => return Some(50.0),
+        "bottom" => return Some(100.0),
+        _ => {}
+    }
+    let number = raw.strip_suffix('%').unwrap_or(raw).parse::<f32>().ok().filter(|number| number.is_finite())?;
+    let percent = if raw.ends_with('%') {
+        number
+    } else if number < 0.0 {
+        100.0 + number * 5.0
+    } else {
+        number * 5.0
+    };
+    Some(percent.clamp(0.0, 100.0))
 }
 
 fn parse_timestamp(token: &str) -> Option<f64> {
@@ -292,60 +356,157 @@ fn parse_u64(part: &str) -> Option<u64> {
     part.parse().ok()
 }
 
-fn clean_cue_line(raw: &str) -> String {
-    decode_entities(&strip_tags(raw)).trim().to_owned()
-}
-
-/// Removes basic HTML/WebVTT tags (`<b>`, `<i>`, `<v Speaker>`, timestamp tags)
-/// while keeping unmatched `<` text.
-fn strip_tags(input: &str) -> String {
-    if !input.contains('<') {
-        return input.to_owned();
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        match after.find('>') {
-            Some(end) => rest = &after[end + 1..],
-            None => {
-                out.push('<');
-                rest = after;
+/// Cleans and joins the cue's text lines, preserving inline `<b>`/`<i>`/`<u>`
+/// styles and entity-decoded byte ranges.
+fn clean_cue_lines(lines: &[&str]) -> (String, Vec<SubtitleSpan>) {
+    let mut text = String::new();
+    let mut spans: Vec<SubtitleSpan> = Vec::new();
+    for line in lines {
+        let (cleaned, line_spans) = clean_cue_line(line);
+        if cleaned.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            if MAX_CUE_TEXT_BYTES - text.len() <= 1 {
+                break;
+            }
+            text.push('\n');
+        }
+        let remaining = MAX_CUE_TEXT_BYTES - text.len();
+        if remaining == 0 {
+            break;
+        }
+        let mut end = cleaned.len().min(remaining);
+        while end > 0 && !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == 0 {
+            break;
+        }
+        let offset = text.len();
+        text.push_str(&cleaned[..end]);
+        for span in line_spans {
+            let start = span.range.start.min(end);
+            let stop = span.range.end.min(end);
+            if start < stop {
+                push_style_span(&mut spans, offset + start..offset + stop, span.style);
             }
         }
+        if text.len() >= MAX_CUE_TEXT_BYTES {
+            break;
+        }
     }
-    out.push_str(rest);
-    out
+    (text, spans)
 }
 
-fn decode_entities(input: &str) -> String {
-    if !input.contains('&') {
-        return input.to_owned();
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let after = &rest[amp + 1..];
-        match after.find(';') {
-            Some(semi) if semi > 0 && semi <= 16 => {
-                if let Some(ch) = decode_entity(&after[..semi]) {
-                    out.push(ch);
-                    rest = &after[semi + 1..];
-                    continue;
+fn clean_cue_line(raw: &str) -> (String, Vec<SubtitleSpan>) {
+    let mut out = String::new();
+    let mut spans: Vec<SubtitleSpan> = Vec::new();
+    let mut rest = raw.trim();
+    let (mut bold, mut italic, mut underline) = (0usize, 0usize, 0usize);
+    while !rest.is_empty() && out.len() < MAX_CUE_TEXT_BYTES {
+        if let Some(after) = rest.strip_prefix('<')
+            && let Some(close) = after.find('>')
+        {
+            apply_cue_tag(&after[..close], &mut bold, &mut italic, &mut underline);
+            rest = &after[close + 1..];
+            continue;
+        }
+        if rest.starts_with('&')
+            && let Some((ch, used)) = decode_entity_at(rest)
+        {
+            let mut buffer = [0u8; 4];
+            let piece = ch.encode_utf8(&mut buffer);
+            let remaining = MAX_CUE_TEXT_BYTES - out.len();
+            if remaining == 0 {
+                break;
+            }
+            let end = piece.len().min(remaining);
+            if end == 0 {
+                break;
+            }
+            let start = out.len();
+            let stop = start + end;
+            out.push_str(&piece[..end]);
+            for (active, style) in
+                [(bold, SubtitleStyle::Bold), (italic, SubtitleStyle::Italic), (underline, SubtitleStyle::Underline)]
+            {
+                if active > 0 {
+                    push_style_span(&mut spans, start..stop, style);
                 }
-                out.push('&');
-                rest = after;
             }
-            _ => {
-                out.push('&');
-                rest = after;
+            rest = &rest[used..];
+            continue;
+        }
+        let first_len = rest.chars().next().map(char::len_utf8).unwrap_or(rest.len());
+        let next = rest[first_len..].find(['<', '&']).map_or(rest.len(), |at| first_len + at);
+        let chunk = &rest[..next];
+        let remaining = MAX_CUE_TEXT_BYTES - out.len();
+        let mut end = chunk.len().min(remaining);
+        while end > 0 && !chunk.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end > 0 {
+            let start = out.len();
+            let stop = start + end;
+            out.push_str(&chunk[..end]);
+            for (active, style) in
+                [(bold, SubtitleStyle::Bold), (italic, SubtitleStyle::Italic), (underline, SubtitleStyle::Underline)]
+            {
+                if active > 0 {
+                    push_style_span(&mut spans, start..stop, style);
+                }
             }
         }
+        if end < chunk.len() || out.len() >= MAX_CUE_TEXT_BYTES {
+            break;
+        }
+        rest = &rest[next..];
     }
-    out.push_str(rest);
-    out
+    (out, spans)
+}
+
+fn apply_cue_tag(tag: &str, bold: &mut usize, italic: &mut usize, underline: &mut usize) {
+    let tag = tag.trim();
+    let closing = tag.starts_with('/');
+    let name = tag.trim_start_matches('/').split_whitespace().next().unwrap_or("").trim_end_matches('/');
+    let lower = name.to_ascii_lowercase();
+    let counter = match lower.as_str() {
+        "b" | "strong" => Some(bold),
+        "i" | "em" => Some(italic),
+        "u" => Some(underline),
+        _ => None,
+    };
+    let Some(counter) = counter else { return };
+    if closing {
+        *counter = counter.saturating_sub(1);
+    } else {
+        *counter += 1;
+    }
+}
+
+fn decode_entity_at(input: &str) -> Option<(char, usize)> {
+    let after = input.strip_prefix('&')?;
+    let semi = after.find(';')?;
+    if semi == 0 || semi > 16 {
+        return None;
+    }
+    let ch = decode_entity(&after[..semi])?;
+    Some((ch, semi + 2))
+}
+
+fn push_style_span(spans: &mut Vec<SubtitleSpan>, range: Range<usize>, style: SubtitleStyle) {
+    if range.start >= range.end {
+        return;
+    }
+    if let Some(last) = spans.last_mut()
+        && last.style == style
+        && last.range.end == range.start
+    {
+        last.range.end = range.end;
+        return;
+    }
+    spans.push(SubtitleSpan { range, style });
 }
 
 fn decode_entity(entity: &str) -> Option<char> {
@@ -370,17 +531,6 @@ fn decode_entity(entity: &str) -> Option<char> {
         _ if entity.starts_with('#') => char::from_u32(entity[1..].parse::<u32>().ok()?),
         _ => None,
     }
-}
-
-fn push_truncated(target: &mut String, source: &str, max_bytes: usize) {
-    if max_bytes == 0 {
-        return;
-    }
-    let mut end = source.len().min(max_bytes);
-    while end > 0 && !source.is_char_boundary(end) {
-        end -= 1;
-    }
-    target.push_str(&source[..end]);
 }
 
 #[cfg(test)]
@@ -487,5 +637,58 @@ mod tests {
         )
         .expect("a track");
         assert_eq!(track.cues[0].text, "A \"B\" 'C' <tag");
+        assert_eq!(track.cues[0].spans, vec![SubtitleSpan { range: 0..1, style: SubtitleStyle::Underline }]);
+    }
+
+    #[test]
+    fn webvtt_inline_styles_and_cue_settings_are_preserved() {
+        let source = concat!(
+            "WEBVTT\n\n",
+            "00:00:01.000 --> 00:00:03.000 align:start line:80% position:10% size:60%\n",
+            "<b>Bold</b> <i>it</i> <u>under</u>\n",
+        );
+        let track = parse_subtitles(source.as_bytes()).expect("a styled track");
+        let cue = &track.cues[0];
+        assert_eq!(cue.text, "Bold it under");
+        assert_eq!(cue.align, SubtitleAlign::Left);
+        assert_eq!(cue.line_percent, Some(80.0));
+        assert_eq!(cue.position_percent, Some(10.0));
+        assert_eq!(cue.size_percent, Some(60.0));
+        assert_eq!(
+            cue.spans,
+            vec![
+                SubtitleSpan { range: 0..4, style: SubtitleStyle::Bold },
+                SubtitleSpan { range: 5..7, style: SubtitleStyle::Italic },
+                SubtitleSpan { range: 8..13, style: SubtitleStyle::Underline },
+            ]
+        );
+        let active = track.active_cues(2.0);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].text, "Bold it under");
+        assert_eq!(active[0].align, SubtitleAlign::Left);
+        assert_eq!(active[0].line_percent, Some(80.0));
+        assert_eq!(active[0].position_percent, Some(10.0));
+        assert_eq!(active[0].size_percent, Some(60.0));
+        assert_eq!(active[0].spans, cue.spans);
+    }
+
+    #[test]
+    fn nested_cue_styles_and_line_keywords_parse() {
+        let source = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:end line:top\n<b>bold <i>both</i></b>\n";
+        let track = parse_subtitles(source.as_bytes()).expect("a nested track");
+        let cue = &track.cues[0];
+        assert_eq!(cue.text, "bold both");
+        assert_eq!(cue.align, SubtitleAlign::Right);
+        assert_eq!(cue.line_percent, Some(0.0));
+        assert_eq!(
+            cue.spans,
+            vec![
+                SubtitleSpan { range: 0..9, style: SubtitleStyle::Bold },
+                SubtitleSpan { range: 5..9, style: SubtitleStyle::Italic },
+            ]
+        );
+        let srt = parse_subtitles(b"1\n00:00:01,000 --> 00:00:02,000\n<i>First</i> line\n").expect("srt");
+        assert_eq!(srt.cues[0].text, "First line");
+        assert_eq!(srt.cues[0].spans, vec![SubtitleSpan { range: 0..5, style: SubtitleStyle::Italic }]);
     }
 }

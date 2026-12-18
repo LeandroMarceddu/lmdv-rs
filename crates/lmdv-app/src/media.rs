@@ -30,7 +30,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use lmdv_render::{MediaKind, MediaResolver, SubtitleTrack};
+use lmdv_render::{MediaKind, MediaResolver, SubtitleCue, SubtitleTrack};
 use rune::{Player, Waker};
 
 use self::subtitles::ParsedTrack;
@@ -195,6 +195,13 @@ pub struct AppMedia<P = Player> {
     factory: PlayerFactory<P>,
     waker: RefCell<Option<Waker>>,
     subtitles: RefCell<SubtitleCache>,
+    /// The `<track>` list most recently supplied per media source, so a
+    /// track-selector click can resolve the chosen raw index.
+    subtitle_tracks: RefCell<HashMap<String, Vec<SubtitleTrack>>>,
+    /// The raw track index chosen by the user per media source, when set.
+    selected_tracks: RefCell<HashMap<String, usize>>,
+    /// The effective raw track index loaded per media source.
+    active_tracks: RefCell<HashMap<String, usize>>,
     #[cfg(test)]
     subtitle_spawns: std::cell::Cell<usize>,
 }
@@ -229,6 +236,9 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
             factory: Box::new(factory),
             waker: RefCell::new(None),
             subtitles: RefCell::new(SubtitleCache::default()),
+            subtitle_tracks: RefCell::new(HashMap::new()),
+            selected_tracks: RefCell::new(HashMap::new()),
+            active_tracks: RefCell::new(HashMap::new()),
             #[cfg(test)]
             subtitle_spawns: std::cell::Cell::new(0),
         }
@@ -280,12 +290,40 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
     /// whose path already failed is not retried every frame, and a loaded
     /// track is never re-read while its path is selected.
     pub(crate) fn update_subtitle_tracks(&self, media_src: &str, tracks: &[SubtitleTrack]) {
+        {
+            let mut known = self.subtitle_tracks.borrow_mut();
+            if tracks.is_empty() {
+                known.remove(media_src);
+            } else if known.get(media_src).map(Vec::as_slice) != Some(tracks) {
+                known.insert(media_src.to_owned(), tracks.to_vec());
+            }
+        }
+        let eligible: Vec<(usize, PathBuf)> = tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, track)| subtitles::resolve_track(&self.base, track).map(|path| (index, path)))
+            .collect();
         let mut cache = self.subtitles.borrow_mut();
         cache.drain();
-        let Some(path) = subtitles::select_track(&self.base, tracks) else {
+        if eligible.is_empty() {
             cache.entries.remove(media_src);
+            self.active_tracks.borrow_mut().remove(media_src);
+            return;
+        }
+        let preferred = self.selected_tracks.borrow().get(media_src).copied();
+        let chosen = preferred
+            .filter(|index| eligible.iter().any(|(candidate, _)| candidate == index))
+            .or_else(|| {
+                eligible
+                    .iter()
+                    .find(|(index, _)| tracks.get(*index).is_some_and(|track| track.default))
+                    .map(|(index, _)| *index)
+            })
+            .unwrap_or(eligible[0].0);
+        let Some(path) = eligible.iter().find_map(|(index, path)| (*index == chosen).then_some(path.clone())) else {
             return;
         };
+        self.active_tracks.borrow_mut().insert(media_src.to_owned(), chosen);
         if cache.entries.get(media_src).is_some_and(|entry| entry.path == path) {
             return;
         }
@@ -317,12 +355,44 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
     /// The active cue texts for `media_src` at `time_secs`, draining a
     /// finished worker load first; empty while loading, failed or between cues.
     pub(crate) fn active_subtitle_lines(&self, media_src: &str, time_secs: f64) -> Vec<String> {
+        self.active_subtitle_cues(media_src, time_secs).into_iter().map(|cue| cue.text).collect()
+    }
+
+    /// The active styled subtitle cues for `media_src` at `time_secs`.
+    pub(crate) fn active_subtitle_cues(&self, media_src: &str, time_secs: f64) -> Vec<SubtitleCue> {
         let mut cache = self.subtitles.borrow_mut();
         cache.drain();
         cache.entries.get(media_src).map_or_else(Vec::new, |entry| match &entry.state {
-            TrackState::Loaded(track) => track.active_lines(time_secs),
+            TrackState::Loaded(track) => track.active_cues(time_secs),
             TrackState::Loading { .. } | TrackState::Failed => Vec::new(),
         })
+    }
+
+    /// The effective raw index of the subtitle/caption track currently active
+    /// for `media_src`, when known.
+    pub(crate) fn selected_subtitle_track_index(&self, media_src: &str) -> Option<usize> {
+        self.active_tracks.borrow().get(media_src).copied()
+    }
+
+    /// Selects raw track `index` (into the track list most recently supplied
+    /// for `media_src`) when that track is local and subtitle/caption kind.
+    /// Returns true when the selection changed and a new load started.
+    pub(crate) fn select_subtitle_track(&self, media_src: &str, index: usize) -> bool {
+        let Some(tracks) = self.subtitle_tracks.borrow().get(media_src).cloned() else {
+            return false;
+        };
+        let Some(track) = tracks.get(index) else {
+            return false;
+        };
+        if subtitles::resolve_track(&self.base, track).is_none() {
+            return false;
+        }
+        if self.active_tracks.borrow().get(media_src).copied() == Some(index) {
+            return false;
+        }
+        self.selected_tracks.borrow_mut().insert(media_src.to_owned(), index);
+        self.update_subtitle_tracks(media_src, &tracks);
+        true
     }
 }
 
@@ -345,5 +415,13 @@ impl MediaResolver for AppMedia<Player> {
 
     fn active_subtitle(&self, media_src: &str, time_secs: f64) -> Vec<String> {
         self.active_subtitle_lines(media_src, time_secs)
+    }
+
+    fn active_subtitle_cues(&self, media_src: &str, time_secs: f64) -> Vec<SubtitleCue> {
+        self.active_subtitle_cues(media_src, time_secs)
+    }
+
+    fn selected_subtitle_track(&self, media_src: &str) -> Option<usize> {
+        self.selected_subtitle_track_index(media_src)
     }
 }

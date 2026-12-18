@@ -370,6 +370,7 @@ mod tests {
         git(root, &["init", "-q"]);
         git(root, &["config", "user.email", "test@example.invalid"]);
         git(root, &["config", "user.name", "Test"]);
+        git(root, &["config", "commit.gpgsign", "false"]);
 
         std::fs::write(root.join("clean.md"), "one\n").unwrap();
         std::fs::write(root.join("staged.md"), "two\n").unwrap();
@@ -432,6 +433,7 @@ mod tests {
         git(root, &["init", "-q"]);
         git(root, &["config", "user.email", "test@example.invalid"]);
         git(root, &["config", "user.name", "Test"]);
+        git(root, &["config", "commit.gpgsign", "false"]);
 
         let nested = root.join("sub").join("deep folder");
         std::fs::create_dir_all(&nested).unwrap();

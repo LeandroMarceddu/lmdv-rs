@@ -31,8 +31,8 @@ on Windows and macOS; CI compile-checks both platforms.
   `<figure>`/`<figcaption>`), inline SVG (shapes, dash patterns, gradients and
   local `defs`/`use`), 17 Mermaid diagram families (unsupported types keep
   their source with an error), GitHub-rules math, and local video/audio
-  playback with local WebVTT/SRT `<track>` subtitles on Linux, Windows and
-  macOS.
+  playback with local WebVTT/SRT `<track>` subtitles (inline styling, WebVTT
+  placement and a track selector) on Linux, Windows and macOS.
 - Remembers per-file reading positions, recent files, themes and text settings,
   and restores windows, tabs and reading anchors (session restore is on by
   default). Includes outline, back/forward history, keyboard reading keys,
@@ -182,43 +182,42 @@ plan.
 - **Math.** Formulas are rendered as images: they are not selectable or
   searchable as text, and exports embed 2× PNG formulas with TeX alt text (no
   MathML or Word OMML).
-- **Media.** Inline playback handles local document-relative video/audio on
-  Linux, Windows and macOS. Linux needs GStreamer 1.0 with codec plugins;
-  Windows (Media Foundation/WASAPI) and macOS (AVFoundation) playback and the
-  subtitle overlay were runtime-verified (2026-12-18). Local `<track>` WebVTT/SRT subtitles load
-  off the UI thread (a `default` subtitle/caption track, else the first, with
-  2 MiB/4,096-cue caps) and draw below the video frame; cue styling and
-  positioning are not rendered, one track is shown at a time, and HTML/EPUB
-  export keeps media without subtitle tracks. Poster images show as a note, and
-  non-local or failed media show a placeholder with Open externally.
-- **Inline SVG.** Vector shapes (rect/circle/ellipse/line/polyline/polygon/
-  path/groups, transforms, solid fills/strokes and safe links), dash patterns,
-  linear and radial gradients, and local `defs`/`use` draw; CSS stylesheets,
-  `clip-path` and external SVG references are not supported. Radial focal
-  offsets and spread modes, gradient strokes, `<use>` sizing and rotated
-  object-bounding-box gradients are approximated. The lightbox copies
-  or saves images and diagrams as PNG, and diagrams also as SVG; there is no SVG
-  document export.
+- **Media.** Local document-relative video/audio only; Linux needs GStreamer
+  1.0 with codec plugins, and non-local or failed media show a placeholder with
+  Open externally. Subtitle tracks are local WebVTT/SRT only (2 MiB/4,096-cue
+  caps) with inline bold/italic/underline and WebVTT align/line/position/size
+  placement overlaid on the frame; a selector switches between local tracks,
+  and HTML/EPUB export embeds them. WebVTT cue classes/animations/vertical
+  writing and SRT positioning are not rendered.
+- **Inline SVG.** Vector shapes, transforms, dash patterns, linear/radial
+  gradients, local `defs`/`use`/`symbol` sizing, sampled gradient strokes and
+  safe SVG CSS (tag/class/id/compound selectors, inline styles and `<style>`)
+  draw; external SVG references are refused. `clip-path`/masks, radial focal
+  offsets (`fx`/`fy`), `spreadMethod` repeat/reflect, external/linked
+  stylesheets, at-rules, descendant/pseudo/attribute selectors and `!important`
+  remain unsupported or pad/clamp; `<symbol>` overflow is not clipped and
+  gradient strokes fall back to the midpoint colour past their sampling budget.
+  The lightbox copies or saves images and diagrams as PNG, and diagrams also as
+  SVG; there is no SVG document export.
 - **Markdown and HTML subset.** Raw HTML is tag-filtered and allowlisted;
-  unsupported tags and attributes are dropped or reduced, and `<sub>`/`<sup>`
-  reduce font size without shifting the baseline. `[[wiki]]` autocomplete
-  needs the folder listing loaded.
+  unsupported tags and attributes are dropped or reduced. `[[wiki]]`
+  autocomplete needs the folder listing loaded.
 - **Search.** Reader find is case-insensitive by default with a case toggle;
   regex matches stay within one inline block and zero-length matches are
-  skipped (accent folding is not performed). Find covers front matter, TOC
-  labels, custom callout titles, math TeX, Mermaid source and raw HTML.
-  Folder-wide replace scans up to 4,000 files, 8 MiB per file, 64 MiB total and
-  20,000 matches, skipping dirty open files and files changed since the preview.
+  skipped. Find covers front matter, TOC labels, custom callout titles, math
+  TeX, Mermaid source and raw HTML. Folder-wide replace scans up to 4,000 files,
+  8 MiB per file, 64 MiB total and 20,000 matches, skipping dirty open files and
+  files changed since the preview.
 - **Tables, rename and move.** The grid edits top-level GFM tables (nested or
   mixed-prefix tables are refused) and supports row/column insert, delete and
   move plus column alignment; Table tools cover sort, transpose, TSV paste and
   CSV export. Rename/move rewrites relative Markdown links, wiki links and raw
-  HTML `<a href>` spellings, including multi-line labels and titles, and scans
-  the original folder only.
+  HTML `<a href>` spellings, including multi-line labels and titles, across the
+  folder browser root (when the document is inside it), the source/destination
+  folders and open-document folders; files elsewhere on disk are not scanned.
 - **Exports.** DOCX uses 2× PNG math (no OMML); EPUB navigation labels are
   plain text per EPUB 3; PDF may split long code/tables across pages, and raw
-  HTML support follows the parser subset. CI validates the two generated PDF
-  evidence exports with qpdf, pdfinfo and pdftotext.
+  HTML support follows the parser subset.
 - **Spellcheck.** No dictionary is bundled; the switch appears when a Hunspell
   `.aff`/`.dic` pair is found in the app's data folder,
   `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` or `/usr/share/myspell`.
@@ -238,9 +237,9 @@ plan.
 - **Packaging.** The `SHA256SUMS` file and the Linux AppImage have detached GPG
   signatures (`.asc`); Windows binaries are Authenticode-signed when the
   optional signing secrets are configured.
-- **Multi-caret scope.** Carets are added with `Ctrl+D`, `Ctrl+Alt+↑/↓` and
-  Ctrl/Cmd+click in the active field (the active block in block mode); fields
-  outside the editor stay single-caret.
+- **Multi-caret.** Ctrl/Cmd+click adds carets in every text field; `Ctrl+D`
+  and `Ctrl+Alt+↑/↓` are wired in the active editor field (the active block in
+  block mode).
 
 ## Development
 
