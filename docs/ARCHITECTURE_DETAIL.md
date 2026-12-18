@@ -1061,7 +1061,7 @@ controls, loop, muted, preload, kind, srclang, label, class` (class only for
 children as text; for `script/style/iframe/object/embed/noscript`, drop the element and its content.
 `<details>` state lives in `TabView.details_open` keyed by block path + element index. `<video>/<audio>` on
 Linux, Windows and macOS play local files inline through Rune's native `Player` backends (#5324;
-Linux is runtime-validated, Windows/macOS runtime verification is manual); a failed or non-local
+Windows/macOS playback and the subtitle overlay were runtime-verified 2026-12-18); a failed or non-local
 source keeps the poster/audio card with an “Open externally” action. Local `<track>` WebVTT/SRT
 subtitles are parsed app-side and rendered with the active video/audio player.
 

@@ -1,10 +1,10 @@
 # Status
 
 **Updated:** 2026-12-18
-**Phase:** v0.16.1 is the latest release; `main` carries an unreleased app-side limits batch (HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewriting, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink + X11 square fallback, release signing/CI validation). The 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); all P0 rows are done. Remaining: OI-201 wheel-tick cost, OI-256 Windows/macOS runtime verification (0.16 titlebar/caption ink/Windows 11 DWM rounding, media playback, subtitle overlay), first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-251/254 titlebar workarounds, accepted gaps OI-065/257/258 and held/blocked items. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781) and #7579's `EditableGrid`/`GridEditState` is in the pin. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
-**Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (signed-tag verification of AppImage `.asc`/optional Authenticode, runtime verification of the 0.16 titlebar and media on Windows/macOS, OI-201).
+**Phase:** v0.17.0 released (app-side limits batch: HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewriting, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink + X11 square fallback, release signing/CI validation). The 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); all P0 rows are done, and Windows/macOS runtime checks for the 0.16 titlebar (caption ink/close hover, Windows 11 DWM rounding), media playback and subtitle overlay were verified 2026-12-18. Remaining: OI-201 wheel-tick cost, first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-251/254 titlebar workarounds, accepted gaps OI-065/257/258 and held/blocked items. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781) and #7579's `EditableGrid`/`GridEditState` is in the pin. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
+**Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (signed-tag verification of AppImage `.asc`/optional Authenticode, OI-201).
 
-## Unreleased app-side limits batch (2026-12-18)
+## v0.17.0 — app-side limits batch (2026-12-18)
 
 - **SVG/HTML:** `<figure>`/`<figcaption>` are parsed, rendered as a labelled
   figure with a muted caption, preserved in HTML/EPUB/rich-copy exports, and
@@ -35,13 +35,14 @@
   loads WebVTT/SRT off the UI thread via `PathPolicy::read_asset` (2 MiB,
   4,096 cues, 512 bytes/cue, 8 active cues), caches per source and wakes on
   completion. One-track/no-cue-styling/poster-as-note is OI-258; HTML/EPUB export
-  still drops tracks (OI-065); Windows/macOS runtime verification is OI-256.
+  still drops tracks (OI-065); Windows/macOS runtime verification of playback and
+  the subtitle overlay was completed 2026-12-18 (OI-256 fixed).
 - **Titlebar:** OI-252 fixed (Windows caption glyphs use
   `Cx::caption_color(kit.c.text_base)`, including sepia/black). OI-253 fixed for
   Linux: the X11 session probe `_NET_WM_CM_S{screen}` is cached once per process
   (Wayland/headless stay rounded without probing); bare X11 uses a square
   surface with no rounded clip and keeps the floating hairline border. OI-251/254
-  remain; Windows 11 DWM rounding runtime verification is OI-256.
+  remain; Windows 11 DWM rounding runtime verification completed 2026-12-18.
 - **Packaging/CI:** the release workflow detached-signs the Linux AppImage with
   the release key (`.asc` covered by `SHA256SUMS`) and optionally
   Authenticode-signs both Windows binaries when the certificate secrets exist.
@@ -52,10 +53,11 @@
   validation step pass.
 - **Parity/docs:** M-28 is `done` (native substitute mechanism); audit totals
   are 283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a. OI-046/252/253 are
-  fixed; OI-256/257/258 were added; OI-139/153/195/249/250 notes were refreshed.
+  fixed; OI-256 was added and later fixed by runtime verification (2026-12-18);
+  OI-257/258 were added; OI-139/153/195/249/250 notes were refreshed.
   README, CHANGELOG, AGENTS, PLAN, FEATURE_PARITY, ARCHITECTURE,
   ARCHITECTURE_DETAIL, DECISIONS, TESTING, RISKS_AND_SPIKES and
-  RUNE_CAPABILITY_MAP were synced. No version bump or tag yet.
+  RUNE_CAPABILITY_MAP were synced. Version 0.17.0 bumps the workspace, README asset names, start golden/tree and site start screenshot.
 - **Tests/evidence:** full `scripts/run-gates.sh` green (`== gate: OK ==`):
   lmdv-app lib 1,593 passed / 5 ignored plus all workspace suites, fmt, check and
   clippy (only pre-existing vendor/`lmdv-io` warnings). Targeted runs:
@@ -990,7 +992,7 @@
 1. Optional: Rune-side commit/paint cost or a virtualized article for 60 FPS on very large documents (the app-side view is now 1.9 ms). No FPS setting is planned.
 2. OI-201 tracks wheel-tick view rebuilds (~27–47 ms p95) separately from the met 8 ms incremental-glide budget.
 3. P7 packaging: verify the first tagged release with the AppImage `.asc` and, if certificate secrets are configured, Authenticode signatures; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done.
-4. Runtime verification of the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, Windows/macOS media playback and the subtitle overlay (OI-256); Windows core runtime is user-confirmed (OI-155 fixed). Remaining titlebar follow-ups: OI-251 (Linux caption modal keys) and OI-254 (drag-region workaround over SplitView/Toolbar internals); OI-252/OI-253 are fixed.
+4. Runtime verification of the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, Windows/macOS media playback and the subtitle overlay was completed 2026-12-18 (OI-256 fixed); Windows core runtime is user-confirmed (OI-155 fixed). Remaining titlebar follow-ups: OI-251 (Linux caption modal keys) and OI-254 (drag-region workaround over SplitView/Toolbar internals); OI-252/OI-253 are fixed.
 
 **Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. CI run 46199366571 (v0.12.1) showed the remaining race: `pending()` did not stop a fast worker. A path-scoped test gate now holds the save worker until the test has changed disk; 12/12 stress runs and the full gate pass.
 
@@ -1053,5 +1055,5 @@ Every worker-reported limitation is tracked in [`OPEN_ITEMS.md`](OPEN_ITEMS.md) 
 - The macOS-specific Rune test `text::macos::smoothing::tests::pipelines_never_share_masks` fails on Linux; it is unrelated to the patches and not part of the lmdv gate.
 - Accepted math substitute (OI-066): formulas stay 2× PNG with TeX alt; DOCX OMML, rich-copy MathML and selectable/searchable math remain gaps. PDF uses app-supplied system fonts with fallback.
 - Resolved and kept: own 32 pt titlebar on Linux/Windows/macOS (ADR-030, `RUNE_LINUX_FRAME=0` native fallback); X11 cross-window/tab drag with Wayland menu fallback; upstream Rune multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`); editor threshold 64 KiB / 1,500 lines after benchmark (OI-064).
-- Remaining open items: OI-201 wheel-tick cost; OI-251/OI-254 titlebar workarounds; OI-256 runtime verification of the 0.16 titlebar, Windows 11 DWM rounding and cross-platform media/subtitles (macOS runtime untested); first tagged release with AppImage `.asc`/optional Authenticode secrets. Accepted gaps: OI-065 (export drops `<track>`), OI-257 (SVG approximations), OI-258 (single-track subtitles/no cue styling/poster note).
+- Remaining open items: OI-201 wheel-tick cost; OI-251/OI-254 titlebar workarounds; first tagged release with AppImage `.asc`/optional Authenticode secrets. Accepted gaps: OI-065 (export drops `<track>`), OI-257 (SVG approximations), OI-258 (single-track subtitles/no cue styling/poster note). Runtime verification of the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, media playback and subtitle overlay is complete (2026-12-18).
 - `typst` adds a large build graph (~37 s clean build here); keep an eye on CI/build time and binary size.

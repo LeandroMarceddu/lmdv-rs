@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-18
+
 ### Added
 
 - The table grid has a structure toolbar: insert/delete/move rows and columns

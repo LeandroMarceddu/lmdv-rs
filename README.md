@@ -5,7 +5,7 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.16.1** ·
+**Latest release: v0.17.0** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
@@ -14,8 +14,9 @@ Linux is the validated daily-use target: Wayland and X11, with lmdv's own
 frame). Windows and macOS draw a 32 pt title row too: Rune's caption buttons and
 Aero Snap on Windows, native traffic lights and a centred document title on
 macOS. Windows ships an installer and its core runtime checklist was manually
-confirmed, but CI only compile-checks Windows and macOS, and the new titlebar is
-not yet runtime-verified on either platform.
+confirmed. The 0.16 titlebar (palette caption ink and Windows 11 corner
+rounding), inline media playback and the subtitle overlay were runtime-verified
+on Windows and macOS; CI compile-checks both platforms.
 
 ## What it does
 
@@ -80,20 +81,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.16.1-x86_64.AppImage` or the raw `lmdv-0.16.1-x86_64` binary |
-| Windows | `lmdv-0.16.1-installer.exe` or the raw `lmdv-0.16.1-windows-x86_64.exe` |
-| macOS | `lmdv-0.16.1-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.16.1-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.17.0-x86_64.AppImage` or the raw `lmdv-0.17.0-x86_64` binary |
+| Windows | `lmdv-0.17.0-installer.exe` or the raw `lmdv-0.17.0-windows-x86_64.exe` |
+| macOS | `lmdv-0.17.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.17.0-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.16.1-x86_64.AppImage
-./lmdv-0.16.1-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.17.0-x86_64.AppImage
+./lmdv-0.17.0-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.16.1-macos-aarch64.tar.gz
+tar -xzf lmdv-0.17.0-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 
@@ -160,14 +161,14 @@ plan.
 
 ## Limits
 
-- **Platform runtime.** Linux is the only runtime-validated target. Windows
-  core runtime basics (single instance, associations, open/reveal, save
-  conflicts, DACL, Default Apps, install/uninstall) were manually confirmed,
-  but CI only compile-checks Windows and the 0.16 titlebar (with palette
-  caption ink) has not been runtime-verified there; Windows 11 corner rounding
-  of the custom frame is unverified. macOS tarballs for Apple silicon and Intel are built on GitHub's
-  macOS runners and compile-checked in CI, but macOS runtime has not been
-  tested and has no checklist yet.
+- **Platform runtime.** Linux is the primary, runtime-validated daily-use
+  target. Windows core runtime basics (single instance, associations,
+  open/reveal, save conflicts, DACL, Default Apps, install/uninstall) were
+  manually confirmed, and the 0.16 titlebar (palette caption ink and Windows 11
+  corner rounding), inline media playback and the subtitle overlay were
+  runtime-verified on Windows and macOS (2026-12-18). Both platforms remain
+  compile-checked in CI; macOS has no automated runtime checklist, so platform
+  checks stay manual there.
 - **Wayland.** External file drags are not delivered to the app; tab tear-out,
   cross-window tab drag and always-on-top are X11-only (Wayland uses menu
   actions such as Move tab to window…). Dragging a single tab to move the
@@ -182,9 +183,9 @@ plan.
   searchable as text, and exports embed 2× PNG formulas with TeX alt text (no
   MathML or Word OMML).
 - **Media.** Inline playback handles local document-relative video/audio on
-  Linux, Windows and macOS. Linux is runtime-validated and needs GStreamer 1.0
-  with codec plugins; Windows (Media Foundation/WASAPI) and macOS (AVFoundation)
-  playback remain runtime-unverified. Local `<track>` WebVTT/SRT subtitles load
+  Linux, Windows and macOS. Linux needs GStreamer 1.0 with codec plugins;
+  Windows (Media Foundation/WASAPI) and macOS (AVFoundation) playback and the
+  subtitle overlay were runtime-verified (2026-12-18). Local `<track>` WebVTT/SRT subtitles load
   off the UI thread (a `default` subtitle/caption track, else the first, with
   2 MiB/4,096-cue caps) and draw below the video frame; cue styling and
   positioning are not rendered, one track is shown at a time, and HTML/EPUB

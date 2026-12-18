@@ -4,14 +4,14 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** v0.16.1 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost, Windows/macOS runtime verification of the 0.16 titlebar and media, OI-256). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.17.0 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 
 ## 1. Non-negotiable constraints
 
 1. **Native, not a webview.** Rune's renderer/text/layout. No HTML/JS application shell. Math/PDF may use offline Rust engines; they must not become a browser dependency.
-2. **Linux is the validated primary target.** Wayland and X11 on CachyOS/Arch are the daily-use platform. Windows and macOS must keep compiling on their current architectures; Windows core runtime was manually confirmed (OI-155), but the 0.16 titlebar is runtime-unverified on Windows/macOS and macOS runtime is untested. Full cross-platform parity is not required for v1.
+2. **Linux is the validated primary target.** Wayland and X11 on CachyOS/Arch are the daily-use platform. Windows and macOS must keep compiling on their current architectures; Windows core runtime was manually confirmed (OI-155), and the 0.16 titlebar (palette caption ink, Windows 11 corner rounding), inline media playback and subtitle overlay were runtime-verified on Windows and macOS (2026-12-18). macOS has no automated runtime checklist. Full cross-platform parity is not required for v1.
 3. **Completeness over shortcuts.** Do not silently drop a behavior. Every row in `docs/BEHAVIOR_SPEC.md` is in scope; a substitute/gap needs the user's explicit acceptance and a row in `docs/FEATURE_PARITY.md`.
 4. **Personal project; licensing is not a constraint.** Port/copy freely; keep Rune provenance in `vendor/rune/`.
 5. **The behavior spec is the contract.** Cite `docs/BEHAVIOR_SPEC.md` rows and the `file:line` references they record. README/CHANGELOG state intent; the implementation states edge cases.
@@ -285,5 +285,5 @@ See `docs/RISKS_AND_SPIKES.md`.
 - Cross-window tab drag has no clean Wayland path.
 - PDF/DOCX fidelity beyond Rune needs Typst/OOXML; math is 2× PNG with TeX alt (no MathML/OMML).
 - Multi-caret is upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` and Ctrl/Cmd+click in the active field; non-editor fields stay single-caret); spellcheck uses system Hunspell dictionaries or a user-imported `.dic`/`.aff` pair with field-menu suggestions.
-- Media plays inline through Rune's native backends on Linux, Windows and macOS; local `<track>` WebVTT/SRT subtitles are parsed app-side and drawn below the video frame. Windows/macOS playback, subtitle overlay and the 0.16 titlebar (caption ink, Windows 11 DWM rounding) still need manual runtime verification (OI-256); Linux bare X11 uses square corners without a compositing manager, and OI-251/OI-254 remain app-side titlebar workarounds.
+- Media plays inline through Rune's native backends on Linux, Windows and macOS; local `<track>` WebVTT/SRT subtitles are parsed app-side and drawn below the video frame. Windows/macOS playback, the subtitle overlay, the 0.16 titlebar palette caption ink and Windows 11 DWM rounding were runtime-verified (2026-12-18); Linux bare X11 uses square corners without a compositing manager, and OI-251/OI-254 remain app-side titlebar workarounds.
 - Rune pre-release: vendor bumps are upstream copies with no local patches; adapt app call sites to upstream APIs and rerun goldens.

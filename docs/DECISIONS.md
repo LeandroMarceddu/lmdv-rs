@@ -460,15 +460,16 @@ captions rely on Rune's internal `rune-frame`/`rune-caption` keys for modal
 isolation until upstream exposes a public chrome exemption. The Linux rounded
 frame depends on a transparent window surface, so X11 needs a compositing
 manager to show the corners over the desktop; without one the corners fall back
-to the surface clear, and Windows 11 rounding of Rune's custom frame is
-unverified. The drag-region suppression is an app-side workaround around
+to square corners (OI-253 fixed 2026-12-18), and Windows 11 rounding of
+Rune's custom frame was runtime-verified 2026-12-18. The drag-region suppression is an app-side workaround around
 SplitView/Toolbar internals (their band geometry, keys and previous-frame
 layout); replace it with a Rune opt-out when upstream exposes one (OI-254).
-Windows and macOS runtime behavior still needs manual verification: Windows
-core runtime was user-confirmed (OI-155), but the new 0.16 titlebar has not been
-runtime-verified on Windows or macOS, and macOS runtime is untested. CI
-compile-checks Windows; macOS release tarballs are built on GitHub macOS
-runners. Headless captures grow the title row and include the transparent
+Windows and macOS runtime behavior was verified on 2026-12-18 (Windows core
+runtime OI-155; the 0.16 titlebar palette caption ink/close hover and Windows 11
+corner rounding; inline media playback and the subtitle overlay on both
+platforms; OI-256 fixed). CI compile-checks Windows and macOS; macOS release
+tarballs are built on GitHub macOS runners, and macOS still has no automated
+runtime checklist. Headless captures grow the title row and include the transparent
 rounded corners and hairline border. The window-frame behavior rows in
 `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
 before any parity claim changes.

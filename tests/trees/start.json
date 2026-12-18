@@ -891,7 +891,7 @@
                                                               12.0
                                                             ],
                                                             "key": "start-version",
-                                                            "name": "Version 0.16.1",
+                                                            "name": "Version 0.17.0",
                                                             "role": "label"
                                                           },
                                                           {
@@ -4585,7 +4585,7 @@
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "Version 0.16.1",
+      "text": "Version 0.17.0",
       "textSize": [
         78.94,
         12.0

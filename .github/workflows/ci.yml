@@ -2,10 +2,12 @@ name: CI
 
 # Linux is the validated primary target and runs the full workspace gate.
 # Windows is compile-checked in CI: its core runtime checklist was manually
-# confirmed (OI-155 fixed), but the 0.16 titlebar is runtime-unverified and
-# this workflow still does not run Windows runtime tests.
-# macOS is compile-checked in CI only: this workflow does not link, package or
-# run macOS GUI tests (release tarballs are built on GitHub's macOS runners).
+# confirmed (OI-155 fixed), and the 0.16 titlebar, media playback and subtitle
+# overlay were runtime-verified (OI-256 fixed), but this workflow does not run
+# Windows runtime tests.
+# macOS is compile-checked in CI only: the 0.16 titlebar, media and subtitle
+# runtime checks are manual, and this workflow does not link, package or run
+# macOS GUI tests (release tarballs are built on GitHub's macOS runners).
 
 on:
   push:

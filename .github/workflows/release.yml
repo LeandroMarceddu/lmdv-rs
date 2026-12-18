@@ -4,8 +4,8 @@ name: Release
 # installer + raw binary, and macOS tarballs for Apple silicon and Intel. The
 # macOS binaries are built on GitHub's Mac runners. CI only compile-checks
 # Windows and macOS (Windows' core runtime checklist was manually confirmed,
-# OI-155 fixed; the 0.16 titlebar and macOS runtime still need manual
-# verification). The Linux AppImage gets a detached GPG signature covered by
+# OI-155 fixed, and the 0.16 titlebar, media playback and subtitle overlay were
+# runtime-verified on Windows and macOS, OI-256 fixed). The Linux AppImage gets a detached GPG signature covered by
 # SHA256SUMS; Windows Authenticode signing is optional and enabled only when
 # its certificate secrets are configured.
 on:
