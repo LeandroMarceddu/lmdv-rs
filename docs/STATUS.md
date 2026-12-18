@@ -11,6 +11,15 @@
   `docs/releases/v0.16.1.md`; CHANGELOG, README asset names, version 0.16.1,
   start golden/tree and `Cargo.lock` updated.
 - Parity audit back to 282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a.
+- Verified: signed tag `v0.16.1` at `993bd5b7`; CI run `50265835862`, Release
+  run `50265839614` and Pages run `50265836110` green. Nine assets published
+  (`lmdv-0.16.1-x86_64.AppImage`, raw `lmdv-0.16.1-x86_64`, Windows installer
+  and raw exe, macOS aarch64/x86_64 tarballs, `SHA256SUMS`,
+  `SHA256SUMS.asc`, `lmdv-release-key.asc`). GPG good signature with key
+  `DD029B151E6A78B4D2357B17FEFE77EDE1F2E862`, all checksums OK, release body
+  matches `docs/releases/v0.16.1.md` (modulo trailing newline); AppImage and
+  raw Linux binary headless smoke report `Version 0.16.1` with
+  `window-titlebar`/`window-surface`/`window-frame`.
 
 ## V-08 / OI-255 — fixed (2026-12-18)
 
