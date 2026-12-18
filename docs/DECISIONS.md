@@ -180,7 +180,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Consequences:** Offline, themed, crisp diagrams with no JS. A small set of exotic types is a documented gap.
 
-**Update 2026-11-28 / 2026-12:** Rune #2743 and its upstream serializer supply static Mermaid SVG (`render_svg`, `Drawing::to_svg`); HTML/EPUB/rich-copy exports embed it, DOCX/PDF rasterize it, and the lightbox rasterizes 2×/4×/Save PNG (OI-181 fixed). The lightbox still has no Copy/Save SVG entries (V-08 SVG entries remain open), and there is no SVG document export.
+**Update 2026-11-28 / 2026-12:** Rune #2743 and its upstream serializer supply static Mermaid SVG (`render_svg`, `Drawing::to_svg`); HTML/EPUB/rich-copy exports embed it, DOCX/PDF rasterize it, and the lightbox rasterizes 2×/4×/Save PNG (OI-181 fixed). Diagram-only Copy as SVG / Save as SVG… were added in 0.16.1 (OI-255 fixed, V-08 done); there is no SVG document export.
 
 ---
 

@@ -119,12 +119,47 @@
     "name": "diagram-zoomed"
   },
   {
-    "t": 7.7,
+    "t": 7.5,
+    "type": "tap",
+    "key": "lightbox-copy"
+  },
+  {
+    "t": 7.8,
+    "type": "mark",
+    "name": "diagram-menu"
+  },
+  {
+    "t": 8.0,
+    "type": "tap",
+    "key": "lightbox-menu-item2"
+  },
+  {
+    "t": 8.3,
+    "type": "mark",
+    "name": "diagram-svg-copied"
+  },
+  {
+    "t": 8.5,
+    "type": "tap",
+    "key": "lightbox-copy"
+  },
+  {
+    "t": 8.8,
+    "type": "tap",
+    "key": "lightbox-menu-item5"
+  },
+  {
+    "t": 9.4,
+    "type": "mark",
+    "name": "diagram-svg-saved"
+  },
+  {
+    "t": 9.7,
     "type": "key",
     "name": "Escape"
   },
   {
-    "t": 8.1,
+    "t": 10.1,
     "type": "mark",
     "name": "end"
   }

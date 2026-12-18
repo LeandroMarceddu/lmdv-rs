@@ -32,7 +32,8 @@ not yet runtime-verified on either platform.
 - Remembers per-file reading positions, recent files, themes and text settings,
   and restores windows, tabs and reading anchors (session restore is on by
   default). Includes outline, back/forward history, keyboard reading keys,
-  image/diagram lightbox, reading progress and time, selection stats, bookmarks,
+  image/diagram lightbox (PNG/SVG copy and save), reading progress and time,
+  selection stats, bookmarks,
   annotations with Markdown export, task inbox and backlinks across open
   documents, hover link peek for open local targets, and a structure minimap.
 - Edits with a split source editor and live preview, switching to a virtualized
@@ -182,7 +183,8 @@ plan.
   polygon/path/groups, transforms, solid fills/strokes and safe links) draw;
   advanced features (`defs`/`use`, gradients, CSS, `clip-path`, `dasharray`)
   are ignored or approximated rather than shown as source. The lightbox copies
-  or saves images and diagrams as PNG, and there is no SVG document export.
+  or saves images and diagrams as PNG, and diagrams also as SVG; there is no SVG
+  document export.
 - **Markdown and HTML subset.** Raw HTML is tag-filtered and allowlisted;
   unsupported tags and attributes are dropped or reduced, `<figure>` is not
   allowlisted, and `<sub>`/`<sup>` reduce font size without shifting the

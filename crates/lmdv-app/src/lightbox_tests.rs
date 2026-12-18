@@ -761,6 +761,18 @@ fn the_copy_menu_lists_paste_sizes_and_save_for_a_picture() {
     assert!(texts.contains(&"Save as PNG…"), "{texts:?}");
     assert!(texts.contains(&"PNG, 2× for crisp pasting"), "{texts:?}");
     assert!(texts.contains(&"PNG at 4×, for print or slides"), "{texts:?}");
+    assert!(!texts.contains(&"Copy as SVG"), "a picture has no Copy as SVG: {texts:?}");
+    assert!(!texts.contains(&"Save as SVG…"), "a picture has no Save as SVG…: {texts:?}");
+    assert!(
+        !texts.contains(&"Vector markup, pastes into Figma, Inkscape, draw.io"),
+        "a picture has no SVG hint: {texts:?}"
+    );
+    for absent in [format!("{LIGHTBOX_MENU}-item4"), format!("{LIGHTBOX_MENU}-item5")] {
+        assert!(
+            !elements.iter().any(|element| element.key.as_deref() == Some(absent.as_str())),
+            "the picture menu has no {absent}"
+        );
+    }
 
     // The menu keeps the dialog modal: an app shortcut acts on neither.
     let tabs = runtime.state.tabs().len();
@@ -841,6 +853,191 @@ fn a_diagram_gets_the_copy_and_save_menu_and_png_rasters() {
     let written = std::fs::read(&path).expect("the saved diagram");
     assert!(written.starts_with(b"\x89PNG\r\n\x1a\n"), "the saved diagram is a PNG");
     assert!(written.len() > 500, "the saved diagram has real ink: {} bytes", written.len());
+}
+
+#[test]
+fn a_diagram_copy_menu_lists_the_svg_entries_in_v08_order() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Diagram", "```mermaid\nflowchart LR\n    A[Source] --> B[Done]\n```\n");
+    let media = diagram_ref(&state);
+    open_active(&mut state, media);
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    click_key(&mut runtime, LIGHTBOX_COPY);
+    assert!(runtime.state.lightbox().expect("open").menu_open(), "the click opened the menu");
+
+    let elements = runtime.elements();
+    let mut rows: Vec<(f32, String)> = elements
+        .iter()
+        .filter_map(|element| {
+            let key = element.key.as_deref()?;
+            key.starts_with(&format!("{LIGHTBOX_MENU}-item")).then(|| (element.rect[1], key.to_owned()))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let order: Vec<String> = rows.into_iter().map(|(_, key)| key).collect();
+    let expected: Vec<String> =
+        [0, 1, 2, 4, 5].into_iter().map(|index| format!("{LIGHTBOX_MENU}-item{index}")).collect();
+    assert_eq!(
+        order, expected,
+        "Copy as image, Copy as large image, Copy as SVG, separator, Save as PNG…, Save as SVG…"
+    );
+    let separator = by_key(&elements, "sep3");
+    let copy_svg_y = by_key(&elements, &format!("{LIGHTBOX_MENU}-item2")).rect[1];
+    let save_png_y = by_key(&elements, &format!("{LIGHTBOX_MENU}-item4")).rect[1];
+    assert!(
+        separator.rect[1] > copy_svg_y && separator.rect[1] < save_png_y,
+        "the separator sits between Copy as SVG and Save as PNG…"
+    );
+
+    let texts: Vec<&str> = elements.iter().filter_map(|element| element.text.as_deref()).collect();
+    for expected in [
+        "Copy as image",
+        "Copy as large image",
+        "Copy as SVG",
+        "Vector markup, pastes into Figma, Inkscape, draw.io",
+        "Save as PNG…",
+        "Save as SVG…",
+    ] {
+        assert!(texts.contains(&expected), "missing {expected}: {texts:?}");
+    }
+    let copy_svg = by_key(&elements, &format!("{LIGHTBOX_MENU}-item2"));
+    assert_eq!(copy_svg.role, "menuitem");
+    assert_eq!(copy_svg.label.as_deref(), Some("Copy as SVG"));
+    assert_eq!(
+        copy_svg.description.as_deref(),
+        Some("Vector markup, pastes into Figma, Inkscape, draw.io"),
+        "the SVG row carries its description"
+    );
+    assert_eq!(by_key(&elements, &format!("{LIGHTBOX_MENU}-item5")).label.as_deref(), Some("Save as SVG…"));
+
+    // Menu modality, Escape ordering and focus return are unchanged for diagrams.
+    let tabs = runtime.state.tabs().len();
+    runtime.key(KeyEvent { key: Key::Command('w'), mods: Mods { ctrl: true, cmd: true, ..Mods::default() } });
+    runtime.frame(0.0);
+    assert!(runtime.state.lightbox().is_some(), "Ctrl+W must not close the preview through the diagram menu");
+    assert_eq!(runtime.state.tabs().len(), tabs);
+
+    runtime.key(plain(Key::Escape));
+    runtime.frame(0.0);
+    assert!(!runtime.state.lightbox().expect("the preview stays open").menu_open());
+    assert_eq!(focused(&runtime.elements()).as_deref(), Some(LIGHTBOX_COPY), "focus returns to the copy button");
+}
+
+#[test]
+fn copy_as_svg_puts_the_diagram_markup_on_the_clipboard() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Diagram", "```mermaid\nflowchart LR\n    A[Source] --> B[Done]\n```\n");
+    let media = diagram_ref(&state);
+    open_active(&mut state, media);
+    let board = rune::clipboard::memory();
+    let mut runtime = runtime(state);
+    runtime.use_clipboard(&board);
+
+    // Before the preview draws, the diagram has not been serialized yet.
+    let early = temp.path().join("early.svg");
+    runtime.update(|state: &mut WindowState, _: &mut Tx| state.start_lightbox_save_svg(early.clone()));
+    assert!(!early.exists(), "an unready diagram writes nothing");
+    runtime.update(|state: &mut WindowState, tx: &mut Tx| state.copy_lightbox_svg(tx));
+    assert!(board.content().is_none(), "nothing is copied before the SVG is laid out");
+    assert_eq!(
+        runtime.state.ui.notice.as_ref().expect("a notice").text,
+        "The picture is still loading; try again in a moment."
+    );
+
+    runtime.frame(0.0);
+    click_key(&mut runtime, LIGHTBOX_COPY);
+    assert!(runtime.state.lightbox().expect("open").menu_open());
+    click_key(&mut runtime, &format!("{LIGHTBOX_MENU}-item2"));
+    assert!(!runtime.state.lightbox().expect("open").menu_open(), "selecting Copy as SVG closes the menu");
+
+    let copied = board.content().expect("clipboard content");
+    let svg = copied.text();
+    assert!(svg.starts_with("<svg"), "the diagram markup starts with <svg: {}", &svg[..svg.len().min(80)]);
+    assert!(svg.contains("Source") && svg.contains("Done"), "the diagram labels are in the SVG");
+    assert!(svg.ends_with("</svg>\n"), "the SVG document is complete");
+    assert_eq!(copied.custom_type("image/svg+xml"), Some(svg.as_bytes()));
+    let multipart = board.read_format("image/svg+xml").expect("the image/svg+xml form");
+    assert_eq!(multipart, svg.as_bytes(), "clients can request image/svg+xml directly");
+    assert!(
+        board.available_formats().iter().any(|format| format == "image/svg+xml"),
+        "the clipboard advertises image/svg+xml: {:?}",
+        board.available_formats()
+    );
+    assert_eq!(runtime.state.ui.notice.as_ref().expect("a notice").text, "Image copied to the clipboard.");
+}
+
+#[test]
+fn save_as_svg_writes_the_diagram_vector_through_the_worker() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Diagram", "```mermaid\nflowchart LR\n    A[Source] --> B[Done]\n```\n");
+    let media = diagram_ref(&state);
+    open_active(&mut state, media);
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+
+    let path = temp.path().join("diagram.svg");
+    runtime.update(|state: &mut WindowState, _: &mut Tx| state.start_lightbox_save_svg(path.clone()));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !runtime.state.poll_lightbox() {
+        assert!(Instant::now() < deadline, "the SVG save never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let written = std::fs::read_to_string(&path).expect("the saved SVG");
+    assert!(written.starts_with("<svg"), "the saved diagram is SVG: {}", &written[..written.len().min(80)]);
+    assert!(written.contains("Source") && written.contains("Done"), "the saved SVG has the diagram labels");
+    assert!(written.ends_with("</svg>\n"), "the saved SVG document is complete");
+    assert!(written.len() > 500, "the saved SVG has real markup: {} bytes", written.len());
+    let notice = runtime.state.ui.notice.as_ref().expect("a success notice");
+    assert!(notice.text.starts_with("Image saved to"), "{}", notice.text);
+    assert!(notice.text.contains("diagram.svg"), "the notice names the saved file: {}", notice.text);
+}
+
+#[test]
+fn save_as_svg_reports_a_failed_write() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Diagram", "```mermaid\nflowchart LR\n    A --> B\n```\n");
+    let media = diagram_ref(&state);
+    open_active(&mut state, media);
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+
+    let path = temp.path().join("missing").join("diagram.svg");
+    runtime.update(|state: &mut WindowState, _: &mut Tx| state.start_lightbox_save_svg(path.clone()));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !runtime.state.poll_lightbox() {
+        assert!(Instant::now() < deadline, "the failed SVG save never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!path.exists(), "a missing parent is not created by the save");
+    let notice = runtime.state.ui.notice.as_ref().expect("a failure notice");
+    assert!(notice.text.starts_with("Save failed:"), "{}", notice.text);
+}
+
+#[test]
+fn a_picture_cannot_be_copied_or_saved_as_svg() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    open_file_document(&mut state, "no-svg.md", IMAGE_MARKDOWN);
+    let media = image_ref(&state);
+    open_active(&mut state, media);
+    wait_for_png(&state);
+    let (mut runtime, board) = clipboard_runtime(state);
+    runtime.update(|state: &mut WindowState, tx: &mut Tx| state.copy_lightbox_svg(tx));
+    assert!(board.content().is_none(), "a picture is never copied as SVG");
+    assert_eq!(runtime.state.ui.notice.as_ref().expect("a notice").text, "media has no SVG");
+
+    let path = temp.path().join("picture.svg");
+    runtime.update(|state: &mut WindowState, _: &mut Tx| state.start_lightbox_save_svg(path.clone()));
+    assert!(!path.exists(), "a picture is never written as SVG");
+    assert_eq!(runtime.state.ui.notice.as_ref().expect("a notice").text, "media has no SVG");
+
+    runtime.update(|state: &mut WindowState, tx: &mut Tx| state.request_lightbox_save_svg(tx));
+    assert_eq!(runtime.state.ui.notice.as_ref().expect("a notice").text, "media has no SVG");
 }
 
 #[test]

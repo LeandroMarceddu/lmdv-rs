@@ -1,13 +1,20 @@
 # Status
 
-**Updated:** 2026-12-17
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (281 done, 42 substitutes, 1 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures, OI-255 (V-08's missing lightbox Copy/Save SVG entries) and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
-**Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (platform signatures, reproducible builds, runtime verification of the 0.16 titlebar, OI-201, OI-255).
+**Updated:** 2026-12-18
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.16.1 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `f968704` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781), #7579's `EditableGrid`/`GridEditState` is in the pin, and the table grid editor now runs on it. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
+**Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (platform signatures, reproducible builds, runtime verification of the 0.16 titlebar, OI-201).
+
+## V-08 / OI-255 — fixed (2026-12-18)
+
+- The lightbox now retains the static Mermaid SVG the preview laid out and offers diagram-only **Copy as SVG** (`image/svg+xml` plus plain-text `ClipboardOffer` fallback) and **Save as SVG…** (localized `diagram.svg` default, SVG filter, `LMDV_LIGHTBOX_DIR` headless seam, shared atomic worker save and notices by `poll_lightbox`). Picture menus keep only Copy 2×/4× and Save PNG…; diagram menu order is Copy image, Copy large image, Copy as SVG, separator, Save PNG…, Save as SVG…. No locale keys were added.
+- Tests: five new `lightbox_tests` (menu order/description/Escape-focus/modal, clipboard MIME+text forms, worker SVG save, failed write, picture refusal) plus strengthened picture-menu assertions; `tests/scripts/lightbox.json` selects menu items 2 and 5 under `LMDV_LIGHTBOX_DIR`.
+- Evidence: `cargo fmt -p lmdv-app -- --check`; `cargo test -p lmdv-app lightbox` (36 passed); `cargo clippy -p lmdv-app --all-targets`; headless script 620 frames saved `/tmp/opencode/oi255-svg/diagram.svg` (8,115 bytes, `<svg>` with `Source`/`Parse`/`Render`/`Notice`/`Preview`).
+- V-08 is `done`; audit totals return to 282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a.
 
 ## Docs refresh (2026-12-17)
 
 - README and the living docs synced to v0.16.0 behavior: upstream multi-caret (E-29) and Linux spellcheck (E-SPELL) done; own 32 pt titlebar on Linux/Windows/macOS (ADR-030); Windows core runtime user-confirmed (OI-155) with the 0.16 titlebar still runtime-unverified; no local Rune patches (`f968704`).
-- Corrected V-08 from `done` to `partial`: PNG 2×/4× copy and Save PNG work for pictures and diagrams, but the lightbox lacks the specified Copy as SVG / Save as SVG entries (unused locale keys exist). Opened OI-255 and regenerated `PARITY_AUDIT.md`/`PARITY_CHECKLIST.md`: 281 done, 42 substitute, 1 partial, 0 missing, 18 n/a.
+- Corrected V-08 from `done` to `partial`: PNG 2×/4× copy and Save PNG work for pictures and diagrams, but the lightbox lacked the specified Copy as SVG / Save as SVG entries (unused locale keys exist). Opened OI-255 and regenerated `PARITY_AUDIT.md`/`PARITY_CHECKLIST.md`: 281 done, 42 substitute, 1 partial, 0 missing, 18 n/a. (Fixed 2026-12-18 in OI-255; see above.)
 - Updated `FEATURE_PARITY.md`, `ARCHITECTURE.md`, `ARCHITECTURE_DETAIL.md`, `DECISIONS.md`, `RISKS_AND_SPIKES.md`, `RUNE_CAPABILITY_MAP.md`, `PLAN.md`, `AGENTS.md`, `TESTING.md`, `LINUX_INTEGRATION.md`, the CI/release comments, the site fineprint, the dated audit notes touched, and three stale code comments. Historical release notes and `RUNE_DELTA_*` snapshots were left as records.
 
 ## P0 — complete
@@ -529,12 +536,12 @@
 
 ## Diagrams, Windows runtime, UI polish — complete
 
-- Diagram export: `rune-mermaid` patch 0005 adds static SVG serialization; rich copy/HTML/DOCX/PDF embed diagrams, and the lightbox gives diagrams 2×/4×/Save PNG through the public SVG rasterizer. X-02/X-07/X-08/X-11/V-09 green; OI-106/181 fixed. (V-08's Copy/Save SVG entries remain open as OI-255.)
+- Diagram export: `rune-mermaid` patch 0005 adds static SVG serialization; rich copy/HTML/DOCX/PDF embed diagrams, and the lightbox gives diagrams 2×/4×/Save PNG through the public SVG rasterizer. X-02/X-07/X-08/X-11/V-09 green; OI-106/181 fixed. (V-08's Copy/Save SVG entries landed later in OI-255 / v0.16.1.)
 - AVIF: `imgalifier-avif` (pure Rust, no NASM) decodes into PNG for DOCX/PDF and lightbox copy/save; extensionless AVIF is sniffed. OI-183 fixed.
 - Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked at the time. The user later confirmed the Windows runtime checklist (OI-155 fixed).
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **282 done, 42 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps** at v0.15.0 (current totals above: 281 done, 1 partial V-08); 1 open OI at the time.
+- Audit: **282 done, 42 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps** at v0.15.0 (current totals above match after OI-255); 1 open OI at the time.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -905,7 +912,6 @@
 2. OI-201 tracks wheel-tick view rebuilds (~27–47 ms p95) separately from the met 8 ms incremental-glide budget.
 3. P7 packaging: Authenticode/AppImage signatures and reproducible builds remain; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done.
 4. Runtime verification of the new 0.16 titlebar on Windows and macOS; Windows core runtime is user-confirmed (OI-155 fixed). Remaining titlebar follow-ups: OI-251–OI-254 (Linux caption modal keys, Windows caption polarity, X11 compositor corners / Windows 11 rounding, drag-region workaround over SplitView/Toolbar internals).
-5. Decide OI-255: implement V-08's Copy/Save SVG entries for diagrams in the lightbox or accept the PNG-only substitute.
 
 **Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. CI run 46199366571 (v0.12.1) showed the remaining race: `pending()` did not stop a fast worker. A path-scoped test gate now holds the save worker until the test has changed disk; 12/12 stress runs and the full gate pass.
 
@@ -968,5 +974,5 @@ Every worker-reported limitation is tracked in [`OPEN_ITEMS.md`](OPEN_ITEMS.md) 
 - The macOS-specific Rune test `text::macos::smoothing::tests::pipelines_never_share_masks` fails on Linux; it is unrelated to the patches and not part of the lmdv gate.
 - Accepted math substitute (OI-066): formulas stay 2× PNG with TeX alt; DOCX OMML, rich-copy MathML and selectable/searchable math remain gaps. PDF uses app-supplied system fonts with fallback.
 - Resolved and kept: own 32 pt titlebar on Linux/Windows/macOS (ADR-030, `RUNE_LINUX_FRAME=0` native fallback); X11 cross-window/tab drag with Wayland menu fallback; upstream Rune multi-caret (`Ctrl+D`, `Ctrl+Alt+↑/↓`); editor threshold 64 KiB / 1,500 lines after benchmark (OI-064).
-- Remaining open items: OI-201 wheel-tick cost; OI-255 V-08 lightbox Copy/Save SVG entries; P7 Authenticode/AppImage signatures and reproducible builds; OI-251–OI-254 titlebar internals/follow-ups; Windows/macOS runtime verification of the 0.16 titlebar (macOS runtime untested).
+- Remaining open items: OI-201 wheel-tick cost; P7 Authenticode/AppImage signatures and reproducible builds; OI-251–OI-254 titlebar internals/follow-ups; Windows/macOS runtime verification of the 0.16 titlebar (macOS runtime untested).
 - `typst` adds a large build graph (~37 s clean build here); keep an eye on CI/build time and binary size.

@@ -27,10 +27,11 @@
 //! asks for a destination and writes atomically through `lmdv-io` on a worker.
 //! A raster is copied at its natural pixel size, as V-09 asks; the two entries
 //! differ only for vector content. A Mermaid diagram is serialized to SVG for
-//! the preview layout (OI-181) and both rasters come from that document at 2×
-//! and 4× on a worker (OI-140/V-08/V-09), with an opaque raster background. A
-//! picture that is not PNG is converted with `lmdv_export::raster_to_png`,
-//! which also decodes AVIF (OI-183).
+//! the preview layout (OI-181); **Copy as SVG** and **Save as SVG…** use that
+//! document directly, and both rasters come from it at 2× and 4× on a worker
+//! (OI-140/V-08/V-09), with an opaque raster background. A picture that is not
+//! PNG is converted with `lmdv_export::raster_to_png`, which also decodes AVIF
+//! (OI-183).
 //!
 //! The hover hint (V-02) is a child of the drawn media itself, so it sits at the
 //! media's top-right corner rather than the column's, and the article's clip
@@ -50,8 +51,8 @@ use std::sync::{Arc, Mutex};
 use lmdv_core::{Document, DocumentId, DocumentKey, SourceBuffer, TabId};
 use lmdv_render::{MediaKind, MediaRef, MediaWire, RenderOptions, RenderWires};
 use rune::{
-    ClipboardContent, ClipboardImage, Cursor, Cx, Drag, El, FileDialogOptions, Key, KeyEvent, LiveRegion, Phase, Tx,
-    Waker, WheelEvent, el, row, text,
+    ClipboardContent, ClipboardImage, ClipboardOffer, Cursor, Cx, Drag, El, FileDialogOptions, Key, KeyEvent,
+    LiveRegion, Phase, Tx, Waker, WheelEvent, el, row, text,
 };
 use rune_kit::image_zoom::math::{clamp_axis, detail_scale};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, Placement};
@@ -161,9 +162,9 @@ pub struct Lightbox {
     menu_open: Cell<bool>,
     /// The picture's PNG bytes, read on a worker when the preview opens.
     png: Arc<Mutex<PngState>>,
-    /// A diagram's PNG rasters, made from the SVG the preview laid out.
+    /// A diagram's static SVG and its PNG rasters, from the preview layout.
     diagram: Arc<Mutex<DiagramRaster>>,
-    /// The running Save as PNG… write, if any.
+    /// The running save (PNG or SVG), if any.
     save: RefCell<Option<ImageSave>>,
     /// When the preview opened from a plain link to a local image (L-06), the
     /// path the non-Markdown notice names if the picture turns out not to
@@ -185,17 +186,18 @@ enum PngState {
     Unavailable(String),
 }
 
-/// A diagram's copy/save rasters, made from its static SVG (V-08/V-09).
+/// A diagram's copy/save document and rasters, made from its static SVG
+/// (V-08/V-09).
 #[derive(Clone, Debug)]
 enum DiagramRaster {
     /// The preview has not drawn the diagram yet.
     Empty,
     /// The SVG is ready and a worker is rendering it at 2× and 4×.
-    Rendering,
-    /// Both raster scales are ready.
-    Ready { png2: Arc<[u8]>, png4: Arc<[u8]> },
-    /// Why the diagram cannot be copied or saved.
-    Unavailable(String),
+    Rendering { svg: Arc<str> },
+    /// The SVG and both raster scales are ready.
+    Ready { svg: Arc<str>, png2: Arc<[u8]>, png4: Arc<[u8]> },
+    /// Why the PNG rasters could not be made; the SVG stays copyable/saveable.
+    Unavailable { svg: Arc<str>, reason: String },
 }
 
 /// The PNG bytes for one copy/save action.
@@ -208,7 +210,17 @@ enum PngLookup {
     Unavailable(String),
 }
 
-/// One Save as PNG… write on a worker.
+/// The static SVG markup for Copy as SVG or Save as SVG… (V-08).
+enum SvgLookup {
+    /// The serialized SVG, ready.
+    Ready(Arc<str>),
+    /// The preview has not laid the diagram out yet.
+    Loading,
+    /// Why no SVG is available (defensive: only diagrams have one).
+    Unavailable(String),
+}
+
+/// One Save as PNG… or Save as SVG… write on a worker.
 #[derive(Debug)]
 struct ImageSave {
     /// The destination, for the success notice.
@@ -300,29 +312,34 @@ impl Lightbox {
         self.media.kind == MediaKind::Diagram && matches!(self.diagram(), DiagramRaster::Empty)
     }
 
-    /// Takes the SVG the preview laid out and renders its 2× and 4× PNGs on a
-    /// worker (V-08/V-09). Only the first layout is used: a later resize keeps
-    /// the copy/save document the preview opened with.
+    /// Takes the SVG the preview laid out, keeps it for Copy/Save SVG, and
+    /// renders its 2× and 4× PNGs on a worker (V-08/V-09). Only the first
+    /// layout is used: a later resize keeps the copy/save document the preview
+    /// opened with.
     fn prepare_diagram_raster(&self, svg: String, waker: Waker) {
-        let bytes: Arc<[u8]> = Arc::from(svg.into_bytes());
+        let svg: Arc<str> = Arc::from(svg);
+        let state_svg = svg.clone();
         match self.diagram.lock() {
-            Ok(mut state) if matches!(*state, DiagramRaster::Empty) => *state = DiagramRaster::Rendering,
+            Ok(mut state) if matches!(*state, DiagramRaster::Empty) => {
+                *state = DiagramRaster::Rendering { svg: svg.clone() };
+            }
             Ok(_) => return,
             Err(poison) => {
                 let mut state = poison.into_inner();
                 if !matches!(*state, DiagramRaster::Empty) {
                     return;
                 }
-                *state = DiagramRaster::Rendering;
+                *state = DiagramRaster::Rendering { svg: svg.clone() };
             }
         }
         let slot = self.diagram.clone();
         let spawned = rune::task::spawn("lmdv-diagram-png", move || {
-            let png2 = lmdv_export::raster::svg_to_png(&bytes, 2.0);
-            let png4 = lmdv_export::raster::svg_to_png(&bytes, 4.0);
+            let bytes = svg.as_bytes();
+            let png2 = lmdv_export::raster::svg_to_png(bytes, 2.0);
+            let png4 = lmdv_export::raster::svg_to_png(bytes, 4.0);
             let next = match (png2, png4) {
-                (Some(png2), Some(png4)) => DiagramRaster::Ready { png2: Arc::from(png2), png4: Arc::from(png4) },
-                _ => DiagramRaster::Unavailable(lmdv_i18n::t!("msg.imageUnavailable").to_owned()),
+                (Some(png2), Some(png4)) => DiagramRaster::Ready { svg, png2: Arc::from(png2), png4: Arc::from(png4) },
+                _ => DiagramRaster::Unavailable { svg, reason: lmdv_i18n::t!("msg.imageUnavailable").to_owned() },
             };
             if let Ok(mut state) = slot.lock() {
                 *state = next;
@@ -332,7 +349,23 @@ impl Lightbox {
         if spawned.is_err()
             && let Ok(mut state) = self.diagram.lock()
         {
-            *state = DiagramRaster::Unavailable(lmdv_i18n::t!("msg.imageUnavailable").to_owned());
+            *state =
+                DiagramRaster::Unavailable { svg: state_svg, reason: lmdv_i18n::t!("msg.imageUnavailable").to_owned() };
+        }
+    }
+
+    /// The static SVG markup for Copy/Save SVG (V-08), once serialized.
+    fn svg_lookup(&self) -> SvgLookup {
+        match self.media.kind {
+            MediaKind::Diagram => match self.diagram() {
+                DiagramRaster::Empty => SvgLookup::Loading,
+                DiagramRaster::Rendering { svg }
+                | DiagramRaster::Ready { svg, .. }
+                | DiagramRaster::Unavailable { svg, .. } => SvgLookup::Ready(svg),
+            },
+            MediaKind::Image | MediaKind::Video | MediaKind::Audio => {
+                SvgLookup::Unavailable("media has no SVG".to_owned())
+            }
         }
     }
 
@@ -347,9 +380,9 @@ impl Lightbox {
                 PngState::Unavailable(reason) => PngLookup::Unavailable(reason),
             },
             MediaKind::Diagram => match self.diagram() {
-                DiagramRaster::Ready { png2, png4 } => PngLookup::Ready(if scale >= 4 { png4 } else { png2 }),
-                DiagramRaster::Empty | DiagramRaster::Rendering => PngLookup::Loading,
-                DiagramRaster::Unavailable(reason) => PngLookup::Unavailable(reason),
+                DiagramRaster::Ready { png2, png4, .. } => PngLookup::Ready(if scale >= 4 { png4 } else { png2 }),
+                DiagramRaster::Empty | DiagramRaster::Rendering { .. } => PngLookup::Loading,
+                DiagramRaster::Unavailable { reason, .. } => PngLookup::Unavailable(reason),
             },
             MediaKind::Video | MediaKind::Audio => PngLookup::Unavailable("media has no PNG".to_owned()),
         }
@@ -403,7 +436,7 @@ impl Lightbox {
         }
     }
 
-    /// The Save as PNG… answer once it lands, so `poll_lightbox` can report it.
+    /// The preview save's answer once it lands, so `poll_lightbox` can report it.
     fn take_save_outcome(&self) -> Option<Result<PathBuf, String>> {
         let mut save = self.save.borrow_mut();
         let job = save.as_ref()?;
@@ -651,15 +684,26 @@ fn image_name(source: &str) -> String {
         .unwrap_or_else(|| lmdv_i18n::t!("zoom.image").to_owned())
 }
 
+/// The default name for a saved diagram: its localized name in lower case plus
+/// `extension` (e.g. `diagram.png`, `diagram.svg`).
+fn diagram_file_name(extension: &str) -> String {
+    format!("{}.{extension}", lmdv_i18n::t!("zoom.diagram").to_lowercase())
+}
+
 /// The default name for a saved preview: the picture's stem with `.png`.
 fn png_file_name(media: &MediaRef) -> String {
     if media.kind == MediaKind::Diagram {
-        return format!("{}.png", lmdv_i18n::t!("zoom.diagram").to_lowercase());
+        return diagram_file_name("png");
     }
     let name = image_name(&media.source);
     let stem =
         name.strip_suffix(".png").unwrap_or_else(|| name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem));
     format!("{stem}.png")
+}
+
+/// The default name for a saved diagram SVG: `diagram.svg` in English.
+fn svg_file_name() -> String {
+    diagram_file_name("svg")
 }
 
 /// Reads a picture's file for the copy/save menu (V-08/V-09), on a worker.
@@ -737,9 +781,9 @@ fn is_local_asset(src: &str) -> bool {
     true
 }
 
-/// Writes PNG bytes atomically on a worker; the parent must exist and may not
-/// be a network or device path (X-15's rule for the exports).
-fn write_png_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes preview bytes atomically on a worker; the parent must exist and may
+/// not be a network or device path (X-15's rule for the exports).
+fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
     lmdv_io::path_policy::reject_network_or_device(path).map_err(|error| error.to_string())?;
     let target = lmdv_io::atomic::canonical_target(path).map_err(|error| format!("{}: {error}", path.display()))?;
     lmdv_io::atomic::write_atomic(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))
@@ -1147,6 +1191,26 @@ impl WindowState {
         }
     }
 
+    /// **Copy as SVG**: puts the static SVG markup the preview laid out on the
+    /// clipboard (V-08). Diagrams only; a picture refuses defensively without
+    /// touching the clipboard.
+    pub(crate) fn copy_lightbox_svg(&mut self, tx: &mut Tx) {
+        let lookup = match self.lightbox.as_ref() {
+            Some(lightbox) => lightbox.svg_lookup(),
+            None => return,
+        };
+        match lookup {
+            SvgLookup::Ready(svg) => {
+                tx.copy_formats(
+                    ClipboardOffer::new().mime("image/svg+xml", svg.as_bytes().to_vec()).text(svg.to_string()),
+                );
+                self.notice(lmdv_i18n::t!("msg.imageCopied"));
+            }
+            SvgLookup::Loading => self.notice(lmdv_i18n::t!("msg.imagePreparing")),
+            SvgLookup::Unavailable(reason) => self.notice(reason),
+        }
+    }
+
     /// **Save as PNG…**: asks for a destination, then writes the picture on a
     /// worker (V-08). The default name is the picture's stem plus `.png`; a
     /// headless script saves into `LMDV_LIGHTBOX_DIR` without a dialog.
@@ -1180,8 +1244,11 @@ impl WindowState {
     /// Writes the previewed picture's PNG bytes to `path` on a worker; the
     /// result reaches `poll_lightbox` through the lightbox's save slot.
     pub(crate) fn start_lightbox_save(&mut self, path: PathBuf) {
-        let Some(lightbox) = self.lightbox.as_ref() else { return };
-        let bytes = match lightbox.png_at(2) {
+        let lookup = match self.lightbox.as_ref() {
+            Some(lightbox) => lightbox.png_at(2),
+            None => return,
+        };
+        let bytes = match lookup {
             PngLookup::Ready(bytes) => bytes,
             PngLookup::Loading => {
                 self.notice(lmdv_i18n::t!("msg.imagePreparing"));
@@ -1192,12 +1259,80 @@ impl WindowState {
                 return;
             }
         };
+        self.start_lightbox_save_job(path, bytes, "lmdv-image-save");
+    }
+
+    /// **Save as SVG…**: asks for a destination, then writes the diagram's
+    /// static SVG on a worker (V-08). Diagrams only; a picture cannot be saved
+    /// as SVG. The default name is `diagram.svg` in the current locale; a
+    /// headless script saves into `LMDV_LIGHTBOX_DIR` without a dialog.
+    pub(crate) fn request_lightbox_save_svg(&mut self, tx: &mut Tx) {
+        let lookup = match self.lightbox.as_ref() {
+            Some(lightbox) => lightbox.svg_lookup(),
+            None => return,
+        };
+        if let SvgLookup::Unavailable(reason) = lookup {
+            self.notice(reason);
+            return;
+        }
+        let name = svg_file_name();
+        if self.shared().is_headless()
+            && let Some(dir) = save_seam_dir()
+        {
+            self.start_lightbox_save_svg(dir.join(name));
+            return;
+        }
+        let directory = self
+            .active_tab()
+            .and_then(|tab| tab.document().cloned())
+            .and_then(|document| document.key.borrow().path().and_then(Path::parent).map(Path::to_path_buf));
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("zoom.saveSvg").to_owned(),
+            directory,
+            file_name: Some(name),
+            ..FileDialogOptions::default()
+        }
+        .filter(lmdv_i18n::t!("filter.svg"), &["svg"]);
+        tx.save_file(options, |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => state.start_lightbox_save_svg(path),
+            Ok(None) => {}
+            Err(error) => state.notice(lmdv_i18n::t!("msg.saveFailed", "err" => error)),
+        });
+    }
+
+    /// Writes the diagram's serialized SVG to `path` on a worker; the save
+    /// slot and `poll_lightbox` outcome match Save as PNG….
+    pub(crate) fn start_lightbox_save_svg(&mut self, path: PathBuf) {
+        let lookup = match self.lightbox.as_ref() {
+            Some(lightbox) => lightbox.svg_lookup(),
+            None => return,
+        };
+        let svg = match lookup {
+            SvgLookup::Ready(svg) => svg,
+            SvgLookup::Loading => {
+                self.notice(lmdv_i18n::t!("msg.imagePreparing"));
+                return;
+            }
+            SvgLookup::Unavailable(reason) => {
+                self.notice(reason);
+                return;
+            }
+        };
+        let bytes: Arc<[u8]> = Arc::from(svg.as_bytes());
+        self.start_lightbox_save_job(path, bytes, "lmdv-image-save");
+    }
+
+    /// Spawns one atomic preview save and stores it in the lightbox's save
+    /// slot; `poll_lightbox` reports the outcome and the success notice names
+    /// `path` for both PNG and SVG.
+    fn start_lightbox_save_job(&mut self, path: PathBuf, bytes: Arc<[u8]>, task: &'static str) {
+        let Some(lightbox) = self.lightbox.as_ref() else { return };
         let outcome = Arc::new(Mutex::new(None));
         let worker_outcome = outcome.clone();
         let worker_path = path.clone();
         let waker = self.window_waker();
-        let spawned = rune::task::spawn("lmdv-image-save", move || {
-            let result = write_png_atomically(&worker_path, &bytes);
+        let spawned = rune::task::spawn(task, move || {
+            let result = write_atomically(&worker_path, &bytes);
             if let Ok(mut slot) = worker_outcome.lock() {
                 *slot = Some(result);
             }
@@ -1213,7 +1348,7 @@ impl WindowState {
 
     /// Closes a preview whose tab, document, revision or picture no longer
     /// matches; also called after an image decode fails. A finished Save as
-    /// PNG… is reported here, since it lands outside a handler.
+    /// PNG… or Save as SVG… is reported here, since it lands outside a handler.
     pub(crate) fn poll_lightbox(&mut self) -> bool {
         let mut changed = false;
         if let Some(result) = self.lightbox.as_ref().and_then(Lightbox::take_save_outcome) {
@@ -1471,10 +1606,12 @@ pub(crate) fn overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, 
 
 /// The title bar's copy/save button and its menu (V-08).
 ///
-/// A picture gets the menu from the start; its rows report the reason when the
-/// file is not a PNG. A diagram gets it too: the preview's static SVG is
-/// rasterized at 2× and 4× as soon as the drawing is laid out, and the rows
-/// say “preparing” while the worker finishes (OI-140/V-08/V-09).
+/// A picture gets Copy 2×/4× and Save PNG…; its rows report the reason when
+/// the file is not a PNG. A diagram gets the same rows plus **Copy as SVG**
+/// and **Save as SVG…** in V-08 order. The preview serializes its static SVG
+/// when the drawing is laid out and rasterizes it at 2× and 4× on a worker;
+/// the raster rows say “preparing” while that worker finishes
+/// (OI-140/V-08/V-09).
 fn copy_menu(lightbox: &Lightbox, kit: &Kit) -> (Option<El>, Vec<El>) {
     let button = IconButton::new(kit.glyph.copy)
         .variant(IconButtonVariant::GhostMuted)
@@ -1485,6 +1622,7 @@ fn copy_menu(lightbox: &Lightbox, kit: &Kit) -> (Option<El>, Vec<El>) {
         .on_press(|state: &mut WindowState, _: &mut Tx| state.open_lightbox_menu())
         .build(kit)
         .key(LIGHTBOX_COPY);
+    let is_diagram = lightbox.media.kind == MediaKind::Diagram;
     let mut menu = Menu::new(LIGHTBOX_MENU)
         .trigger(button)
         .open(lightbox.menu_open())
@@ -1507,12 +1645,30 @@ fn copy_menu(lightbox: &Lightbox, kit: &Kit) -> (Option<El>, Vec<El>) {
             },
         ),
     );
+    if is_diagram {
+        menu = menu.item(
+            MenuItem::new(lmdv_i18n::t!("zoom.copySvg")).description(lmdv_i18n::t!("zoom.copySvgHint")).on_select_tx(
+                |state: &mut WindowState, tx: &mut Tx| {
+                    state.close_lightbox_menu();
+                    state.copy_lightbox_svg(tx);
+                },
+            ),
+        );
+    }
     menu = menu.separator().item(MenuItem::new(lmdv_i18n::t!("zoom.savePng")).on_select_tx(
         |state: &mut WindowState, tx: &mut Tx| {
             state.close_lightbox_menu();
             state.request_lightbox_save(tx);
         },
     ));
+    if is_diagram {
+        menu = menu.item(MenuItem::new(lmdv_i18n::t!("zoom.saveSvg")).on_select_tx(
+            |state: &mut WindowState, tx: &mut Tx| {
+                state.close_lightbox_menu();
+                state.request_lightbox_save_svg(tx);
+            },
+        ));
+    }
     let mut layer = Vec::new();
     let trigger = menu.build(kit, &mut layer);
     (Some(trigger), layer)

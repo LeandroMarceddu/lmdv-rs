@@ -4,7 +4,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** v0.16.0 released; P0–P6 implemented and the parity audit current (281 done, 42 substitutes, 1 partial, 18 n/a — V-08's lightbox SVG copy/save is OI-255). P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, OI-255 V-08 SVG copy/save, runtime verification of the 0.16 titlebar on Windows/macOS). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.16.1 released; P0–P6 implemented and the parity audit current (282 done, 42 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, runtime verification of the 0.16 titlebar on Windows/macOS). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 

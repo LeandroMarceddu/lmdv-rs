@@ -2,7 +2,7 @@
 
 A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Current state:** v0.16.0 released. P0–P6 are implemented and the 342-row parity audit is current (281 done, 42 substitutes, 1 partial, 0 missing, 18 n/a — the partial is V-08's lightbox SVG copy/save, OI-255); P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, OI-255 V-08 SVG copy/save, runtime verification of the 0.16 titlebar on Windows/macOS; macOS runtime is untested). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
+**Current state:** v0.16.1 released. P0–P6 are implemented and the 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a); P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, runtime verification of the 0.16 titlebar on Windows/macOS; macOS runtime is untested). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
 
 > **Do not start a new phase without the user's explicit go-ahead.** See [`docs/STATUS.md`](docs/STATUS.md) for the current phase and open items.
 
@@ -160,7 +160,7 @@ Steps:
 - [x] Self-contained HTML (semantic tables/code/quotes, embedded fonts/images/math SVG/diagram PNG). — *P5-01: images/math are data URIs; math is 2× PNG, not SVG; fonts stay system.*
 - [x] DOCX OOXML (headings/lists/tables/images/code/links; math images first, best-effort OMML). — *P5-02: real Heading1–6 styles, tables, numbering, callouts, images, math PNG with TeX alt, A4; `footnotes.xml`/Word TOC field later fixed (OI-077/078); OMML accepted gap (OI-066).*
 - [x] PDF via Typst (page model, header/date, page numbers, H1 page breaks, table fitting, math/diagram embedding). — *P5-03: A4, header/footer, H1 breaks, tagged alt text, subset fonts; wide-table fitting X-12 and raw HTML later fixed; OI-088 fixed; OI-134 accepted-gap.*
-- [x] Print = PDF + system viewer/print; share menu; rich/plain copy; table TSV; PNG 2×/4×; SVG diagram spike. — *P5-04a/b plus later work: Share menu, HTML/EPUB/DOCX/PDF jobs, fonts, Print, whole-doc and selection rich copy, table TSV, lightbox PNG 2×/4×, Mermaid SVG export. Lightbox Copy/Save SVG entries remain unimplemented (V-08 open wording).*
+- [x] Print = PDF + system viewer/print; share menu; rich/plain copy; table TSV; PNG 2×/4×; SVG diagram spike. — *P5-04a/b plus later work: Share menu, HTML/EPUB/DOCX/PDF jobs, fonts, Print, whole-doc and selection rich copy, table TSV, lightbox PNG 2×/4× and diagram Copy/Save SVG (OI-255 fixed, V-08 done), Mermaid SVG export.*
 - [x] Export scenes/tests: HTML opens offline, DOCX unzip+XML, PDF text/pages, PNG dims.
 
 **Gate:** X-01–X-16; no network in output; reader theme/size never affects export; PDF page numbers/headers; DOCX opens.
@@ -190,8 +190,8 @@ Steps:
 - [ ] Performance budgets on the target machine; memory; idle. — *typing/perf benchmarks pass (OI-064 fixed); OI-201 wheel-tick view rebuilds (~27–47 ms p95) remain open.*
 - [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); macOS runtime and the 0.16 titlebar runtime on Windows/macOS remain unverified; titlebar follow-ups OI-251–254.*
 - [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed `SHA256SUMS` since v0.10.0 (OI-153 fixed); Authenticode/AppImage signatures and reproducible builds remain.*
-- [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 281 done, 42 substitute, 1 partial (V-08, OI-255), 18 n/a; see `docs/PARITY_AUDIT.md`.*
-- [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for v0.16.0; V-08's missing lightbox SVG copy/save is tracked as OI-255; finish the plan close after the remaining P7 items are accepted or done.*
+- [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 282 done, 42 substitute, 0 partial, 18 n/a; see `docs/PARITY_AUDIT.md`.*
+- [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for v0.16.1; V-08/OI-255 fixed; finish the plan close after the remaining P7 items are accepted or done.*
 
 **Gate:** clean CachyOS install → double-click `.md` → read/edit/export → uninstall restores previous handler; budgets; security; parity audit.
 

@@ -72,7 +72,7 @@ the full path. Inline test modules use `crate::module::tests::test`.
 | V-05 | P1 | done | `crate::lightbox_tests::a_drag_pans_a_zoomed_image_and_does_not_close` (release outside still pans, no close). |
 | V-06 | P1 | done | `crate::lightbox_tests::the_buttons_and_keys_step_clamp_fit_width_and_actual` (1.25 steps, 8× ceiling, `min(fit, 0.2)` floor), `an_image_opens...` (raster fit at 1:1), `a_diagram_opens_from_its_mermaid_source` (vector fit up to 4×); `settle()` re-fits Fit/Width every frame (`lightbox.rs:366`). |
 | V-07 | P1 | done | `crate::lightbox_tests::an_image_opens_with_its_name_alt_and_a_fitted_stage` asserts dialog role/label “Preview”, viewport group + instruction label, stage `img` + caption; zoom level uses `live_region(LiveRegion::Polite)` (`lightbox.rs:1321`). |
-| V-08 | P1 | partial | Copy 2×/4× PNG and Save PNG work for PNG, converted GIF, linked/query sources, and Mermaid diagrams: the preview serializes its captured layout once, then rasterizes 2×/4× and saves 2× through `lmdv-io`. Menu/Escape/preparing notices are shared; tables keep their own copy action. Missing: Copy as SVG and Save as SVG for diagrams (unused `zoom.copySvg`/`zoom.saveSvg` keys exist); tracked as OI-255. |
+| V-08 | P1 | done | Copy 2×/4× PNG, Save PNG, and diagram-only Copy as SVG / Save as SVG… work for PNG, converted GIF, linked/query sources, and Mermaid diagrams: the preview serializes its captured layout once, keeps the static SVG (`image/svg+xml` + plain-text clipboard offer; atomic worker save through `lmdv-io`), and rasterizes 2×/4× PNGs. Menu/Escape/focus/preparing notices are shared; picture menus have no SVG rows; tables keep their own copy action. Tests: `lightbox_tests::a_diagram_copy_menu_lists_the_svg_entries_in_v08_order`, `::copy_as_svg_puts_the_diagram_markup_on_the_clipboard`, `::save_as_svg_writes_the_diagram_vector_through_the_worker`, `::save_as_svg_reports_a_failed_write`, `::a_picture_cannot_be_copied_or_saved_as_svg`, `::the_copy_menu_lists_paste_sizes_and_save_for_a_picture`; script `tests/scripts/lightbox.json` (`LMDV_LIGHTBOX_DIR`). |
 | V-09 | P1 | done | Non-PNG raster conversion and SVG image files go through the public `svg_to_png`; Mermaid diagrams rasterize at the requested 2×/4× scale (4096 cap), opaque white, from the serializer. |
 | V-10 | P1 | done | `crate::lightbox_tests::a_plain_click_on_empty_stage_or_backdrop_closes_and_a_drag_does_not` (press/release target + drag), `a_tab_switch_closes_the_preview_and_coming_back_keeps_it_closed`; table backdrop: `crate::tables_tests::clicking_outside_the_panel_closes_the_preview` (scrim closes on press, so a drag from a cell cannot start there). Table selection-release is not directly tested. |
 | V-11 | P1 | done | `crate::tables_tests::the_first_column_sticks_when_the_preview_scrolls_sideways`, `the_header_sticks_to_the_top_while_the_rows_scroll`, `a_wide_preview_freezes_its_first_column_only_when_it_is_narrow` (35 % rule, overflow only); `--scene table-preview`. |
@@ -164,8 +164,8 @@ record. Existing OIs are marked so no duplicate row is added.
   *Decision:* already **OI-182**; no new row.
 - **V-08 — Diagram preview has no SVG copy/save (and no PNG save)**, and tables
   use the grid's own copy action. *Decision:* PNG copy/save landed via OI-181;
-  the missing SVG copy/save entries are now tracked as **OI-255** (row marked
-  `partial`, 2026-12-17).
+  the missing SVG copy/save entries landed in OI-255 (2026-12-18), so the row
+  is `done`.
 - **V-09 — Diagram rasterization at a requested scale is absent** (raster
   non-PNG conversion is done). *Decision:* same **OI-181**; no new row.
 
