@@ -898,6 +898,214 @@ fn whole_word_reader_find_uses_the_editor_boundary_rule() {
 }
 
 #[test]
+fn front_matter_entries_values_and_invalid_raw_text_are_searchable() {
+    let source = "---\ntitle: A quiet page\ntags: [alpha, beta]\n---\n\nBody quiet.\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    let hits = find_in_document_with(&doc, "quiet", &options);
+    assert_eq!(hits.len(), 2, "front-matter value and body: {hits:?}");
+    assert_eq!(&source[hits[0].clone()], "quiet");
+    assert_eq!(hits[0].start, source.find("quiet").expect("the value's source offset"));
+    assert_eq!(&source[hits[1].clone()], "quiet");
+    let beta = find_in_document_with(&doc, "beta", &options);
+    assert_eq!(beta.len(), 1);
+    assert_eq!(&source[beta[0].clone()], "beta");
+    let key = find_in_document_with(&doc, "title", &options);
+    assert_eq!(key.len(), 1, "front-matter keys are entries too");
+    assert_eq!(&source[key[0].clone()], "title");
+
+    let list_source = "---\ntags:\n  - alpha\n  - beta\n---\n\nBody.\n";
+    let list_doc = lmdv_md::parse(list_source);
+    let alpha = find_in_document_with(&list_doc, "alpha", &options);
+    assert_eq!(alpha.len(), 1);
+    assert_eq!(&list_source[alpha[0].clone()], "alpha");
+
+    let invalid_source = "---\n{not flat}\n---\n\nBody.\n";
+    let invalid = lmdv_md::parse(invalid_source);
+    let flat = find_in_document_with(&invalid, "flat", &options);
+    assert_eq!(flat.len(), 1);
+    assert_eq!(&invalid_source[flat[0].clone()], "flat", "invalid raw front matter is drawn verbatim");
+}
+
+#[test]
+fn generated_toc_labels_are_searchable_without_duplicating_the_heading_hit() {
+    let source = "[TOC]\n\n# Intro\n\n## Second section\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    let hits = find_in_document_with(&doc, "Second section", &options);
+    assert_eq!(hits.len(), 1, "one heading hit, not a second TOC copy: {hits:?}");
+    assert_eq!(&source[hits[0].clone()], "Second section");
+
+    // The TOC label drops an inline object's marker, so its drawn copy has a
+    // distinct spelling from the heading's inline text.
+    let object_source = "[TOC]\n\n# A ![dot](./dot.png) B\n";
+    let object_doc = lmdv_md::parse(object_source);
+    let label_hits = find_in_document_with(&object_doc, "A  B", &options);
+    assert_eq!(label_hits.len(), 1, "the generated label is searched: {label_hits:?}");
+    let slice = &object_source[label_hits[0].clone()];
+    assert!(slice.starts_with("A ") && slice.ends_with(" B"), "{slice:?}");
+}
+
+#[test]
+fn custom_callout_titles_are_searchable_with_source_ranges() {
+    let source = "> [!NOTE] Custom title\n> Body text.\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    let hits = find_in_document_with(&doc, "Custom", &options);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(&source[hits[0].clone()], "Custom");
+    let title = find_in_document_with(&doc, "Custom title", &options);
+    assert_eq!(title.len(), 1);
+    assert_eq!(&source[title[0].clone()], "Custom title");
+
+    let lower_source = "> [!tip] A Caring Title\n> body\n";
+    let lower_doc = lmdv_md::parse(lower_source);
+    let caring = find_in_document_with(&lower_doc, "caring", &options);
+    assert_eq!(caring.len(), 1);
+    assert_eq!(&lower_source[caring[0].clone()], "Caring");
+}
+
+#[test]
+fn inline_and_display_math_tex_are_searchable_and_map_to_source() {
+    let source = "Inline $E = mc^2$ end.\n\n$$\n\\sqrt{2} + x\n$$\n\n```math\ny = z\n```\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    for (query, expected) in [("mc", "mc"), (r"\sqrt", "\\sqrt"), ("y = z", "y = z")] {
+        let hits = find_in_document_with(&doc, query, &options);
+        assert_eq!(hits.len(), 1, "{query}: {hits:?}");
+        assert_eq!(&source[hits[0].clone()], expected, "{query}");
+    }
+
+    let spaced = lmdv_md::parse("Inline $ E = mc^2 $ end.\n");
+    let hits = find_in_document_with(&spaced, "mc", &options);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(&spaced.source[hits[0].clone()], "mc", "trimmed TeX maps to its exact body bytes");
+
+    let repeated = lmdv_md::parse("x then $ x + 1 $ and x.\n");
+    let hits = find_in_document_with(&repeated, "x", &options);
+    assert_eq!(hits.len(), 3, "both prose x's and the formula x are separate hits: {hits:?}");
+    let formula_hits: Vec<&str> = hits.iter().map(|range| &repeated.source[range.clone()]).collect();
+    assert_eq!(formula_hits, ["x", "x", "x"]);
+    assert!(hits[1].start > repeated.source.find("then").unwrap(), "the formula hit is inside the formula: {hits:?}");
+}
+
+#[test]
+fn mermaid_source_is_searchable_and_maps_to_source() {
+    let source = "```mermaid\nflowchart LR\nA-->B\n```\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    let flow = find_in_document_with(&doc, "flowchart LR", &options);
+    assert_eq!(flow.len(), 1);
+    assert_eq!(&source[flow[0].clone()], "flowchart LR");
+    let arrow = find_in_document_with(&doc, "A-->B", &options);
+    assert_eq!(arrow.len(), 1);
+    assert_eq!(&source[arrow[0].clone()], "A-->B");
+}
+
+#[test]
+fn raw_html_source_and_content_are_searchable() {
+    let source = "<div class=\"box\">Hello <b>world</b></div>\n\nBody world.\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions::default();
+    let hits = find_in_document_with(&doc, "world", &options);
+    assert_eq!(hits.len(), 2, "raw HTML content and the body: {hits:?}");
+    assert_eq!(&source[hits[0].clone()], "world");
+    assert_eq!(&source[hits[1].clone()], "world");
+    let attr = find_in_document_with(&doc, "box", &options);
+    assert_eq!(attr.len(), 1, "raw HTML source is searched too");
+    assert_eq!(&source[attr[0].clone()], "box");
+}
+
+#[test]
+fn regex_and_case_sensitive_matches_span_styled_runs_within_one_inline() {
+    let source = "Strong **alpha** and *beta*.\n\nLink [alpha beta](https://example.com/secret).\n";
+    let doc = lmdv_md::parse(source);
+    let regex = FindOptions { regex: true, ..FindOptions::default() };
+    let hits = find_in_document_with(&doc, r"Strong\s+\w+\s+and\s+\w+", &regex);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let slice = &source[hits[0].clone()];
+    assert!(slice.starts_with("Strong") && slice.ends_with("beta"), "{slice:?}");
+    assert!(!slice.contains("secret"), "markers and destinations stay out of the match text: {slice:?}");
+
+    let link = find_in_document_with(&doc, r"alpha\s+beta", &regex);
+    assert_eq!(link.len(), 1);
+    assert_eq!(&source[link[0].clone()], "alpha beta");
+
+    let case_sensitive = FindOptions { case_sensitive: true, ..FindOptions::default() };
+    let across = find_in_document_with(&doc, "Strong alpha and beta", &case_sensitive);
+    assert_eq!(across.len(), 1, "literal case-sensitive matching also spans runs: {across:?}");
+    let slice = &source[across[0].clone()];
+    assert!(slice.starts_with("Strong") && slice.ends_with("beta"), "{slice:?}");
+    assert!(find_in_document_with(&doc, "strong alpha and beta", &case_sensitive).is_empty());
+
+    let whole_word = FindOptions { whole_word: true, ..FindOptions::default() };
+    let word_doc = lmdv_md::parse("**cat**s and **cat**!\n");
+    let words = find_in_document_with(&word_doc, "cat", &whole_word);
+    assert_eq!(words.len(), 1, "whole-word boundaries follow the drawn text across runs: {words:?}");
+    assert_eq!(&word_doc.source[words[0].clone()], "cat");
+}
+
+#[test]
+fn zero_length_regex_hits_are_skipped_and_invalid_patterns_and_malformed_sources_are_safe() {
+    let doc = lmdv_md::parse("aaa bbb\n\n## One\n");
+    let regex = FindOptions { regex: true, ..FindOptions::default() };
+    assert!(find_in_document_with(&doc, "^", &regex).is_empty(), "zero-length matches are skipped");
+    let hits = find_in_document_with(&doc, "a*", &regex);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(&doc.source[hits[0].clone()], "aaa", "only the non-empty match remains");
+    assert!(find_in_document_with(&doc, "(", &regex).is_empty(), "an invalid regex yields no hits");
+
+    for source in ["---\n{odd}\n---", "$$\n\\", "```mermaid\n", "<div><span>", "[TOC]\n\n# A $x$"] {
+        let doc = lmdv_md::parse(source);
+        let _ = find_in_document_with(&doc, "x", &FindOptions::default());
+        let _ = find_in_document_with(&doc, ".*", &regex);
+        let _ = find_in_document_with(&doc, "(", &regex);
+    }
+}
+
+#[test]
+fn the_case_toggle_button_toggles_state_refreshes_hits_and_stays_per_tab() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    let first = state.open_synthetic("Case", "Cat cat CAT\n");
+    state.show_reader_find("cat");
+    assert_eq!(active_tab(&state).view.reader_find.matches.len(), 3);
+
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    assert!(has_key(&elements, "reader-find-case"), "the case toggle is drawn in the reading find bar");
+    let (x, y) = runtime.find("reader-find-case").expect("the reader-find-case button");
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(1.0 / 60.0);
+
+    let find = &active_tab(&runtime.state).view.reader_find;
+    assert!(find.case_sensitive);
+    assert_eq!(find.matches.len(), 1, "only the lowercase `cat` matches");
+    assert_eq!(find.counter(), "1/1");
+    let elements = runtime.elements();
+    let button = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("reader-find-case"))
+        .expect("the case toggle is still drawn");
+    assert_eq!(button.expanded, Some(true), "the toggle shows its pressed state");
+
+    let mut tx = Tx::default();
+    assert!(runtime.state.toggle_reader_find_case(&mut tx));
+    assert_eq!(active_tab(&runtime.state).view.reader_find.matches.len(), 3);
+    assert!(!active_tab(&runtime.state).view.reader_find.case_sensitive);
+
+    runtime.state.open_synthetic("Other", "Cat cat CAT\n");
+    runtime.state.show_reader_find("cat");
+    assert!(!active_tab(&runtime.state).view.reader_find.case_sensitive, "the new tab starts case-insensitive");
+    assert!(runtime.state.activate_tab(first));
+    assert!(!active_tab(&runtime.state).view.reader_find.case_sensitive, "the first tab kept its own state");
+    assert_eq!(active_tab(&runtime.state).view.reader_find.matches.len(), 3);
+}
+
+#[test]
 fn the_reader_bar_draws_the_regex_and_whole_word_toggles_and_the_error() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);

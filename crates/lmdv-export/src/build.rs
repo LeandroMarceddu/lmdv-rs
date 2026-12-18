@@ -1120,7 +1120,9 @@ fn remove_attr(node: &mut HtmlNode, name: &str) {
 /// Whether a prepared HTML node would render nothing.
 fn is_empty_html(node: &HtmlNode) -> bool {
     match node.tag {
-        HtmlTag::Span | HtmlTag::Fragment | HtmlTag::A => node.children.iter().all(is_empty_child),
+        HtmlTag::Span | HtmlTag::Fragment | HtmlTag::A | HtmlTag::Figure | HtmlTag::Figcaption => {
+            node.children.iter().all(is_empty_child)
+        }
         HtmlTag::Img => node.attr("src").is_none() && node.attr("alt").unwrap_or_default().is_empty(),
         _ => false,
     }

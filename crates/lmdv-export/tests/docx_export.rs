@@ -405,6 +405,38 @@ fn empty_and_front_matter_only_documents_are_valid() {
 }
 
 #[test]
+fn figure_and_figcaption_render_contained_content_and_a_styled_caption() {
+    let markdown = concat!(
+        "<figure>\n",
+        "<img src=\"./img/test.png\" alt=\"Shot\">\n",
+        "<figcaption>Caption <strong>text</strong></figcaption>\n",
+        "</figure>\n",
+    );
+    let parts = unzip(&docx(markdown, &ExportOptions::default(), &TestAssets::with_png()));
+    let body = document(&parts);
+    let document = xml(&body);
+    let descriptions: Vec<&str> = document
+        .descendants()
+        .filter(|node| node.has_tag_name((WP, "docPr")))
+        .filter_map(|node| node.attribute("descr"))
+        .collect();
+    assert!(descriptions.contains(&"Shot"), "the contained picture keeps its alt text: {descriptions:?}");
+    let caption = document
+        .descendants()
+        .find(|node| node.has_tag_name((W, "p")) && note_text(*node).contains("Caption text"))
+        .expect("the figcaption paragraph");
+    assert!(caption.descendants().any(|node| node.has_tag_name((W, "i"))), "the caption is italic");
+    assert!(
+        caption.descendants().any(|node| node.has_tag_name((W, "jc")) && node.attribute((W, "val")) == Some("center")),
+        "the caption is centered"
+    );
+    assert!(
+        caption.descendants().any(|node| node.has_tag_name((W, "b"))),
+        "inline strong markup inside the caption survives"
+    );
+}
+
+#[test]
 fn html_details_and_media_degrade_to_text_and_links() {
     let markdown = concat!(
         "<details>\n<summary>More</summary>\n<p>Body <strong>raw</strong></p>\n</details>\n\n",

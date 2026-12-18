@@ -5,6 +5,27 @@
 //! Linux asks Rune for its own frame without caption controls and draws the flat
 //! Windows-style caption buttons here. The row is hidden in OS full screen, in
 //! presentation mode, and when `RUNE_LINUX_FRAME=0` keeps the native Linux frame.
+//!
+//! OI-252: on Windows lmdv feeds its palette ink to `Cx::caption_color`, so
+//! Rune's own-frame caption symbols follow sepia/black and light/dark themes
+//! instead of Rune's black/white scheme default; Rune keeps its red/white close
+//! hover. Linux draws its own caption glyphs with the palette ink and macOS
+//! keeps native traffic lights, so the override is Windows-only.
+//!
+//! OI-253: Linux's rounded 10 pt frame needs desktop transparency, which bare
+//! X11 lacks without a compositing manager. The session is classified once per
+//! process (Wayland and headless keep rounded corners; X11 probes
+//! `_NET_WM_CM_S{screen}` on the default screen), cached in a `OnceLock`, and
+//! bare X11 falls back to a square surface with no rounded clip (the floating
+//! hairline border is kept). OI-251 (internal caption element keys for modal
+//! isolation) and OI-254 (titlebar-only drag suppression) remain app-side
+//! workarounds until Rune exposes public options; there are no local Rune
+//! patches.
+
+#[cfg(target_os = "linux")]
+use x11rb::protocol::xproto::ConnectionExt;
+#[cfg(target_os = "linux")]
+use x11rb::rust_connection::RustConnection;
 
 use rune::{Align, Color, Cx, El, Icon, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Kit;
@@ -51,6 +72,17 @@ pub(crate) fn current_platform() -> TitlebarPlatform {
         TitlebarPlatform::Windows
     } else {
         TitlebarPlatform::Linux
+    }
+}
+
+/// OI-252: the ink override for Rune's own-frame caption buttons on `platform`.
+/// Only Windows lets Rune draw caption glyphs for lmdv; Linux draws its own flat
+/// buttons with `kit.c.text_base` and macOS keeps native traffic lights, so
+/// those platforms leave Rune's colours untouched (`None`).
+pub(crate) fn caption_ink_override(platform: TitlebarPlatform, ink: Color) -> Option<Color> {
+    match platform {
+        TitlebarPlatform::Windows => Some(ink),
+        TitlebarPlatform::Linux | TitlebarPlatform::MacOs => None,
     }
 }
 
@@ -159,11 +191,120 @@ pub(crate) const WINDOW_CORNER_RADIUS: f32 = 10.0;
 /// Hairline border drawn inside the Linux window edge while floating.
 const WINDOW_BORDER: f32 = 0.5;
 
-/// Wraps the app's view in lmdv's Linux rounded window surface. The outer
-/// element has no fill so a transparent window clears the corners outside the
-/// radius to the desktop; the inner surface fills the window, clips every child
-/// (titlebar and overlays included) to the radius, and draws a slightly darker
-/// hairline border while floating. Maximized and full-screen windows fill the
+/// OI-253: whether the environment describes an X11 session. Explicit
+/// `XDG_SESSION_TYPE=x11` is X11; otherwise an X11 display without a Wayland
+/// display counts as X11. Headless/CI runs (neither variable) and Wayland
+/// sessions are not X11, so they keep the existing rounded frame.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn session_is_x11(
+    xdg_session_type: Option<&str>,
+    wayland_display: Option<&str>,
+    display: Option<&str>,
+) -> bool {
+    if xdg_session_type == Some("x11") {
+        return true;
+    }
+    let wayland = wayland_display.is_some_and(|value| !value.is_empty());
+    let display = display.is_some_and(|value| !value.is_empty());
+    !wayland && display
+}
+
+/// OI-253: whether rounded corners can be shown on an X11 session. Wayland and
+/// headless sessions (`x11_session == false`) never probe and stay rounded.
+/// On X11 only a compositing manager owning `_NET_WM_CM_S{screen}` keeps them:
+/// `Some(owner)` with `owner != 0` means composited; owner 0 or a connection or
+/// query failure (`None`) falls back to square corners.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn compositing_available(x11_session: bool, probe: impl FnOnce() -> Option<u32>) -> bool {
+    !x11_session || probe().is_some_and(|owner| owner != 0)
+}
+
+/// OI-253: the effective corner radius in points. Floating windows are rounded
+/// unless they are on bare X11 without a compositing manager; maximized and
+/// full-screen windows are always square.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn window_radius(floating: bool, x11: bool, compositing: bool) -> f32 {
+    if floating && (!x11 || compositing) { WINDOW_CORNER_RADIUS } else { 0.0 }
+}
+
+/// OI-253: the window surface plan for one platform and session.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct WindowFramePlan {
+    /// Whether lmdv wraps the view in `window-frame`/`window-surface`.
+    pub wrapped: bool,
+    /// Effective corner radius in points (`0` means square, no rounded clip).
+    pub radius: f32,
+    /// Whether the floating hairline border is drawn.
+    pub border: bool,
+}
+
+/// OI-253: plans lmdv's own window surface. Only Linux uses the wrapper;
+/// Windows and macOS keep their native frame shape (no wrapper, radius or
+/// border). On Linux the floating hairline border stays even when bare X11
+/// forces square corners; only the radius and rounded clip disappear.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn window_frame_plan(
+    platform: TitlebarPlatform,
+    floating: bool,
+    x11: bool,
+    compositing: bool,
+) -> WindowFramePlan {
+    if platform != TitlebarPlatform::Linux {
+        return WindowFramePlan { wrapped: false, radius: 0.0, border: false };
+    }
+    WindowFramePlan { wrapped: true, radius: window_radius(floating, x11, compositing), border: floating }
+}
+
+/// OI-253: probes the X server once for the compositing manager's selection
+/// owner on the default screen (`_NET_WM_CM_S{screen}`). Returns `None` when
+/// connecting, interning or querying fails; callers treat that as bare X11.
+#[cfg(target_os = "linux")]
+fn probe_x11_compositor() -> Option<u32> {
+    let (connection, screen) = RustConnection::connect(None).ok()?;
+    let selection = format!("_NET_WM_CM_S{screen}");
+    let atom = connection.intern_atom(false, selection.as_bytes()).ok()?.reply().ok()?.atom;
+    let reply = connection.get_selection_owner(atom).ok()?.reply().ok()?;
+    Some(reply.owner)
+}
+
+/// OI-253: the Linux frame environment cached for this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct FrameEnvironment {
+    pub x11_session: bool,
+    pub compositing: bool,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+static FRAME_ENVIRONMENT: std::sync::OnceLock<FrameEnvironment> = std::sync::OnceLock::new();
+
+/// OI-253: classifies the session and probes compositing once per process, so
+/// view frames make no X connections.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn frame_environment() -> FrameEnvironment {
+    *FRAME_ENVIRONMENT.get_or_init(|| {
+        let x11_session = session_is_x11(
+            std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+            std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+            std::env::var("DISPLAY").ok().as_deref(),
+        );
+        #[cfg(target_os = "linux")]
+        let compositing = compositing_available(x11_session, probe_x11_compositor);
+        #[cfg(not(target_os = "linux"))]
+        let compositing = true;
+        FrameEnvironment { x11_session, compositing }
+    })
+}
+
+/// Wraps the app's view in lmdv's Linux window surface. While floating the
+/// surface has a 10 pt radius and clips every child (titlebar and overlays
+/// included) to that radius when the desktop can show transparent corners; on
+/// Wayland and on X11 with a compositing manager the outer element has no fill
+/// so the window clears the corners outside the radius to the desktop. On bare
+/// X11 (no compositing manager, or an X11 connection/query failure) the radius
+/// is 0 and the surface fills the window square with no rounded clip, keeping
+/// the floating hairline border. Maximized and full-screen windows fill the
 /// window square with no border. Other platforms keep their native frame, and
 /// `RUNE_LINUX_FRAME=0` keeps the native Linux frame with no wrapper.
 pub(crate) fn window_frame(inner: El, cx: &Cx<WindowState>, kit: &Kit) -> El {
@@ -173,10 +314,16 @@ pub(crate) fn window_frame(inner: El, cx: &Cx<WindowState>, kit: &Kit) -> El {
             return inner;
         }
         let floating = !cx.is_full_screen() && !cx.is_maximized();
-        let radius = if floating { WINDOW_CORNER_RADIUS } else { 0.0 };
-        let mut surface =
-            el().key("window-surface").w_full().h_full().fill(kit.c.bg_deep).radius(radius).clip_rounded(radius);
-        if floating {
+        let environment = frame_environment();
+        let plan = window_frame_plan(current_platform(), floating, environment.x11_session, environment.compositing);
+        if !plan.wrapped {
+            return inner;
+        }
+        let mut surface = el().key("window-surface").w_full().h_full().fill(kit.c.bg_deep).radius(plan.radius);
+        if plan.radius > 0.0 {
+            surface = surface.clip_rounded(plan.radius);
+        }
+        if plan.border {
             // The surface's own border paints inside the edge and clips
             // descendants inside the border's padding box, so it stays visible
             // above the shell without adding a hit-testable overlay child.
@@ -193,12 +340,17 @@ pub(crate) fn window_frame(inner: El, cx: &Cx<WindowState>, kit: &Kit) -> El {
 }
 
 /// The app's titlebar row, or `None` in OS full screen, in presentation mode,
-/// and when Linux native frames are forced.
-pub(crate) fn window_titlebar(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> Option<El> {
+/// and when Linux native frames are forced. On Windows this also sets Rune's
+/// own-frame caption ink from the palette (OI-252), even when lmdv's row is
+/// hidden.
+pub(crate) fn window_titlebar(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit) -> Option<El> {
+    let platform = current_platform();
+    if let Some(ink) = caption_ink_override(platform, kit.c.text_base) {
+        cx.caption_color(ink);
+    }
     if cx.is_full_screen() || state.presentation_open() || linux_native_frame_forced() {
         return None;
     }
-    let platform = current_platform();
     let plan = titlebar_plan(platform, cx.chrome_insets().trailing, cx.titlebar_inset());
     let window_title = state.window_title();
     let active_title = state.active_tab().filter(|tab| !tab.is_start()).map(Tab::full_title);

@@ -73,6 +73,10 @@ pub const SETTINGS_LARGE_FILE: &str = "settings-large-file";
 pub const SETTINGS_FORMAT_BAR: &str = "settings-format-bar";
 /// The spellcheck switch (shown only when a Hunspell dictionary is available).
 pub const SETTINGS_SPELLCHECK: &str = "settings-spellcheck";
+/// The spellcheck dictionary row (always shown; offers an import).
+pub const SETTINGS_SPELL_DICTIONARY_ROW: &str = "settings-row-spell-dictionary";
+/// The “Choose dictionary…” button.
+pub const SETTINGS_SPELL_DICTIONARY_CHOOSE: &str = "settings-spell-dictionary-choose";
 /// The language select's trigger.
 pub const SETTINGS_LANGUAGE: &str = "settings-language";
 /// The language select's trigger key, as the kit derives it from `-trigger`.
@@ -579,6 +583,10 @@ impl WindowState {
             "settings-spellcheck" => {
                 let on = self.shared().prefs().editor.spellcheck;
                 self.set_spellcheck(!on);
+                true
+            }
+            SETTINGS_SPELL_DICTIONARY_CHOOSE => {
+                self.choose_spell_dictionary(tx);
                 true
             }
             "settings-language-trigger" => {
@@ -1090,6 +1098,25 @@ impl WindowState {
         if !on {
             self.editor.spell.reset();
         }
+    }
+
+    /// Opens a file dialog for a `.dic` and imports its sibling `.aff` pair
+    /// into the app's data folder on a worker when one is chosen.
+    ///
+    /// The worker validates and copies the pair; its completion resets spell
+    /// discovery so the settings switch and detail refresh live.
+    pub fn choose_spell_dictionary(&mut self, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("set.dictionaryTitle").to_owned(),
+            ..FileDialogOptions::default()
+        }
+        .filter(lmdv_i18n::t!("set.dictionaryTitle"), &["dic"]);
+        tx.open_file(options, |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => state.start_spell_dictionary_import(path),
+            Ok(None) => {}
+            Err(error) => state
+                .notice_kind(lmdv_i18n::t!("msg.spellDictionaryFailed", "err" => error.to_string()), NoticeKind::Error),
+        });
     }
 
     /// The language label the picker shows.

@@ -1,12 +1,14 @@
 //! Tests for lmdv's 32 pt client-side titlebar.
 
-use rune::{ElementInfo, Env, Runtime, WindowActions, WindowManagerState};
+use lmdv_core::ThemePref;
+use rune::{Color, ElementInfo, Env, Runtime, WindowActions, WindowManagerState};
 use tempfile::TempDir;
 
 use crate::test_support;
 use crate::titlebar::{
-    TITLEBAR_HEIGHT, TitleAlignment, TitleSource, TitlebarPlatform, caption_enabled, current_platform,
-    linux_frame_forced, maximize_glyph, title_text, titlebar_plan,
+    TITLEBAR_HEIGHT, TitleAlignment, TitleSource, TitlebarPlatform, WINDOW_CORNER_RADIUS, WindowFramePlan,
+    caption_enabled, caption_ink_override, compositing_available, current_platform, frame_environment,
+    linux_frame_forced, maximize_glyph, session_is_x11, title_text, titlebar_plan, window_frame_plan, window_radius,
 };
 use crate::view::{PRESENTATION_KEY, scene_presentation, scene_reader, view};
 use crate::window::WindowState;
@@ -134,6 +136,115 @@ fn caption_helpers_match_the_platform_rules() {
     assert_eq!(maximize_glyph(false).name, "lmdv-window-maximize");
     assert_eq!(maximize_glyph(true).name, "lmdv-window-restore");
     assert_ne!(maximize_glyph(false).name, maximize_glyph(true).name);
+}
+
+#[test]
+fn caption_ink_override_uses_the_palette_ink_only_on_windows() {
+    use crate::appearance::palette;
+    let sepia = palette(ThemePref::Sepia, false);
+    let black = palette(ThemePref::Black, true);
+    assert_eq!(sepia.c.text_base.hex(), "#3b2f22ff", "sepia uses warm dark ink");
+    assert_eq!(black.c.text_base.hex(), "#e6e6e3ff", "black uses warm light ink");
+    assert_ne!(sepia.c.text_base, Color::BLACK, "sepia ink differs from Rune's light-scheme default");
+    assert_ne!(black.c.text_base, Color::WHITE, "black ink differs from Rune's dark-scheme default");
+    for (label, kit) in [
+        ("light", palette(ThemePref::Light, false)),
+        ("dark", palette(ThemePref::Dark, false)),
+        ("system-light", palette(ThemePref::System, false)),
+        ("system-dark", palette(ThemePref::System, true)),
+        ("sepia", sepia),
+        ("black", black),
+    ] {
+        assert_eq!(
+            caption_ink_override(TitlebarPlatform::Windows, kit.c.text_base),
+            Some(kit.c.text_base),
+            "Windows Rune caption glyphs follow the {label} palette ink"
+        );
+        assert_eq!(
+            caption_ink_override(TitlebarPlatform::Linux, kit.c.text_base),
+            None,
+            "Linux draws its own caption glyphs with the palette ink"
+        );
+        assert_eq!(
+            caption_ink_override(TitlebarPlatform::MacOs, kit.c.text_base),
+            None,
+            "macOS keeps its native traffic lights"
+        );
+    }
+}
+
+#[test]
+fn x11_session_classification_matches_the_environment() {
+    assert!(session_is_x11(Some("x11"), None, Some(":0")), "XDG_SESSION_TYPE=x11 is X11");
+    assert!(session_is_x11(Some("x11"), Some("wayland-0"), None), "explicit x11 wins");
+    assert!(session_is_x11(None, None, Some(":0")), "DISPLAY without Wayland is X11");
+    assert!(session_is_x11(None, Some(""), Some(":0")), "empty WAYLAND_DISPLAY counts as absent");
+    assert!(!session_is_x11(Some("wayland"), Some("wayland-0"), Some(":0")), "Wayland session is not X11");
+    assert!(!session_is_x11(None, Some("wayland-0"), Some(":0")), "WAYLAND_DISPLAY keeps Wayland");
+    assert!(!session_is_x11(None, None, None), "headless/CI is not X11");
+    assert!(!session_is_x11(None, None, Some("")), "empty DISPLAY is not X11");
+    assert!(!session_is_x11(None, Some("wayland-0"), None), "Wayland without Xwayland stays rounded");
+}
+
+#[test]
+fn bare_x11_falls_back_to_square_corners() {
+    // Wayland and headless sessions never probe X11 and keep the 10 pt radius.
+    assert!(
+        compositing_available(false, || panic!("Wayland/headless must not open an X connection")),
+        "off X11 corners stay rounded without a probe"
+    );
+    assert_eq!(window_radius(true, false, false), WINDOW_CORNER_RADIUS, "Wayland/headless stays at 10 pt");
+    assert_eq!(window_radius(true, false, true), WINDOW_CORNER_RADIUS);
+
+    // X11 keeps rounded corners only while a compositing manager owns the selection.
+    assert!(compositing_available(true, || Some(1)), "a selection owner means compositing");
+    assert!(compositing_available(true, || Some(0x1234)));
+    assert!(!compositing_available(true, || Some(0)), "no selection owner is bare X11");
+    assert!(!compositing_available(true, || None), "a connection/query failure falls back to bare X11");
+    assert_eq!(window_radius(true, true, true), WINDOW_CORNER_RADIUS, "composited X11 stays rounded");
+    assert_eq!(window_radius(true, true, false), 0.0, "bare X11 is square");
+
+    // Maximized and full-screen windows are always square.
+    for (x11, compositing) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert_eq!(window_radius(false, x11, compositing), 0.0, "non-floating windows are square");
+    }
+}
+
+#[test]
+fn window_frame_plan_wraps_only_linux_and_keeps_its_square_fallback() {
+    let windows = window_frame_plan(TitlebarPlatform::Windows, true, true, true);
+    assert_eq!(
+        windows,
+        WindowFramePlan { wrapped: false, radius: 0.0, border: false },
+        "Windows keeps its native frame shape"
+    );
+    let macos = window_frame_plan(TitlebarPlatform::MacOs, true, false, false);
+    assert_eq!(
+        macos,
+        WindowFramePlan { wrapped: false, radius: 0.0, border: false },
+        "macOS keeps its native frame shape"
+    );
+
+    let rounded = window_frame_plan(TitlebarPlatform::Linux, true, true, true);
+    assert_eq!(
+        rounded,
+        WindowFramePlan { wrapped: true, radius: WINDOW_CORNER_RADIUS, border: true },
+        "composited floating X11 keeps rounded corners and the hairline border"
+    );
+    let wayland = window_frame_plan(TitlebarPlatform::Linux, true, false, false);
+    assert_eq!(wayland.radius, WINDOW_CORNER_RADIUS, "Wayland/headless floating frame stays rounded");
+    let bare = window_frame_plan(TitlebarPlatform::Linux, true, true, false);
+    assert_eq!(
+        bare,
+        WindowFramePlan { wrapped: true, radius: 0.0, border: true },
+        "bare X11 is square but keeps the floating hairline border"
+    );
+    let maximized = window_frame_plan(TitlebarPlatform::Linux, false, false, true);
+    assert_eq!(
+        maximized,
+        WindowFramePlan { wrapped: true, radius: 0.0, border: false },
+        "maximized/full-screen has no radius or border"
+    );
 }
 
 #[test]
@@ -292,7 +403,22 @@ fn the_linux_window_frame_rounds_and_borders_only_while_floating() {
     scene_reader(&mut state);
     let elements = render(state);
     assert_eq!(element(&elements, "window-frame").rect, [0.0, 0.0, 1100.0, 760.0], "the frame wraps the window");
-    assert_eq!(element(&elements, "window-surface").rect, [0.0, 0.0, 1100.0, 760.0]);
+    let surface = element(&elements, "window-surface");
+    assert_eq!(surface.rect, [0.0, 0.0, 1100.0, 760.0]);
+    let env = frame_environment();
+    assert_eq!(
+        surface.radius,
+        window_radius(true, env.x11_session, env.compositing),
+        "floating surface uses the session's effective radius"
+    );
+    if !env.x11_session || env.compositing {
+        assert_eq!(surface.radius, WINDOW_CORNER_RADIUS, "Wayland/headless or composited X11 keeps 10 pt corners");
+        assert!(surface.clips, "rounded surface clips descendants to its radius");
+    } else {
+        assert_eq!(surface.radius, 0.0, "bare X11 falls back to square corners");
+        assert!(!surface.clips, "square surface adds no rounded clip");
+    }
+    assert!(surface.border_color.is_some(), "floating surface keeps its hairline border");
 
     let mut state = window(&temp);
     scene_reader(&mut state);
@@ -300,10 +426,17 @@ fn the_linux_window_frame_rounds_and_borders_only_while_floating() {
     runtime.frame(0.0);
     runtime.frame(0.0);
     runtime.set_maximized(true);
-    runtime.frame(1.0 / 60.0);
+    // Let any surface radius animation settle before asserting the square surface.
+    for _ in 0..40 {
+        runtime.frame(1.0 / 60.0);
+    }
     let maximized = runtime.elements();
     assert!(has_key(&maximized, "window-frame"));
     assert!(has_key(&maximized, "window-surface"));
+    let maximized_surface = element(&maximized, "window-surface");
+    assert_eq!(maximized_surface.radius, 0.0, "maximized surface is square");
+    assert!(!maximized_surface.clips, "maximized surface has no rounded clip");
+    assert_eq!(maximized_surface.border_color, None, "maximized surface has no border");
 
     runtime.set_maximized(false);
     runtime.set_full_screen(true);
@@ -312,6 +445,10 @@ fn the_linux_window_frame_rounds_and_borders_only_while_floating() {
     }
     let full = runtime.elements();
     assert!(has_key(&full, "window-surface"));
+    let full_surface = element(&full, "window-surface");
+    assert_eq!(full_surface.radius, 0.0, "full-screen surface is square");
+    assert!(!full_surface.clips, "full-screen surface has no rounded clip");
+    assert_eq!(full_surface.border_color, None, "full-screen surface has no border");
 }
 
 #[test]

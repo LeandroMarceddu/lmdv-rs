@@ -3256,6 +3256,80 @@ fn the_app_discovers_a_dictionary_beside_its_data_and_checks_with_it() {
 }
 
 #[test]
+fn importing_a_dictionary_refreshes_spellcheck_live() {
+    let temp = TempDir::new().unwrap();
+    let dirs = test_support::dirs(&temp);
+    std::fs::create_dir_all(&dirs.config).unwrap();
+    std::fs::write(dirs.prefs_path(), br#"{"locale": "en"}"#).unwrap();
+    let path = temp.path().join("live.md");
+    std::fs::write(&path, "hello wrld\n").unwrap();
+    let mut state = WindowState::new(AppShared::start(dirs.clone()));
+    state.shared().seed_spell(None, None);
+    open_loaded(&mut state, &path);
+    enter_editor(&mut state);
+    let tab = state.active_tab().map(|tab| tab.id).expect("the tab");
+    let mut tx = Tx::default();
+    state.poll(0.0, &mut tx);
+    assert!(state.spell_availability().is_none());
+    assert!(state.editor.spell.ranges(tab).is_none());
+
+    state.start_spell_dictionary_import(spell_fixture().files.dic);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while state.spell_availability().is_none() || state.shared().spell_dictionary().is_none() {
+        assert!(Instant::now() < deadline, "the imported dictionary was never discovered and loaded");
+        state.poll(0.0, &mut tx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(state.spell_availability().map(|found| found.language().to_owned()).as_deref(), Some("en_US"));
+    let notice = state.ui.notice.as_ref().expect("the import notice");
+    assert_eq!(notice.text, lmdv_i18n::t!("msg.spellDictionaryImported", "name" => "en_US"));
+    assert_eq!(notice.kind, crate::window::NoticeKind::Success);
+    assert!(dirs.data.join("dictionaries").join("en_US.dic").is_file());
+
+    wait_for_spell(&mut state, tab, &spell_ranges(&[(6, 10)]));
+    assert_eq!(state.editor.spell.ranges(tab), Some(spell_ranges(&[(6, 10)]).as_slice()));
+}
+
+#[test]
+fn resetting_spell_clears_cached_underlines_and_ignores_a_stale_check_answer() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("reset.md");
+    std::fs::write(&path, "hello wrld\n").unwrap();
+    let mut state = window(&temp);
+    seed_spell(&state);
+    open_loaded(&mut state, &path);
+    enter_editor(&mut state);
+    let tab = state.active_tab().map(|tab| tab.id).expect("the tab");
+    let mut tx = Tx::default();
+    state.poll(0.0, &mut tx);
+    state.poll(0.31, &mut tx);
+    wait_for_spell(&mut state, tab, &spell_ranges(&[(6, 10)]));
+
+    state.shared().reset_spell();
+    state.poll(1.0, &mut tx);
+    assert!(state.editor.spell.ranges(tab).is_none(), "a reset clears cached spelling ranges");
+    assert!(state.spell_availability().is_none());
+    assert!(state.shared().spell_dictionary().is_none());
+
+    let (revision, text_len) = {
+        let tab_ref = state.active_tab().expect("the tab");
+        let revision = tab_ref.view.editor.as_ref().expect("the editor").revision();
+        let text_len = tab_ref.document().expect("the document").text().text().len();
+        (revision, text_len)
+    };
+    state.post_spell_completion_for_test(crate::jobs::SpellMsg::Checked {
+        job: 9999,
+        tab,
+        revision,
+        window: 0..text_len,
+        whole: true,
+        ranges: spell_ranges(&[(6, 10)]),
+    });
+    state.poll(1.0, &mut tx);
+    assert!(state.editor.spell.ranges(tab).is_none(), "a stale check answer is ignored");
+}
+
+#[test]
 fn a_watch_overflow_is_one_notice_and_the_documents_reload() {
     let temp = TempDir::new().unwrap();
     let path = temp.path().join("overflow.md");

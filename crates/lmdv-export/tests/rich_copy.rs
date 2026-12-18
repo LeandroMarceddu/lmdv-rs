@@ -308,6 +308,22 @@ fn network_pictures_never_reach_the_fragment() {
 }
 
 #[test]
+fn figure_and_figcaption_are_preserved_with_inline_caption_style() {
+    let assets = TestAssets::with_images();
+    let markdown = concat!(
+        "<figure onclick=\"evil()\"><img src=\"./shot.png\" alt=\"Shot\">",
+        "<figcaption>Cap <strong>bold</strong></figcaption></figure>\n",
+    );
+    let html = rich(markdown, &ExportOptions::default(), &RichOptions::default(), &assets);
+    assert!(html.contains("<figure style=\"margin:16px 0\">"), "{html}");
+    assert!(html.contains("<figcaption style=\"margin:8px 0 16px;"), "{html}");
+    assert!(html.contains("Cap <strong style=\"font-weight:600\">bold</strong>"), "{html}");
+    assert!(html.contains("alt=\"Shot\""));
+    assert!(html.contains("src=\"data:image/png;base64,"));
+    assert!(!html.contains("onclick"), "unsafe attributes stay stripped");
+}
+
+#[test]
 fn unresolved_pictures_and_unknown_html_degrade_to_text() {
     let assets = TestAssets::none();
     let doc = ExportDoc::from_md(

@@ -5,6 +5,46 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Added
+
+- The table grid has a structure toolbar: insert/delete/move rows and columns
+  and set the active column's alignment. Structural and alignment changes write
+  back to the GFM table as one undoable step, and the delimiter row regenerates
+  when alignment or column count changes.
+- Raw HTML `<figure>`/`<figcaption>` render as a labelled figure with a muted
+  caption, and survive HTML/EPUB/rich-copy exports plus DOCX/PDF conversion.
+- Inline SVG now draws `stroke-dasharray` dash patterns, linear and radial
+  gradients, and local `<defs>`/`<use>` references with recursion, expansion and
+  definition bounds; CSS stylesheets and `clip-path` remain unsupported.
+- Spellcheck settings now offer a dictionary picker: choose a Hunspell `.dic`
+  with its sibling `.aff`, and a worker installs the pair in the app data folder
+  and reloads spellcheck live.
+- Rename/move link rewriting now covers raw HTML `<a href>` spellings and
+  Markdown labels, destinations and titles that span lines.
+- Reader find gained a case-sensitivity toggle, cross-run regex/whole-word
+  matching within an inline block, and searches front matter, generated TOC
+  labels, custom callout titles, math TeX, Mermaid source and raw HTML.
+- Modifier-click (`Ctrl/Cmd+click`) adds multi-carets in the source editor and
+  block-mode fields.
+- Local video/audio playback now runs on Windows and macOS as well as Linux
+  (Rune's native media backends), and local `<track>` subtitle/caption files
+  (WebVTT and SRT fallback) load off the UI thread and render with the playing
+  media below the video frame.
+- The Windows custom-frame caption glyphs now take the active palette's ink
+  (`Cx::caption_color`, including sepia/black), and Linux bare-X11 sessions
+  without a compositing manager fall back to square window corners instead of a
+  transparent rounded surface (the floating hairline border stays).
+- Releases now publish a detached GPG signature for the Linux AppImage next to
+  `SHA256SUMS.asc`; Windows binaries are Authenticode-signed when the optional
+  signing secrets are configured. CI gained a macOS compile-check job and an
+  explicit qpdf/poppler PDF validation step.
+
+### Changed
+
+- Folder-wide replace limits are now 4,000 files, 8 MiB per file, 64 MiB total
+  and 20,000 matches; the browser listing keeps its 2,000-file cap through a
+  separate capped tree walk.
+
 ## [0.16.1] — 2026-12-18
 
 ### Added

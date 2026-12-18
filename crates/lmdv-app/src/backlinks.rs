@@ -209,14 +209,16 @@ pub struct LinkFileReport {
     pub links: usize,
 }
 
-/// Rewrites every relative Markdown destination and `[[wiki]]` spelling in
-/// `source` that points at `old_path` so it points at `new_path` instead.
+/// Rewrites every relative Markdown destination, raw HTML `<a href>` spelling
+/// and `[[wiki]]` spelling in `source` that points at `old_path` so it points
+/// at `new_path` instead.
 ///
 /// The linking document lives at `from_path`: relative spellings are resolved
 /// from its folder and rewritten relative to it again, preserving a `?query`,
-/// a `#fragment` and a `[[name|alias]]` suffix as written. `aliases` are extra
-/// bare wiki names that answer to the target (its stem is always included).
-/// Destinations inside fenced, indented and inline code are left literal.
+/// a `#fragment`, the original quotes/newlines/title formatting and a
+/// `[[name|alias]]` suffix as written. `aliases` are extra bare wiki names that
+/// answer to the target (its stem is always included). Destinations inside
+/// fenced, indented and inline code are left literal.
 pub fn rewrite_links_for_move(
     source: &str,
     from_path: &Path,
@@ -229,9 +231,11 @@ pub fn rewrite_links_for_move(
     let new_abs = lmdv_io::absolute_lexical(new_path);
     let from_dir = from_abs.parent().unwrap_or_else(|| Path::new("/"));
     let doc = lmdv_md::parse(source);
-    let excluded = excluded_ranges_with_inline(&doc);
+    let code_excluded = excluded_ranges_with_inline(&doc);
+    let HtmlScan { hrefs, markup } = scan_html(source, &code_excluded);
+    let mut excluded = code_excluded;
+    excluded.extend(markup);
     let mut replacements: Vec<(Range<usize>, String)> = Vec::new();
-    let mut count = 0usize;
 
     for range in markdown_destinations(source, &excluded) {
         let raw = &source[range.clone()];
@@ -239,7 +243,16 @@ pub fn rewrite_links_for_move(
             && rewritten != raw
         {
             replacements.push((range, rewritten));
-            count += 1;
+        }
+    }
+
+    for range in hrefs {
+        let raw = &source[range.clone()];
+        if let Some(rewritten) =
+            rewrite_html_href(raw, |value| rewrite_markdown_destination(value, from_dir, &old_abs, &new_abs))
+            && rewritten != raw
+        {
+            replacements.push((range, rewritten));
         }
     }
 
@@ -255,45 +268,31 @@ pub fn rewrite_links_for_move(
             && rewritten != target
         {
             replacements.push((range, rewritten));
-            count += 1;
         }
     }
 
-    if count == 0 {
-        return LinkRewrite { text: source.to_owned(), replacements: 0 };
-    }
-    replacements.sort_by_key(|(range, _)| range.start);
-    let mut out = String::with_capacity(source.len() + 16);
-    let mut cursor = 0usize;
-    let mut applied = 0usize;
-    for (range, replacement) in replacements {
-        if range.start < cursor || range.end > source.len() {
-            continue;
-        }
-        out.push_str(&source[cursor..range.start]);
-        out.push_str(&replacement);
-        cursor = range.end;
-        applied += 1;
-    }
-    out.push_str(&source[cursor..]);
-    LinkRewrite { text: out, replacements: applied }
+    apply_link_replacements(source, replacements)
 }
 
-/// Rewrites the moved document's own relative links and `[[wiki]]` names so
-/// they keep resolving to the same targets from `new_path`'s folder.
+/// Rewrites the moved document's own relative Markdown destinations, raw HTML
+/// `<a href>` spellings and `[[wiki]]` names so they keep resolving to the same
+/// targets from `new_path`'s folder.
 ///
-/// Internal `#fragment` links, absolute paths and external destinations are
-/// left untouched. A self-link that pointed at `old_path` follows the file to
-/// `new_path`. The count is the number of spellings that actually changed.
+/// Internal `#fragment` links, absolute paths, external destinations and code
+/// regions are left untouched. A self-link that pointed at `old_path` follows
+/// the file to `new_path`. The count is the number of spellings that actually
+/// changed.
 pub fn rewrite_moved_document_links(source: &str, old_path: &Path, new_path: &Path) -> LinkRewrite {
     let old_abs = lmdv_io::absolute_lexical(old_path);
     let new_abs = lmdv_io::absolute_lexical(new_path);
     let old_dir = old_abs.parent().unwrap_or_else(|| Path::new("/"));
     let new_dir = new_abs.parent().unwrap_or_else(|| Path::new("/"));
     let doc = lmdv_md::parse(source);
-    let excluded = excluded_ranges_with_inline(&doc);
+    let code_excluded = excluded_ranges_with_inline(&doc);
+    let HtmlScan { hrefs, markup } = scan_html(source, &code_excluded);
+    let mut excluded = code_excluded;
+    excluded.extend(markup);
     let mut replacements: Vec<(Range<usize>, String)> = Vec::new();
-    let mut count = 0usize;
 
     for range in markdown_destinations(source, &excluded) {
         let raw = &source[range.clone()];
@@ -301,7 +300,15 @@ pub fn rewrite_moved_document_links(source: &str, old_path: &Path, new_path: &Pa
             && rewritten != raw
         {
             replacements.push((range, rewritten));
-            count += 1;
+        }
+    }
+    for range in hrefs {
+        let raw = &source[range.clone()];
+        if let Some(rewritten) = rewrite_html_href(raw, |value| {
+            rewrite_moved_markdown_destination(value, old_dir, new_dir, &old_abs, &new_abs)
+        }) && rewritten != raw
+        {
+            replacements.push((range, rewritten));
         }
     }
     for (target, range) in wiki_links(source, &excluded) {
@@ -310,24 +317,36 @@ pub fn rewrite_moved_document_links(source: &str, old_path: &Path, new_path: &Pa
             && rewritten != target
         {
             replacements.push((range, rewritten));
-            count += 1;
         }
     }
-    if count == 0 {
+    apply_link_replacements(source, replacements)
+}
+
+/// Applies sorted, non-overlapping replacements and counts only those applied.
+fn apply_link_replacements(source: &str, mut replacements: Vec<(Range<usize>, String)>) -> LinkRewrite {
+    if replacements.is_empty() {
         return LinkRewrite { text: source.to_owned(), replacements: 0 };
     }
-    replacements.sort_by_key(|(range, _)| range.start);
+    replacements.sort_by_key(|(range, _)| (range.start, range.end));
     let mut out = String::with_capacity(source.len() + 16);
     let mut cursor = 0usize;
     let mut applied = 0usize;
     for (range, replacement) in replacements {
-        if range.start < cursor || range.end > source.len() {
+        if range.start < cursor
+            || range.end < range.start
+            || range.end > source.len()
+            || !source.is_char_boundary(range.start)
+            || !source.is_char_boundary(range.end)
+        {
             continue;
         }
         out.push_str(&source[cursor..range.start]);
         out.push_str(&replacement);
         cursor = range.end;
         applied += 1;
+    }
+    if applied == 0 {
+        return LinkRewrite { text: source.to_owned(), replacements: 0 };
     }
     out.push_str(&source[cursor..]);
     LinkRewrite { text: out, replacements: applied }
@@ -522,6 +541,8 @@ fn encode_link_path(path: &str) -> String {
 
 /// The source ranges of every inline and reference Markdown destination,
 /// excluding code regions. A destination inside `<…>` excludes the angles.
+/// Labels, whitespace around destinations, and titles may span lines (but not
+/// blank lines); only the destination spelling's bytes are returned.
 fn markdown_destinations(source: &str, excluded: &[Range<usize>]) -> Vec<Range<usize>> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -532,13 +553,13 @@ fn markdown_destinations(source: &str, excluded: &[Range<usize>]) -> Vec<Range<u
             index = end;
             continue;
         }
-        if bytes[index] == b'[' {
-            if let Some((range, after)) = reference_definition_destination(source, index) {
+        if bytes[index] == b'[' && !is_escaped(bytes, index) {
+            if let Some((range, after)) = reference_definition_destination(source, index, excluded) {
                 out.push(range);
                 index = after.max(index + 1);
                 continue;
             }
-            if let Some(close) = label_end(source, index + 1)
+            if let Some(close) = label_end(source, index + 1, excluded)
                 && close + 1 < len
                 && bytes[close + 1] == b'('
                 && let Some((range, after)) = inline_destination(source, close + 2)
@@ -557,16 +578,68 @@ fn excluded_containing(excluded: &[Range<usize>], index: usize) -> Option<usize>
     excluded.iter().find(|range| range.start <= index && index < range.end).map(|range| range.end)
 }
 
-fn label_end(source: &str, start: usize) -> Option<usize> {
+fn is_escaped(bytes: &[u8], index: usize) -> bool {
+    let mut backslashes = 0usize;
+    let mut cursor = index;
+    while cursor > 0 && bytes[cursor - 1] == b'\\' {
+        backslashes += 1;
+        cursor -= 1;
+    }
+    backslashes % 2 == 1
+}
+
+fn is_link_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c)
+}
+
+fn skip_horizontal_space(bytes: &[u8], mut index: usize) -> usize {
+    while index < bytes.len() && matches!(bytes[index], b' ' | b'\t' | 0x0b | 0x0c) {
+        index += 1;
+    }
+    index
+}
+
+/// Skips inline whitespace without crossing a blank line.
+fn skip_inline_space(bytes: &[u8], mut index: usize) -> usize {
+    let mut newline = false;
+    while index < bytes.len() {
+        match bytes[index] {
+            b' ' | b'\t' | b'\r' | 0x0b | 0x0c => index += 1,
+            b'\n' => {
+                if newline {
+                    break;
+                }
+                newline = true;
+                index += 1;
+            }
+            _ => break,
+        }
+    }
+    index
+}
+
+fn label_end(source: &str, start: usize, excluded: &[Range<usize>]) -> Option<usize> {
     let bytes = source.as_bytes();
     let mut depth = 0usize;
     let mut index = start;
+    let mut newline = false;
     while index < bytes.len() {
+        if let Some(end) = excluded_containing(excluded, index)
+            && end > index
+        {
+            index = end;
+            newline = false;
+            continue;
+        }
         match bytes[index] {
-            b'\\' => index = (index + 2).min(bytes.len()),
+            b'\\' => {
+                index = (index + 2).min(bytes.len());
+                newline = false;
+            }
             b'[' => {
                 depth += 1;
                 index += 1;
+                newline = false;
             }
             b']' => {
                 if depth == 0 {
@@ -574,39 +647,50 @@ fn label_end(source: &str, start: usize) -> Option<usize> {
                 }
                 depth -= 1;
                 index += 1;
+                newline = false;
             }
-            b'\n' => return None,
-            _ => index += 1,
+            b'\n' => {
+                if newline {
+                    // A link label cannot cross a blank line (a paragraph break).
+                    return None;
+                }
+                newline = true;
+                index += 1;
+            }
+            b' ' | b'\t' | b'\r' | 0x0b | 0x0c => index += 1,
+            _ => {
+                newline = false;
+                index += 1;
+            }
         }
     }
     None
 }
 
-fn inline_destination(source: &str, start: usize) -> Option<(Range<usize>, usize)> {
+/// Scans one Markdown link destination token, returning its inner byte range
+/// and the position just after the token. Angle destinations exclude `<`/`>`;
+/// bare destinations keep balanced parentheses and backslash escapes.
+fn scan_destination_token(source: &str, start: usize) -> Option<(Range<usize>, usize)> {
     let bytes = source.as_bytes();
-    let mut index = start;
-    while index < bytes.len() && matches!(bytes[index], b' ' | b'\t' | b'\r' | b'\n') {
-        index += 1;
-    }
-    if index >= bytes.len() || bytes[index] == b')' {
+    if start >= bytes.len() {
         return None;
     }
-    if bytes[index] == b'<' {
-        let dest_start = index + 1;
-        let mut cursor = dest_start;
+    if bytes[start] == b'<' {
+        let content_start = start + 1;
+        let mut cursor = content_start;
         while cursor < bytes.len() {
             match bytes[cursor] {
                 b'\\' => cursor = (cursor + 2).min(bytes.len()),
-                b'>' => return Some((dest_start..cursor, cursor + 1)),
-                b'\n' | b'\r' => return None,
+                b'>' => return Some((content_start..cursor, cursor + 1)),
+                b'<' => return None,
                 _ => cursor += 1,
             }
         }
         return None;
     }
-    let dest_start = index;
+    let content_start = start;
+    let mut cursor = start;
     let mut depth = 0usize;
-    let mut cursor = index;
     while cursor < bytes.len() {
         match bytes[cursor] {
             b'\\' => cursor = (cursor + 2).min(bytes.len()),
@@ -619,33 +703,415 @@ fn inline_destination(source: &str, start: usize) -> Option<(Range<usize>, usize
                 depth -= 1;
                 cursor += 1;
             }
-            b' ' | b'\t' | b'\r' | b'\n' => break,
+            byte if is_link_space(byte) => break,
             _ => cursor += 1,
         }
     }
-    (cursor > dest_start).then_some((dest_start..cursor, cursor))
+    if cursor > content_start && depth == 0 { Some((content_start..cursor, cursor)) } else { None }
 }
 
-fn reference_definition_destination(source: &str, index: usize) -> Option<(Range<usize>, usize)> {
+/// Returns the position after a closed `"…"`, `'…'` or `(…)` link title.
+fn scan_link_title(source: &str, start: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let opener = *bytes.get(start)?;
+    let closer = match opener {
+        b'"' => b'"',
+        b'\'' => b'\'',
+        b'(' => b')',
+        _ => return None,
+    };
+    let mut cursor = start + 1;
+    let mut newline = false;
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        if byte == b'\\' {
+            cursor = (cursor + 2).min(bytes.len());
+            newline = false;
+            continue;
+        }
+        if byte == closer {
+            return Some(cursor + 1);
+        }
+        if closer == b')' && byte == b'(' {
+            return None;
+        }
+        if byte == b'\n' {
+            if newline {
+                return None;
+            }
+            newline = true;
+            cursor += 1;
+            continue;
+        }
+        if !matches!(byte, b' ' | b'\t' | b'\r' | 0x0b | 0x0c) {
+            newline = false;
+        }
+        cursor += 1;
+    }
+    None
+}
+
+fn inline_destination(source: &str, start: usize) -> Option<(Range<usize>, usize)> {
+    let bytes = source.as_bytes();
+    let mut cursor = skip_inline_space(bytes, start);
+    if cursor >= bytes.len() || bytes[cursor] == b')' {
+        return None;
+    }
+    let (range, after_dest) = scan_destination_token(source, cursor)?;
+    cursor = skip_inline_space(bytes, after_dest);
+    if cursor >= bytes.len() {
+        return None;
+    }
+    if bytes[cursor] == b')' {
+        return Some((range, cursor + 1));
+    }
+    if cursor == after_dest || !matches!(bytes[cursor], b'"' | b'\'' | b'(') {
+        return None;
+    }
+    let after_title = scan_link_title(source, cursor)?;
+    let end = skip_inline_space(bytes, after_title);
+    (end < bytes.len() && bytes[end] == b')').then_some((range, end + 1))
+}
+
+fn reference_definition_destination(
+    source: &str,
+    index: usize,
+    excluded: &[Range<usize>],
+) -> Option<(Range<usize>, usize)> {
     let bytes = source.as_bytes();
     let line_start = source[..index].rfind('\n').map_or(0, |newline| newline + 1);
     let prefix = &source[line_start..index];
     if prefix.len() > 3 || !prefix.bytes().all(|byte| byte == b' ') {
         return None;
     }
-    let close = label_end(source, index + 1)?;
+    let close = label_end(source, index + 1, excluded)?;
     let mut cursor = close + 1;
-    while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
-        cursor += 1;
-    }
+    cursor = skip_horizontal_space(bytes, cursor);
     if cursor >= bytes.len() || bytes[cursor] != b':' {
         return None;
     }
     cursor += 1;
-    while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
+    cursor = skip_inline_space(bytes, cursor);
+    if cursor >= bytes.len() {
+        return None;
+    }
+    let (range, after_dest) = scan_destination_token(source, cursor)?;
+    let line_after = skip_horizontal_space(bytes, after_dest);
+    let had_space = line_after > after_dest;
+    if line_after >= bytes.len() || matches!(bytes[line_after], b'\r' | b'\n') {
+        // No title on this line; a title may start on the next non-blank line.
+        let mut next = line_after;
+        if next < bytes.len() && bytes[next] == b'\r' {
+            next += 1;
+        }
+        if next < bytes.len() && bytes[next] == b'\n' {
+            next += 1;
+        }
+        if next > line_after {
+            let title_start = skip_horizontal_space(bytes, next);
+            if title_start < bytes.len()
+                && matches!(bytes[title_start], b'"' | b'\'' | b'(')
+                && let Some(after_title) = scan_link_title(source, title_start)
+            {
+                let end = skip_horizontal_space(bytes, after_title);
+                if end >= bytes.len() || matches!(bytes[end], b'\r' | b'\n') {
+                    return Some((range, end));
+                }
+            }
+        }
+        return Some((range, line_after));
+    }
+    if !had_space || !matches!(bytes[line_after], b'"' | b'\'' | b'(') {
+        return None;
+    }
+    let after_title = scan_link_title(source, line_after)?;
+    let end = skip_horizontal_space(bytes, after_title);
+    if end >= bytes.len() || matches!(bytes[end], b'\r' | b'\n') { Some((range, end)) } else { None }
+}
+
+/// Rewrites one raw HTML `href` value, preserving any surrounding whitespace
+/// inside the quoted value and leaving external, absolute, script, file and
+/// fragment URLs untouched.
+fn rewrite_html_href(raw: &str, rewrite: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut start = 0usize;
+    while start < bytes.len() && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    let mut end = bytes.len();
+    while end > start && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    if start >= end {
+        return None;
+    }
+    let value = &raw[start..end];
+    if !is_relative_html_url(value) {
+        return None;
+    }
+    let rewritten = rewrite(value)?;
+    if rewritten == value {
+        return None;
+    }
+    Some(format!("{}{}{}", &raw[..start], rewritten, &raw[end..]))
+}
+
+fn is_relative_html_url(url: &str) -> bool {
+    if url.is_empty() || url.starts_with('#') || url.starts_with('/') || url.starts_with('\\') || url.starts_with("//")
+    {
+        return false;
+    }
+    let path_part = url.find(['?', '#']).map_or(url, |cut| &url[..cut]);
+    let bytes = path_part.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
+    is_document_destination(url)
+}
+
+/// The result of one raw HTML scan: `<a>` href value ranges to rewrite, and
+/// the markup spans (tags, comments, raw-text elements) that Markdown and wiki
+/// scanners must leave alone.
+struct HtmlScan {
+    hrefs: Vec<Range<usize>>,
+    markup: Vec<Range<usize>>,
+}
+
+/// Scans raw HTML outside excluded code regions for `<a ... href=...>` tags
+/// and returns the source range of each href's value (without its quotes).
+/// Tag and attribute names are ASCII case-insensitive; quoted and unquoted
+/// values are supported, `>` inside quotes is ignored, and other tags' text
+/// and attributes are left alone. `markup` collects every tag/comment/raw-text
+/// span so other scanners can keep out of HTML syntax.
+fn scan_html(source: &str, excluded: &[Range<usize>]) -> HtmlScan {
+    const MAX_TAG_BYTES: usize = 64 * 1024;
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut hrefs = Vec::new();
+    let mut markup = Vec::new();
+    let mut index = 0usize;
+    while index < len {
+        if let Some(end) = excluded_containing(excluded, index) {
+            index = end;
+            continue;
+        }
+        if bytes[index] != b'<' {
+            index += 1;
+            continue;
+        }
+        if source[index..].starts_with("<!--") {
+            if let Some(rel) = source[index + 4..].find("-->") {
+                let end = index + 4 + rel + 3;
+                markup.push(index..end);
+                index = end;
+            } else {
+                markup.push(index..len);
+                break;
+            }
+            continue;
+        }
+        if source[index..].starts_with("<![CDATA[") {
+            if let Some(rel) = source[index + 9..].find("]]>") {
+                let end = index + 9 + rel + 3;
+                markup.push(index..end);
+                index = end;
+            } else {
+                markup.push(index..len);
+                break;
+            }
+            continue;
+        }
+        if index + 1 >= len {
+            index += 1;
+            continue;
+        }
+        if matches!(bytes[index + 1], b'!' | b'?' | b'/') {
+            let limit = index.saturating_add(MAX_TAG_BYTES).min(len);
+            match scan_gt_quoted(bytes, index + 2, limit) {
+                Some(after) => {
+                    markup.push(index..after);
+                    index = after;
+                }
+                None => index += 1,
+            }
+            continue;
+        }
+        if !bytes[index + 1].is_ascii_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let tag_start = index;
+        let name_start = index + 1;
+        let mut cursor = name_start;
+        while cursor < len && (bytes[cursor].is_ascii_alphanumeric() || matches!(bytes[cursor], b'-' | b':' | b'_')) {
+            cursor += 1;
+        }
+        let name_end = cursor;
+        if cursor < len && !bytes[cursor].is_ascii_whitespace() && !matches!(bytes[cursor], b'>' | b'/') {
+            index += 1;
+            continue;
+        }
+        let tag_name = &source[name_start..name_end];
+        let is_anchor = tag_name.eq_ignore_ascii_case("a");
+        let limit = tag_start.saturating_add(MAX_TAG_BYTES).min(len);
+        let mut href: Option<Range<usize>> = None;
+        let mut closed = false;
+        let mut self_closing = false;
+        while cursor < limit {
+            while cursor < limit && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor >= limit {
+                break;
+            }
+            if bytes[cursor] == b'>' {
+                cursor += 1;
+                closed = true;
+                break;
+            }
+            if bytes[cursor] == b'/' {
+                if cursor + 1 < limit && bytes[cursor + 1] == b'>' {
+                    cursor += 2;
+                    closed = true;
+                    self_closing = true;
+                    break;
+                }
+                cursor += 1;
+                continue;
+            }
+            let attr_start = cursor;
+            while cursor < limit && !bytes[cursor].is_ascii_whitespace() && !matches!(bytes[cursor], b'=' | b'>' | b'/')
+            {
+                cursor += 1;
+            }
+            if cursor == attr_start {
+                cursor += 1;
+                continue;
+            }
+            let attr_name = &bytes[attr_start..cursor];
+            let mut probe = cursor;
+            while probe < limit && bytes[probe].is_ascii_whitespace() {
+                probe += 1;
+            }
+            if probe < limit && bytes[probe] == b'=' {
+                cursor = probe + 1;
+                while cursor < limit && bytes[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                if cursor >= limit {
+                    break;
+                }
+                let quote = bytes[cursor];
+                if quote == b'"' || quote == b'\'' {
+                    let value_start = cursor + 1;
+                    let mut scan = value_start;
+                    while scan < limit && bytes[scan] != quote {
+                        scan += 1;
+                    }
+                    if scan >= limit {
+                        cursor = limit;
+                        break;
+                    }
+                    let value_range = value_start..scan;
+                    cursor = scan + 1;
+                    if is_anchor && href.is_none() && attr_name.eq_ignore_ascii_case(b"href") && !value_range.is_empty()
+                    {
+                        href = Some(value_range);
+                    }
+                } else {
+                    let value_start = cursor;
+                    while cursor < limit && !bytes[cursor].is_ascii_whitespace() && bytes[cursor] != b'>' {
+                        cursor += 1;
+                    }
+                    let value_range = value_start..cursor;
+                    if is_anchor && href.is_none() && attr_name.eq_ignore_ascii_case(b"href") && !value_range.is_empty()
+                    {
+                        href = Some(value_range);
+                    }
+                }
+            }
+        }
+        if !closed {
+            // Malformed or overlong tag: never rewrite its attributes, and
+            // resume after '<' so a later valid tag is still found.
+            index = tag_start + 1;
+            continue;
+        }
+        if let Some(range) = href {
+            hrefs.push(range);
+        }
+        if tag_name.eq_ignore_ascii_case("plaintext") {
+            markup.push(tag_start..len);
+            break;
+        }
+        if is_html_raw_text_tag(tag_name) && !self_closing {
+            match find_raw_text_end(bytes, cursor, tag_name) {
+                Some(after) => {
+                    markup.push(tag_start..after);
+                    index = after;
+                }
+                None => {
+                    markup.push(tag_start..len);
+                    break;
+                }
+            }
+            continue;
+        }
+        markup.push(tag_start..cursor);
+        index = cursor;
+    }
+    HtmlScan { hrefs, markup }
+}
+
+/// Finds the `>` ending a declaration or closing tag within `limit`, ignoring
+/// `>` characters inside quoted text.
+fn scan_gt_quoted(bytes: &[u8], start: usize, limit: usize) -> Option<usize> {
+    let mut cursor = start;
+    let mut quote: Option<u8> = None;
+    while cursor < limit {
+        let byte = bytes[cursor];
+        if let Some(active) = quote {
+            if byte == active {
+                quote = None;
+            }
+        } else if matches!(byte, b'"' | b'\'') {
+            quote = Some(byte);
+        } else if byte == b'>' {
+            return Some(cursor + 1);
+        }
         cursor += 1;
     }
-    inline_destination(source, cursor)
+    None
+}
+
+fn is_html_raw_text_tag(tag_name: &str) -> bool {
+    ["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]
+        .iter()
+        .any(|name| tag_name.eq_ignore_ascii_case(name))
+}
+
+fn find_raw_text_end(bytes: &[u8], start: usize, tag_name: &str) -> Option<usize> {
+    let name = tag_name.as_bytes();
+    let mut index = start;
+    while index + 2 + name.len() <= bytes.len() {
+        if bytes[index] == b'<' && bytes[index + 1] == b'/' {
+            let name_start = index + 2;
+            let name_end = name_start + name.len();
+            if bytes[name_start..name_end].eq_ignore_ascii_case(name)
+                && (name_end == bytes.len()
+                    || bytes[name_end].is_ascii_whitespace()
+                    || matches!(bytes[name_end], b'>' | b'/'))
+            {
+                let mut close = name_end;
+                while close < bytes.len() && bytes[close] != b'>' {
+                    close += 1;
+                }
+                return (close < bytes.len()).then_some(close + 1);
+            }
+        }
+        index += 1;
+    }
+    None
 }
 
 /// The existing code-block ranges plus the parser's inline code spans.

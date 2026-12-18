@@ -43,7 +43,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
 | Tabs and windows | 35 | 31 | 4 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
-| Markdown rendering | 34 | 33 | 1 | 0 | 0 | 0 |
+| Markdown rendering | 34 | 34 | 0 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
@@ -57,7 +57,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **282** | **42** | **0** | **0** | **18** |
+| **All** | **342** | **283** | **41** | **0** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -202,7 +202,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **M-25** Missing images (P1 · F-IMAGE) — done
 - [x] **M-26** srcset parsing (P2 · F-IMAGE) — done
 - [x] **M-27** Media playback continuity (P1 · F-MEDIA) — done
-- [x] **M-28** Subtitles (P2 · F-MEDIA) — substitute
+- [x] **M-28** Subtitles (P2 · F-MEDIA) — done
 - [x] **M-29** GitHub theme images (P1 · F-IMAGE) — done
 - [x] **M-30** Network path refusal (P0 · F-SECURITY) — done
 - [x] **M-31** Path scope (P0 · F-SECURITY) — done

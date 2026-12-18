@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use lmdv_core::{DocumentId, Draft, Eol, FileMeta, JobId, Prefs, TabId, WindowId};
 use lmdv_edit::FindOptions;
-use lmdv_edit::spell::{Availability, DictionaryFiles, Spell};
+use lmdv_edit::spell::{Availability, DictionaryFiles, ImportedDictionary, Spell};
 use lmdv_export::{AssetResolver, ExportDoc, ExportedAsset};
 use lmdv_io::AppDirs;
 use lmdv_io::annotations::AnnotationFile;
@@ -308,6 +308,9 @@ pub(crate) enum SpellMsg {
     Loaded { generation: u64, result: Result<Arc<Spell>, String> },
     /// One text's misspelled ranges, in whole-source byte coordinates.
     Checked { job: JobId, tab: TabId, revision: u64, window: Range<usize>, whole: bool, ranges: Vec<Range<usize>> },
+    /// A user-chosen Hunspell pair was copied into the app's `dictionaries`
+    /// folder, or the import failed. Success is the installed pair's stem.
+    DictionaryImported { result: Result<ImportedDictionary, String> },
 }
 
 /// The spellchecker's own worker mailbox.
@@ -1327,6 +1330,26 @@ impl JobHub {
         job
     }
 
+    /// Copies a chosen `.dic`/sibling `.aff` pair into `app_data/dictionaries`
+    /// and posts [`SpellMsg::DictionaryImported`].
+    ///
+    /// Validation, parsing and the atomic copies all happen on the worker;
+    /// the UI only asks for the path and resets discovery when it lands.
+    pub(crate) fn import_spelling(&self, mailbox: Arc<SpellMailbox>, app_data: PathBuf, dic_path: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let spawned = rune::task::spawn("lmdv-spell-import", move || {
+            let result = lmdv_edit::spell::import_dictionary(&dic_path, &app_data);
+            worker_mailbox.post(SpellMsg::DictionaryImported { result });
+        });
+        if spawned.is_err() {
+            mailbox.post(SpellMsg::DictionaryImported {
+                result: Err("the dictionary import worker could not start".to_owned()),
+            });
+        }
+        job
+    }
+
     /// Checks one text slice against a loaded dictionary and posts
     /// [`SpellMsg::Checked`].
     ///
@@ -1866,6 +1889,24 @@ mod tests {
         };
         assert_eq!((checked, revision, window, whole), (tab, 9, 10..20, false));
         assert_eq!(ranges, vec![15..19], "`wrld` is shifted into the source");
+    }
+
+    #[test]
+    fn a_spell_import_job_copies_the_pair_and_reports_its_stem() {
+        let temp = TempDir::new().unwrap();
+        let app_data = temp.path().join("data");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/spell/system");
+        let mailbox = Arc::new(SpellMailbox::new());
+        let hub = JobHub::new();
+        hub.import_spelling(mailbox.clone(), app_data.clone(), root.join("en_US.dic"));
+        let SpellMsg::DictionaryImported { result } = wait_spell(&mailbox) else {
+            panic!("the import completion");
+        };
+        let imported = result.expect("the fixture pair imports");
+        assert_eq!(imported.language, "en_US");
+        assert_eq!(imported.aff, app_data.join("dictionaries/en_US.aff"));
+        assert_eq!(imported.dic, app_data.join("dictionaries/en_US.dic"));
+        assert!(imported.aff.is_file() && imported.dic.is_file());
     }
 
     #[test]

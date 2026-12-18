@@ -1255,8 +1255,18 @@ impl<'a> Writer<'a> {
 
     fn html_block(&mut self, out: &mut String, node: &HtmlNode, ctx: Ctx) {
         match node.tag {
-            HtmlTag::Fragment | HtmlTag::Div | HtmlTag::Tbody | HtmlTag::Thead | HtmlTag::Tfoot => {
+            HtmlTag::Fragment | HtmlTag::Div | HtmlTag::Tbody | HtmlTag::Thead | HtmlTag::Tfoot | HtmlTag::Figure => {
                 self.html_children_blocks(out, node, ctx);
+            }
+            HtmlTag::Figcaption => {
+                let mut content = String::new();
+                self.html_children_inline(&mut content, node, HtmlFmt { italic: true, ..HtmlFmt::default() }, ctx);
+                if !content.is_empty() {
+                    out.push_str(&paragraph(
+                        Ppr { jc: Some("center"), color: Some(MUTED_COLOR), ..body_ppr(ctx) },
+                        &content,
+                    ));
+                }
             }
             HtmlTag::P => {
                 let mut content = String::new();

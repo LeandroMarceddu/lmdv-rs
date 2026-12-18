@@ -8,7 +8,7 @@ use lmdv_core::{DocStatus, DocumentKey, ScrollAnchor};
 use rune::Tx;
 use tempfile::TempDir;
 
-use crate::backlinks::rewrite_links_for_move;
+use crate::backlinks::{rewrite_links_for_move, rewrite_moved_document_links};
 use crate::test_support;
 use crate::window::{NoticeKind, RenameAffected, RenameDialog, Tab, WindowState};
 
@@ -429,4 +429,114 @@ fn partial_rewrite_reports_updated_and_not_updated_files() {
     assert!(notice.text.contains("Not updated:"), "{}", notice.text);
     assert!(notice.text.contains("vanished.md"), "{}", notice.text);
     assert!(std::fs::read_to_string(&index_path).unwrap().contains("./renamed.md"));
+}
+
+#[test]
+fn rename_link_rewrite_handles_html_hrefs_and_multiline_links() {
+    let source = concat!(
+        "[multi\nline](./target.md) [[target]] ",
+        "<a href=\"./target.md#part\">t</a>\n\n",
+        "[ref]: ./target.md\n  \"multi\nline title\"\n\n",
+        "<a href=\"https://example.com/x\">e</a> <a href=\"#top\">f</a>\n",
+    );
+    let rewrite = rewrite_links_for_move(
+        source,
+        Path::new("/docs/index.md"),
+        Path::new("/docs/target.md"),
+        Path::new("/docs/renamed.md"),
+        &[],
+    );
+    assert_eq!(rewrite.replacements, 4, "{}", rewrite.text);
+    assert!(rewrite.text.contains("[multi\nline](./renamed.md)"), "{}", rewrite.text);
+    assert!(rewrite.text.contains("[[renamed]]"), "{}", rewrite.text);
+    assert!(rewrite.text.contains("<a href=\"./renamed.md#part\">t</a>"), "{}", rewrite.text);
+    assert!(rewrite.text.contains("[ref]: ./renamed.md\n  \"multi\nline title\""), "{}", rewrite.text);
+    assert!(rewrite.text.contains("href=\"https://example.com/x\""), "{}", rewrite.text);
+    assert!(rewrite.text.contains("<a href=\"#top\">f</a>"), "{}", rewrite.text);
+
+    let moved = rewrite_moved_document_links(
+        concat!(
+            "[multi\nline](./sibling.md)\n",
+            "<a href='./sibling.md?x=1#p'>s</a>\n",
+            "<a href=\"../index.md\">up</a>\n",
+        ),
+        Path::new("/docs/notes/a.md"),
+        Path::new("/docs/archive/deep/a.md"),
+    );
+    assert_eq!(moved.replacements, 3, "{}", moved.text);
+    assert!(moved.text.contains("[multi\nline](../../notes/sibling.md)"), "{}", moved.text);
+    assert!(moved.text.contains("<a href='../../notes/sibling.md?x=1#p'>s</a>"), "{}", moved.text);
+    assert!(moved.text.contains("<a href=\"../../index.md\">up</a>"), "{}", moved.text);
+}
+
+#[test]
+fn rename_preview_and_rewrite_cover_html_hrefs_and_multiline_links() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let target_source = concat!(
+        "# Target\n\n",
+        "[sibling\nnext](./sibling.md) and <a href=\"./sibling.md#part\">sib</a> ",
+        "and <a href='../index.md'>up</a> and <a href=\"#top\">top</a>.\n",
+    );
+    let target = write(&root.join("notes/target.md"), target_source);
+    write(&root.join("notes/sibling.md"), "# Sibling\n");
+    let index_path = root.join("index.md");
+    let index_source = concat!(
+        "# Index\n\n",
+        "[multi\nline](./notes/target.md)\n",
+        "<a href=\"./notes/target.md#part\">target</a>\n",
+        "[[target]]\n",
+        "<a href=\"https://example.com\">external</a>\n",
+    );
+    write(&index_path, index_source);
+    let folder_path = root.join("notes/links.md");
+    let folder_source = concat!("[incoming\nfolder](./target.md)\n", "<a href='./target.md?x=1'>target</a>\n",);
+    write(&folder_path, folder_source);
+    std::fs::create_dir_all(root.join("archive/deep")).unwrap();
+    let mut state = window(&temp);
+    open_file(&mut state, index_path.clone());
+    open_file(&mut state, target.clone());
+    let moved_doc = state.active_document_id().expect("the moved document");
+    let folder = root.join("archive/deep").display().to_string();
+
+    submit(&mut state, "moved.md", &folder);
+    wait_confirm(&mut state);
+    let confirm = match state.ui.rename.as_ref() {
+        Some(RenameDialog::Confirm(confirm)) => confirm.clone(),
+        _ => unreachable!(),
+    };
+    let moved_row = confirm
+        .affected
+        .iter()
+        .find(|entry| entry.path == lmdv_io::absolute_lexical(&target))
+        .expect("the moved document row");
+    assert_eq!(moved_row.doc, Some(moved_doc));
+    assert_eq!(moved_row.links, 3, "multiline markdown plus two HTML links rebase");
+    let index_row = confirm.affected.iter().find(|entry| entry.path == index_path).expect("index row");
+    assert_eq!(index_row.links, 3, "multiline markdown, HTML href and wiki change");
+    let folder_row = confirm.affected.iter().find(|entry| entry.path == folder_path).expect("folder row");
+    assert_eq!(folder_row.doc, None);
+    assert_eq!(folder_row.links, 2, "folder file multiline markdown and HTML href change");
+
+    // The confirmation is the write gate; nothing changed yet.
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), target_source);
+    assert_eq!(std::fs::read_to_string(&index_path).unwrap(), index_source);
+    assert_eq!(std::fs::read_to_string(&folder_path).unwrap(), folder_source);
+    assert!(!root.join("archive/deep/moved.md").exists());
+
+    state.confirm_rename();
+    wait_done(&mut state);
+    let saved_moved = std::fs::read_to_string(root.join("archive/deep/moved.md")).unwrap();
+    assert!(saved_moved.contains("[sibling\nnext](../../notes/sibling.md)"), "{saved_moved}");
+    assert!(saved_moved.contains("<a href=\"../../notes/sibling.md#part\">sib</a>"), "{saved_moved}");
+    assert!(saved_moved.contains("<a href='../../index.md'>up</a>"), "{saved_moved}");
+    assert!(saved_moved.contains("<a href=\"#top\">top</a>"), "{saved_moved}");
+    let saved_index = std::fs::read_to_string(&index_path).unwrap();
+    assert!(saved_index.contains("[multi\nline](./archive/deep/moved.md)"), "{saved_index}");
+    assert!(saved_index.contains("<a href=\"./archive/deep/moved.md#part\">target</a>"), "{saved_index}");
+    assert!(saved_index.contains("[[moved]]"), "{saved_index}");
+    assert!(saved_index.contains("<a href=\"https://example.com\">external</a>"), "{saved_index}");
+    let saved_folder = std::fs::read_to_string(&folder_path).unwrap();
+    assert!(saved_folder.contains("[incoming\nfolder](../archive/deep/moved.md)"), "{saved_folder}");
+    assert!(saved_folder.contains("<a href='../archive/deep/moved.md?x=1'>target</a>"), "{saved_folder}");
 }

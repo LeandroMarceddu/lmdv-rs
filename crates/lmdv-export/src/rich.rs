@@ -1087,6 +1087,11 @@ fn tag_style(tag: HtmlTag) -> &'static str {
         HtmlTag::Ul | HtmlTag::Ol => "margin:0 0 16px;padding-left:26px",
         HtmlTag::Li => "margin:0 0 5px",
         HtmlTag::P => "margin:0 0 16px;font-size:16px;line-height:1.7",
+        HtmlTag::Figure => "margin:16px 0",
+        HtmlTag::Figcaption => {
+            "margin:8px 0 16px;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;\
+             line-height:1.5;color:#59636e;text-align:center"
+        }
         HtmlTag::Sup | HtmlTag::Sub => "font-size:75%;line-height:0",
         HtmlTag::Div => "",
         _ => "",

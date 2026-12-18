@@ -646,6 +646,36 @@ fn details_picture_and_media_are_preserved() {
     assert!(node_to_tags(node).contains(&"summary".to_owned()));
 }
 
+#[test]
+fn html_track_keeps_subtitle_attributes_and_the_default_flag() {
+    let doc = doc(
+        "<div><video src=\"clip.mp4\" controls><track kind=\"subtitles\" src=\"en.vtt\" srclang=\"en\" label=\"English\" default onload=\"x\"><track kind=\"captions\" src=\"javascript:alert(1)\" default><track kind=\"metadata\" src=\"data:text/vtt,WEBVTT\"></video></div>\n",
+    );
+    let node = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let video = child_node(node, "video").expect("video");
+    let tracks: Vec<&HtmlNode> = video
+        .children
+        .iter()
+        .filter_map(|child| match child {
+            HtmlChild::Node(node) if node.tag == HtmlTag::Track => Some(node),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tracks.len(), 3);
+    assert_eq!(tracks[0].attr("kind"), Some("subtitles"));
+    assert_eq!(tracks[0].attr("src"), Some("en.vtt"));
+    assert_eq!(tracks[0].attr("srclang"), Some("en"));
+    assert_eq!(tracks[0].attr("label"), Some("English"));
+    assert!(tracks[0].attr("default").is_some(), "the default boolean attribute survives");
+    assert!(tracks[0].attr("onload").is_none(), "event handlers are refused");
+    assert!(tracks[1].attr("default").is_some());
+    assert!(tracks[1].attr("src").is_none(), "script URLs are sanitized");
+    assert!(tracks[2].attr("src").is_none(), "data URLs are not track sources");
+}
+
 fn node_to_tags(node: &HtmlNode) -> Vec<String> {
     let mut out = Vec::new();
     if node.tag != HtmlTag::Fragment {
@@ -1651,6 +1681,141 @@ fn inline_svg_without_drawable_shapes_keeps_its_text_and_links() {
     assert!(shapes.is_empty(), "unsupported svg has no shapes to draw");
     assert_eq!(inline.links.len(), 1, "its link text still works");
     assert_eq!(inline.links[0].dest, "#x");
+}
+
+#[test]
+fn figure_and_figcaption_are_allowlisted_with_filtered_attributes() {
+    let doc = doc(concat!(
+        "<figure id=\"fig1\" title=\"Figure title\" onclick=\"evil()\" style=\"color:red\">",
+        "<img src=\"shot.png\" alt=\"Shot\" onerror=\"evil()\">",
+        "<figcaption class=\"note gh-dark-mode-only\" onmouseover=\"evil()\" style=\"color:blue\">",
+        "Caption <strong>one</strong></figcaption></figure>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let figure = child_node(fragment, "figure").expect("figure is allowlisted");
+    assert_eq!(figure.tag, HtmlTag::Figure);
+    assert_eq!(figure.attr("id"), Some("user-content-fig1"), "HTML ids stay namespaced");
+    assert_eq!(figure.attr("title"), Some("Figure title"));
+    assert!(figure.attr("onclick").is_none());
+    assert!(figure.attr("style").is_none());
+    let image = child_node(figure, "img").expect("the contained image");
+    assert_eq!(image.tag, HtmlTag::Img);
+    assert_eq!(image.attr("src"), Some("shot.png"));
+    assert_eq!(image.attr("alt"), Some("Shot"));
+    assert!(image.attr("onerror").is_none());
+    let caption = child_node(figure, "figcaption").expect("figcaption is allowlisted");
+    assert_eq!(caption.tag, HtmlTag::Figcaption);
+    assert_eq!(caption.attr("class"), Some("gh-dark-mode-only"));
+    assert!(caption.attr("onmouseover").is_none());
+    assert!(caption.attr("style").is_none());
+    assert_eq!(caption.text(), "Caption one");
+}
+
+#[test]
+fn inline_figure_keeps_its_image_and_caption_text() {
+    let doc =
+        doc("Before <figure><img src=\"shot.png\" alt=\"Shot\"><figcaption>Caption</figcaption></figure> after\n");
+    let Block::Para(inline) = &doc.blocks[0] else { panic!("para: {:?}", doc.blocks[0]) };
+    assert!(inline.text.starts_with("Before "), "{:?}", inline.text);
+    assert!(inline.text.contains("Caption"));
+    assert!(inline.text.ends_with(" after"), "{:?}", inline.text);
+    assert!(
+        inline.objects.iter().any(|object| object.kind == InlineObjectKind::Image && object.html.is_some()),
+        "the inline figure's image stays an object"
+    );
+}
+
+#[test]
+fn svg_defs_gradients_and_use_keep_safe_attributes_and_local_refs() {
+    let doc = doc(concat!(
+        "<div><svg viewBox=\"0 0 100 100\">",
+        "<defs>",
+        "<linearGradient id=\"lg\" gradientUnits=\"userSpaceOnUse\" gradientTransform=\"rotate(10)\" ",
+        "spreadMethod=\"pad\" href=\"https://evil.test/g\">",
+        "<stop offset=\"10%\" stop-color=\"#ff0000\" stop-opacity=\"0.5\" onclick=\"evil()\"/>",
+        "</linearGradient>",
+        "<radialGradient id=\"rg\" xlink:href=\"#lg\" cx=\"50%\" cy=\"50%\" r=\"50%\"/>",
+        "<g id=\"icon\"><rect x=\"0\" y=\"0\" width=\"4\" height=\"4\" fill=\"url(#lg)\" ",
+        "stroke=\"url(#rg)\" stroke-dasharray=\"2,2\"/></g>",
+        "<rect x=\"1\" y=\"1\" width=\"2\" height=\"2\" fill=\"url(https://evil.test/p.svg)\" ",
+        "stroke=\"javascript:alert(1)\"/>",
+        "</defs>",
+        "<use href=\"#icon\" x=\"3\" y=\"4\"/>",
+        "<use xlink:href=\"https://evil.test/use\"/>",
+        "<use xlink:href=\"javascript:alert(1)\"/>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = child_node(fragment, "svg").expect("svg");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    let marker = |name: &str| {
+        marked
+            .iter()
+            .find(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some(name))
+            .unwrap_or_else(|| panic!("missing marked {name}"))
+    };
+    let linear = marked
+        .iter()
+        .find(|node| node.attr("id") == Some("lg"))
+        .expect("linearGradient id stays un-namespaced for internal refs");
+    assert_eq!(linear.attr(crate::html::SVG_SHAPE_ATTR), Some("lineargradient"));
+    assert_eq!(linear.attr("gradientunits"), Some("userSpaceOnUse"));
+    assert_eq!(linear.attr("gradienttransform"), Some("rotate(10)"));
+    assert_eq!(linear.attr("spreadmethod"), Some("pad"));
+    assert!(linear.attr("href").is_none(), "external gradient inheritance is refused");
+    let stop = marker("stop");
+    assert_eq!(stop.attr("offset"), Some("10%"));
+    assert_eq!(stop.attr("stop-color"), Some("#ff0000"));
+    assert_eq!(stop.attr("stop-opacity"), Some("0.5"));
+    assert!(stop.attr("onclick").is_none());
+    let radial = marked.iter().find(|node| node.attr("id") == Some("rg")).expect("radialGradient");
+    assert_eq!(radial.attr(crate::html::SVG_SHAPE_ATTR), Some("radialgradient"));
+    assert_eq!(radial.attr("href"), Some("#lg"), "xlink:href normalizes to a local href");
+    let group = marked.iter().find(|node| node.attr("id") == Some("icon")).expect("group id");
+    assert_eq!(group.attr(crate::html::SVG_SHAPE_ATTR), Some("g"));
+    let rects: Vec<&HtmlNode> =
+        marked.iter().filter(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("rect")).collect();
+    assert_eq!(rects.len(), 2);
+    assert_eq!(rects[0].attr("fill"), Some("url(#lg)"));
+    assert_eq!(rects[0].attr("stroke"), Some("url(#rg)"));
+    assert_eq!(rects[0].attr("stroke-dasharray"), Some("2,2"));
+    assert!(rects[1].attr("fill").is_none(), "an external gradient paint URL is refused");
+    assert!(rects[1].attr("stroke").is_none(), "a script-scheme paint is refused");
+    let uses: Vec<&HtmlNode> =
+        marked.iter().filter(|node| node.attr(crate::html::SVG_SHAPE_ATTR) == Some("use")).collect();
+    assert_eq!(uses.len(), 3);
+    assert_eq!(uses[0].attr("href"), Some("#icon"));
+    assert_eq!(uses[0].attr("x"), Some("3"));
+    assert_eq!(uses[0].attr("y"), Some("4"));
+    assert!(uses[1].attr("href").is_none(), "external use is refused");
+    assert!(uses[2].attr("href").is_none(), "script-scheme use is refused");
+}
+
+#[test]
+fn inline_svg_keeps_defs_use_and_gradient_definitions() {
+    let doc = doc(concat!(
+        "A <svg viewBox=\"0 0 10 10\"><defs><linearGradient id=\"g\">",
+        "<stop offset=\"0\" stop-color=\"red\"/><stop offset=\"1\" stop-color=\"blue\"/>",
+        "</linearGradient></defs><use href=\"#g\" x=\"1\"/></svg> B\n",
+    ));
+    let Block::Para(inline) = &doc.blocks[0] else { panic!("para: {:?}", doc.blocks[0]) };
+    let svg = inline
+        .objects
+        .iter()
+        .find_map(|object| object.html.as_ref().filter(|node| node.tag == HtmlTag::Svg))
+        .expect("inline svg object");
+    let mut marked = Vec::new();
+    marked_svg_nodes(svg, &mut marked);
+    let names: Vec<&str> = marked.iter().filter_map(|node| node.attr(crate::html::SVG_SHAPE_ATTR)).collect();
+    assert_eq!(names, ["defs", "lineargradient", "stop", "stop", "use"]);
+    assert_eq!(marked[4].attr("href"), Some("#g"));
 }
 
 #[test]

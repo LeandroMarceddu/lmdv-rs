@@ -1431,6 +1431,8 @@ enum HtmlPiece<'a> {
     Table(HtmlTable),
     /// A `<details>` element, kept for its titled-card layout.
     Details(&'a HtmlNode),
+    /// A `<figcaption>` caption, styled as a small centered paragraph.
+    Figcaption(&'a HtmlNode),
 }
 
 impl HtmlPiece<'_> {
@@ -1441,6 +1443,12 @@ impl HtmlPiece<'_> {
             Self::Block(block) => block,
             Self::Table(table) => ExportBlock::Table(table.to_export_table()),
             Self::Details(node) => ExportBlock::Quote { callout: None, blocks: html_details_blocks(node, doc, labels) },
+            Self::Figcaption(node) => {
+                let mut runs = Vec::new();
+                html_runs_into(node, doc, RunStyle { em: true, ..RunStyle::default() }, &None, &mut runs);
+                trim_runs_edges(&mut runs);
+                ExportBlock::Para(runs)
+            }
         }
     }
 }
@@ -1472,7 +1480,19 @@ impl Writer<'_> {
             HtmlPiece::Block(block) => self.block(block, top),
             HtmlPiece::Table(table) => self.html_table(table),
             HtmlPiece::Details(node) => self.html_details(node),
+            HtmlPiece::Figcaption(node) => self.html_figcaption(node),
         }
+    }
+
+    /// A `<figcaption>`: a centered small muted caption paragraph.
+    fn html_figcaption(&mut self, node: &HtmlNode) {
+        let expression = self.html_expression(node);
+        let expression = expression.trim();
+        if expression.is_empty() {
+            return;
+        }
+        let _ = writeln!(self.out, "#align(center, emph(text(size: 9pt, fill: rgb(\"{MUTED}\"), {expression})))");
+        self.out.push('\n');
     }
 
     /// A raw HTML table.
@@ -1891,6 +1911,8 @@ fn html_is_block(tag: HtmlTag) -> bool {
         HtmlTag::Fragment
             | HtmlTag::Div
             | HtmlTag::P
+            | HtmlTag::Figure
+            | HtmlTag::Figcaption
             | HtmlTag::Details
             | HtmlTag::Blockquote
             | HtmlTag::Pre
@@ -1951,9 +1973,10 @@ fn html_child_pieces<'a>(
 /// The pieces of one block-level HTML node.
 fn html_node_pieces<'a>(node: &'a HtmlNode, doc: &ExportDoc, labels: &ExportLabels) -> Vec<HtmlPiece<'a>> {
     match node.tag {
-        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::Thead | HtmlTag::Tbody | HtmlTag::Tfoot => {
+        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::Thead | HtmlTag::Tbody | HtmlTag::Tfoot | HtmlTag::Figure => {
             html_pieces(node, doc, labels)
         }
+        HtmlTag::Figcaption => vec![HtmlPiece::Figcaption(node)],
         HtmlTag::P | HtmlTag::Li => html_paragraph_pieces(node, doc, false),
         HtmlTag::Summary => html_paragraph_pieces(node, doc, true),
         HtmlTag::Details => vec![HtmlPiece::Details(node)],

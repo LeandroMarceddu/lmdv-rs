@@ -1,28 +1,39 @@
-//! App-owned local media players for the reading surface.
+//! App-owned local media players and subtitle tracks for the reading surface.
 //!
 //! `lmdv-render` asks for a player by the source written in a block
 //! `<video>`/`<audio>`; this module owns what the app must add: resolution
 //! against the document folder under the same path policy links and images use
 //! (M-24–M-31, L-15), one cache per document, and the window waker that lets a
-//! clip's state change schedule a repaint.
+//! clip's state change schedule a repaint. Local `<track>` subtitles and
+//! captions are selected locally, loaded off the UI thread and cached per media
+//! source (M-28), with WebVTT and SRT parsing in [`subtitles`].
 //!
-//! Only local relative paths get a player. A scheme, a network spelling, a
-//! device path, an absolute path or a `..` that escapes the folder has none, so
-//! the renderer keeps its placeholder card and its “Open externally” chip.
-//! Resolution is pure path work: no stat, no open, no network, no `std::fs`.
+//! Only local relative paths get a player or a subtitle load. A scheme, a
+//! network spelling, a device path, an absolute path or a `..` that escapes the
+//! folder is refused, so the renderer keeps its placeholder card and its “Open
+//! externally” chip. Player resolution is pure path work: no stat, no open, no
+//! network, no `std::fs`. Subtitle workers read through
+//! [`lmdv_io::PathPolicy::read_asset`] with a 2 MiB cap and never touch the UI
+//! thread.
 //!
-//! On non-Linux targets no player is ever created: Windows and macOS keep that
-//! same placeholder. `macos-media` and `web-video` are deliberately not
-//! involved. Playback itself needs GStreamer at runtime on Linux; it is never
-//! touched here — `rune::Player` only records intent until a frame draws it.
+//! Players are created on Linux, Windows and macOS through Rune's media
+//! features (`macos-media`, `windows-media`; GStreamer at runtime on Linux,
+//! Media Foundation/WASAPI on Windows, AVFoundation on macOS). `rune::Player`
+//! only records intent until a frame draws it; Windows/macOS playback runtime
+//! verification remains manual.
+
+mod subtitles;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
-use lmdv_render::{MediaKind, MediaResolver};
+use lmdv_render::{MediaKind, MediaResolver, SubtitleTrack};
 use rune::{Player, Waker};
+
+use self::subtitles::ParsedTrack;
 
 /// The player operations the cache performs on teardown and setup.
 ///
@@ -106,8 +117,12 @@ pub(crate) fn resolve_local_src(base: &Path, src: &str) -> Option<PathBuf> {
 }
 
 /// Creates the real player for an already-checked local path.
-#[cfg(target_os = "linux")]
-fn create_player(path: &Path, kind: MediaKind) -> Option<Player> {
+///
+/// Rune's `macos-media` and `windows-media` features back the same
+/// `Player::file`/`Player::audio` constructors as Linux; constructing a player
+/// records its source and intent until a frame draws it. Unsupported stills
+/// kinds make no player.
+pub(crate) fn create_player(path: &Path, kind: MediaKind) -> Option<Player> {
     match kind {
         MediaKind::Video => Some(Player::file(path)),
         MediaKind::Audio => Some(Player::audio(path.to_path_buf())),
@@ -115,13 +130,61 @@ fn create_player(path: &Path, kind: MediaKind) -> Option<Player> {
     }
 }
 
-/// Non-Linux never creates a player; the renderer keeps its placeholder.
-#[cfg(not(target_os = "linux"))]
-fn create_player(_path: &Path, _kind: MediaKind) -> Option<Player> {
-    None
+/// One finished subtitle load sent from a worker to the UI cache.
+struct SubtitleLoad {
+    path: PathBuf,
+    track: Option<ParsedTrack>,
 }
 
-/// One document's media players, shared by every clone of this cache.
+/// The load state of one media source's selected subtitle track.
+enum TrackState {
+    /// A worker owns the read/parse and will answer on `rx` then wake.
+    Loading { rx: Receiver<SubtitleLoad> },
+    /// Parsed cues ready for active-cue selection.
+    Loaded(ParsedTrack),
+    /// Missing, unreadable, invalid or caps exceeded: ignored silently.
+    Failed,
+}
+
+struct TrackEntry {
+    path: PathBuf,
+    state: TrackState,
+}
+
+/// Parsed tracks keyed by the media element's source spelling.
+#[derive(Default)]
+struct SubtitleCache {
+    entries: HashMap<String, TrackEntry>,
+}
+
+impl SubtitleCache {
+    /// Collects finished worker answers. The worker's waker already scheduled
+    /// the frame that calls this; a loading entry drains once no more frames
+    /// are needed.
+    fn drain(&mut self) {
+        for entry in self.entries.values_mut() {
+            let state = std::mem::replace(&mut entry.state, TrackState::Failed);
+            let next = match state {
+                TrackState::Loading { rx } => match rx.try_recv() {
+                    Ok(load) => {
+                        if load.path != entry.path {
+                            TrackState::Failed
+                        } else {
+                            load.track.map_or(TrackState::Failed, TrackState::Loaded)
+                        }
+                    }
+                    Err(TryRecvError::Empty) => TrackState::Loading { rx },
+                    Err(TryRecvError::Disconnected) => TrackState::Failed,
+                },
+                other => other,
+            };
+            entry.state = next;
+        }
+    }
+}
+
+/// One document's media players and subtitle tracks, shared by every clone of
+/// this cache.
 ///
 /// The default player type is `rune::Player`, so the production shape is
 /// `Rc<RefCell<HashMap<String, rune::Player>>>`, keyed by the resolved absolute
@@ -131,11 +194,18 @@ pub struct AppMedia<P = Player> {
     players: Rc<RefCell<HashMap<String, P>>>,
     factory: PlayerFactory<P>,
     waker: RefCell<Option<Waker>>,
+    subtitles: RefCell<SubtitleCache>,
+    #[cfg(test)]
+    subtitle_spawns: std::cell::Cell<usize>,
 }
 
 impl<P> std::fmt::Debug for AppMedia<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppMedia").field("base", &self.base).field("players", &self.players.borrow().len()).finish()
+        f.debug_struct("AppMedia")
+            .field("base", &self.base)
+            .field("players", &self.players.borrow().len())
+            .field("subtitles", &self.subtitles.borrow().entries.len())
+            .finish()
     }
 }
 
@@ -158,13 +228,15 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
             players: Rc::new(RefCell::new(HashMap::new())),
             factory: Box::new(factory),
             waker: RefCell::new(None),
+            subtitles: RefCell::new(SubtitleCache::default()),
+            #[cfg(test)]
+            subtitle_spawns: std::cell::Cell::new(0),
         }
     }
 
     /// The player for `src`, reusing the one already made for the same file.
     pub(crate) fn resolve(&self, src: &str, kind: MediaKind) -> Option<P> {
-        // Windows/macOS keep the placeholder and its Open externally chip.
-        if !cfg!(target_os = "linux") || !matches!(kind, MediaKind::Video | MediaKind::Audio) {
+        if !matches!(kind, MediaKind::Video | MediaKind::Audio) {
             return None;
         }
         let path = resolve_local_src(&self.base, src)?;
@@ -180,7 +252,8 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
         Some(player)
     }
 
-    /// Attaches `waker` to every cached player and to every player made later.
+    /// Attaches `waker` to every cached player and to every player made later;
+    /// subtitle workers also capture it when a load starts.
     pub fn set_waker(&self, waker: Waker) {
         *self.waker.borrow_mut() = Some(waker.clone());
         for player in self.players.borrow().values() {
@@ -198,10 +271,79 @@ impl<P: PlayerOps + 'static> AppMedia<P> {
             player.seek(0.0);
         }
     }
+
+    /// Starts loading the selected local track for `media_src` when it is not
+    /// already cached or in flight. Called by the renderer each frame.
+    ///
+    /// Selection prefers a `default` subtitle/caption track, else the first
+    /// eligible one; non-local sources and other kinds are ignored. A source
+    /// whose path already failed is not retried every frame, and a loaded
+    /// track is never re-read while its path is selected.
+    pub(crate) fn update_subtitle_tracks(&self, media_src: &str, tracks: &[SubtitleTrack]) {
+        let mut cache = self.subtitles.borrow_mut();
+        cache.drain();
+        let Some(path) = subtitles::select_track(&self.base, tracks) else {
+            cache.entries.remove(media_src);
+            return;
+        };
+        if cache.entries.get(media_src).is_some_and(|entry| entry.path == path) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        cache
+            .entries
+            .insert(media_src.to_owned(), TrackEntry { path: path.clone(), state: TrackState::Loading { rx } });
+        let base = self.base.clone();
+        let worker_path = path.clone();
+        let waker = self.waker.borrow().clone();
+        #[cfg(test)]
+        self.subtitle_spawns.set(self.subtitle_spawns.get() + 1);
+        let spawned = rune::task::spawn("lmdv-subtitle-load", move || {
+            let track = subtitles::read_and_parse(&base, &worker_path);
+            let loaded = SubtitleLoad { path: worker_path, track };
+            if tx.send(loaded).is_ok()
+                && let Some(waker) = waker
+            {
+                waker();
+            }
+        });
+        if spawned.is_err()
+            && let Some(entry) = cache.entries.get_mut(media_src)
+        {
+            entry.state = TrackState::Failed;
+        }
+    }
+
+    /// The active cue texts for `media_src` at `time_secs`, draining a
+    /// finished worker load first; empty while loading, failed or between cues.
+    pub(crate) fn active_subtitle_lines(&self, media_src: &str, time_secs: f64) -> Vec<String> {
+        let mut cache = self.subtitles.borrow_mut();
+        cache.drain();
+        cache.entries.get(media_src).map_or_else(Vec::new, |entry| match &entry.state {
+            TrackState::Loaded(track) => track.active_lines(time_secs),
+            TrackState::Loading { .. } | TrackState::Failed => Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+impl<P: PlayerOps + 'static> AppMedia<P> {
+    /// How many subtitle worker loads this cache has attempted.
+    pub(crate) fn subtitle_spawn_count(&self) -> usize {
+        self.subtitle_spawns.get()
+    }
 }
 
 impl MediaResolver for AppMedia<Player> {
     fn player(&self, src: &str, kind: MediaKind) -> Option<Player> {
         self.resolve(src, kind)
+    }
+
+    fn set_subtitle_tracks(&self, media_src: &str, tracks: &[SubtitleTrack]) {
+        self.update_subtitle_tracks(media_src, tracks);
+    }
+
+    fn active_subtitle(&self, media_src: &str, time_secs: f64) -> Vec<String> {
+        self.active_subtitle_lines(media_src, time_secs)
     }
 }

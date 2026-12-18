@@ -1822,6 +1822,7 @@ fn source_editor(
             .key("editor-source")
             .label(lmdv_i18n::t!("editor.markdownSource"))
             .caret(caret, caret_selection)
+            .multi_caret_click(rune::MultiCaretClick::Primary)
             .w_full()
             .spans(measured_spans)
             .on_edit(|state: &mut WindowState| state.active_editor_edit())
@@ -2049,6 +2050,7 @@ fn block_field_row(
     text_input(&block.edit, font)
         .label(lmdv_i18n::t!("editor.markdownBlock", "n" => index + 1))
         .caret(caret, selection)
+        .multi_caret_click(rune::MultiCaretClick::Primary)
         .w_full()
         .spans(spans)
         .pb(crate::block_ui::BLOCK_ROW_GAP)
@@ -2899,6 +2901,16 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
             .color(if find.matches.is_empty() { c.text_faint } else { c.text_muted })
             .min_w(38.0)
     };
+    let case = find_toggle_button(
+        "reader-find-case",
+        "Aa",
+        lmdv_i18n::t!("cm.matchCase"),
+        find.case_sensitive,
+        kit,
+        |state, tx| {
+            state.toggle_reader_find_case(tx);
+        },
+    );
     let whole = find_toggle_button(
         "reader-find-whole-word",
         "W",
@@ -2954,6 +2966,7 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
         .child(count)
         .child(previous)
         .child(next)
+        .child(case)
         .child(whole)
         .child(regex)
         .child(close)

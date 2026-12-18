@@ -4,6 +4,8 @@ name: CI
 # Windows is compile-checked in CI: its core runtime checklist was manually
 # confirmed (OI-155 fixed), but the 0.16 titlebar is runtime-unverified and
 # this workflow still does not run Windows runtime tests.
+# macOS is compile-checked in CI only: this workflow does not link, package or
+# run macOS GUI tests (release tarballs are built on GitHub's macOS runners).
 
 on:
   push:
@@ -77,6 +79,40 @@ jobs:
       - name: Workspace gate
         run: scripts/run-gates.sh
 
+      # The workspace gate's pdf_export tests already exercise qpdf/pdfinfo/
+      # pdftotext when the packages installed above are present. This named
+      # step makes the PDF validation explicit: the existing evidence test
+      # seam writes two deterministic PDFs, then qpdf --check, pdfinfo and
+      # pdftotext validate those fresh files.
+      - name: Validate exported PDFs (qpdf + poppler)
+        run: |
+          set -euo pipefail
+          pdf_dir="$RUNNER_TEMP/lmdv-pdf-validation"
+          rm -rf -- "$pdf_dir"
+          LMDV_PDF_EVIDENCE="$pdf_dir" \
+            cargo test -p lmdv-export --test pdf_export writes_the_two_evidence_pdfs_when_requested
+          mapfile -t pdfs < <(
+            LC_ALL=C find "$pdf_dir" -maxdepth 1 -type f -name '*.pdf' -print | LC_ALL=C sort
+          )
+          [ "${#pdfs[@]}" -eq 2 ] || {
+            echo "expected 2 generated PDFs in $pdf_dir, found ${#pdfs[@]}" >&2
+            exit 1
+          }
+          for pdf in "${pdfs[@]}"; do
+            qpdf --check "$pdf"
+            LC_ALL=C pdfinfo "$pdf" > "$RUNNER_TEMP/pdfinfo.txt"
+            grep -Eq '^Pages:[[:space:]]+[1-9][0-9]*[[:space:]]*$' "$RUNNER_TEMP/pdfinfo.txt"
+            grep -Eq '^Page size:.*\(A4\)' "$RUNNER_TEMP/pdfinfo.txt"
+            grep -Eq '^Tagged:[[:space:]]+yes[[:space:]]*$' "$RUNNER_TEMP/pdfinfo.txt"
+            LC_ALL=C pdftotext -layout "$pdf" "$RUNNER_TEMP/pdf-text.txt"
+            grep -q '[^[:space:]]' "$RUNNER_TEMP/pdf-text.txt"
+          done
+          LC_ALL=C pdftotext -layout "$pdf_dir/lmdv-p5-03-test-features.pdf" "$RUNNER_TEMP/features.txt"
+          grep -Fq 'Test document' "$RUNNER_TEMP/features.txt"
+          LC_ALL=C pdftotext -layout "$pdf_dir/lmdv-p5-03-commonmark-math.pdf" "$RUNNER_TEMP/math.txt"
+          grep -Fq 'Display math' "$RUNNER_TEMP/math.txt"
+          echo "validated ${#pdfs[@]} generated PDFs with qpdf --check, pdfinfo and pdftotext"
+
   windows:
     name: Windows compile check
     runs-on: windows-latest
@@ -102,5 +138,27 @@ jobs:
       # would additionally link the GUI binary (MSVC link + winres icon), which
       # has not been validated in CI; add it when Windows build/runtime checks
       # are gated in CI.
+      - name: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets
+
+  macos:
+    name: macOS compile check
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and check artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-check
+
+      # Compile check only: no macOS GUI tests, linking or runtime claim.
       - name: cargo check --workspace --all-targets
         run: cargo check --workspace --all-targets

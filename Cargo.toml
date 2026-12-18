@@ -25,6 +25,8 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     "bmp",
     "ico",
     "media",
+    "macos-media",
+    "windows-media",
     "wayland-csd-title",
     # Rune f22ab04 gates X11 behind a feature that is off with default-features = false.
     "x11",

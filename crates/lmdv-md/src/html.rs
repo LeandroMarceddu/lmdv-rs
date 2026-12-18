@@ -22,15 +22,32 @@ const FILTERED: &[&str] =
 /// Elements whose content is dropped entirely (§5.4).
 const DROPPED: &[&str] = &["script", "style", "iframe", "object", "embed", "noscript", "template"];
 
-/// SVG elements mapped to a native `Shape` (L-12 / OI-195). They are kept in
-/// the allowed tree as a marked `<span>` because the frozen `HtmlTag` enum has
-/// no geometry variants; the marker is an internal attribute, never a URL.
-const SVG_SHAPES: &[&str] = &["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "g"];
+/// SVG elements kept in the allowed tree as marked `<span>` nodes (L-12 /
+/// OI-195). The frozen `HtmlTag` enum has no geometry variants, so the marker
+/// is an internal attribute, never a URL. Definitions (`defs`, gradients,
+/// stops) stay in the tree for the renderer to resolve; they are never drawn
+/// directly.
+const SVG_ELEMENTS: &[&str] = &[
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "path",
+    "g",
+    "defs",
+    "use",
+    "lineargradient",
+    "radialgradient",
+    "stop",
+];
 pub(crate) const SVG_SHAPE_ATTR: &str = "data-lmdv-shape";
 
-/// Geometry and presentation attributes that may survive on an SVG shape.
-/// Event handlers, URLs other than `href`/`xlink:href`, and arbitrary style are
-/// still refused; long path/point lists are capped below.
+/// Geometry, paint and gradient-definition attributes that may survive on an
+/// SVG shape or definition. Event handlers, URLs other than local `#id`/SVG
+/// link references, and arbitrary style are refused; long path/point lists are
+/// capped below.
 const SVG_ATTRS: &[&str] = &[
     "x",
     "y",
@@ -41,6 +58,8 @@ const SVG_ATTRS: &[&str] = &[
     "cx",
     "cy",
     "r",
+    "fx",
+    "fy",
     "x1",
     "y1",
     "x2",
@@ -48,6 +67,9 @@ const SVG_ATTRS: &[&str] = &[
     "points",
     "d",
     "transform",
+    "gradienttransform",
+    "gradientunits",
+    "spreadmethod",
     "fill",
     "stroke",
     "stroke-width",
@@ -61,6 +83,10 @@ const SVG_ATTRS: &[&str] = &[
     "viewbox",
     "preserveaspectratio",
     "color",
+    "id",
+    "offset",
+    "stop-color",
+    "stop-opacity",
 ];
 
 /// Escape the `<` of GitHub-filtered tags.
@@ -165,11 +191,11 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
             // Inside `<svg>`, shapes keep their geometry and presentation
             // attributes in a marked span. The marker is internal and the same
             // URL policy as every other element still applies to `href`.
-            if in_svg && SVG_SHAPES.iter().any(|tag| tag.eq_ignore_ascii_case(&name.to_ascii_lowercase())) {
+            if in_svg && SVG_ELEMENTS.iter().any(|tag| tag.eq_ignore_ascii_case(&name.to_ascii_lowercase())) {
                 let shape = name.to_ascii_lowercase();
                 let mut kept = vec![(SVG_SHAPE_ATTR.to_owned(), shape.clone())];
-                kept.extend(filter_svg_attrs(raw_attrs));
-                let nested = matches!(shape.as_str(), "g" | "a");
+                kept.extend(filter_svg_attrs(&shape, raw_attrs));
+                let nested = matches!(shape.as_str(), "g" | "defs" | "lineargradient" | "radialgradient");
                 let children = convert_children_in(&node.children.borrow(), nested);
                 return vec![HtmlChild::Node(HtmlNode {
                     tag: HtmlTag::Span,
@@ -191,28 +217,81 @@ fn convert_node_in(node: &Handle, in_svg: bool) -> Vec<HtmlChild> {
 }
 
 /// The SVG subset's attribute filter. `href` follows the ordinary safe-URL
-/// policy, numbers and colours are bounded, and everything else is refused.
-fn filter_svg_attrs(attrs: Vec<(String, String)>) -> Vec<(String, String)> {
+/// policy for links, but `<use>` and gradient inheritance accept only local
+/// `#id` references. Numbers and colours are bounded, and everything else is
+/// refused.
+fn filter_svg_attrs(element: &str, attrs: Vec<(String, String)>) -> Vec<(String, String)> {
     let mut kept = Vec::new();
     for (name, value) in attrs {
         let name = name.to_ascii_lowercase();
         if name == "href" || name == "xlink:href" {
-            let name = if name == "xlink:href" { "href".to_owned() } else { name };
-            if let Some(url) = sanitize_url(HtmlTag::Svg, &name, &value) {
-                kept.push((name, url));
+            let local_element = matches!(element, "use" | "lineargradient" | "radialgradient");
+            let url = if local_element { filter_local_ref(&value) } else { sanitize_url(HtmlTag::Svg, "href", &value) };
+            if let Some(url) = url {
+                kept.push(("href".to_owned(), url));
+            }
+            continue;
+        }
+        if name == "id" {
+            let value = value.trim();
+            if !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control) {
+                kept.push(("id".to_owned(), value.to_owned()));
             }
             continue;
         }
         if !SVG_ATTRS.contains(&name.as_str()) {
             continue;
         }
-        let cap = if matches!(name.as_str(), "d" | "points") { 4096 } else { 128 };
-        if value.len() > cap {
+        let cap = match name.as_str() {
+            "d" | "points" => 4096,
+            "gradienttransform" => 256,
+            _ => 128,
+        };
+        if value.len() > cap || value.chars().any(|ch| ch.is_control() && !ch.is_whitespace()) {
+            continue;
+        }
+        if matches!(name.as_str(), "fill" | "stroke" | "stop-color") && !safe_svg_paint(&value) {
             continue;
         }
         kept.push((name, value));
     }
     kept
+}
+
+/// Paint values may be plain colours or local `url(#id)` paint servers;
+/// script schemes and external paint URLs never survive the filter.
+fn safe_svg_paint(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("javascript:") || lower.contains("vbscript:") || lower.contains("data:") {
+        return false;
+    }
+    let mut rest = lower.as_str();
+    while let Some(at) = rest.find("url(") {
+        let after = &rest[at + 4..];
+        let inner = after.split(')').next().unwrap_or(after).trim().trim_matches(|ch| ch == '"' || ch == '\'');
+        if !inner.starts_with('#')
+            || inner.len() < 2
+            || inner.len() > 129
+            || inner.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+        {
+            return false;
+        }
+        rest = after;
+    }
+    true
+}
+
+/// A local SVG fragment reference (`#id`) for `<use>` and gradient `href`
+/// inheritance. External URLs, script schemes and empty ids are refused.
+fn filter_local_ref(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.len() < 2 || value.len() > 129 || !value.starts_with('#') {
+        return None;
+    }
+    if value[1..].chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        return None;
+    }
+    Some(value.to_owned())
 }
 
 /// Map a tag name to the allowlist.
@@ -229,6 +308,8 @@ pub(crate) fn allowed_tag(name: &str) -> Option<HtmlTag> {
         "details" => HtmlTag::Details,
         "div" => HtmlTag::Div,
         "em" => HtmlTag::Em,
+        "figcaption" => HtmlTag::Figcaption,
+        "figure" => HtmlTag::Figure,
         "i" => HtmlTag::I,
         "img" => HtmlTag::Img,
         "ins" => HtmlTag::Ins,
@@ -290,6 +371,7 @@ pub(crate) fn filter_attrs(
         "kind",
         "srclang",
         "label",
+        "default",
         "id",
         "class",
         "usemap",

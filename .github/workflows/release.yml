@@ -3,8 +3,11 @@ name: Release
 # Cutting a `v*` tag publishes the Linux AppImage + raw binary, the Windows
 # installer + raw binary, and macOS tarballs for Apple silicon and Intel. The
 # macOS binaries are built on GitHub's Mac runners. CI only compile-checks
-# Windows (its core runtime checklist was manually confirmed, OI-155 fixed);
-# the 0.16 titlebar and macOS runtime still need manual verification.
+# Windows and macOS (Windows' core runtime checklist was manually confirmed,
+# OI-155 fixed; the 0.16 titlebar and macOS runtime still need manual
+# verification). The Linux AppImage gets a detached GPG signature covered by
+# SHA256SUMS; Windows Authenticode signing is optional and enabled only when
+# its certificate secrets are configured.
 on:
   push:
     tags:
@@ -63,22 +66,36 @@ jobs:
 
       # linuxdeploy bundles the shared libraries and writes the AppImage. It is
       # itself an AppImage; GitHub runners have no FUSE, so the AppImage runtime
-      # is told to extract itself before running.
-      - name: Download linuxdeploy
+      # is told to extract itself before running. Both tools are pinned by
+      # immutable tag + SHA256; a mismatch fails the release.
+      - name: Download pinned Linux packaging tools
+        env:
+          LINUXDEPLOY_TAG: "${{ vars.LINUXDEPLOY_TAG || '1-alpha-20251107-1' }}"
+          LINUXDEPLOY_SHA256: "${{ vars.LINUXDEPLOY_SHA256 || 'c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d' }}"
+          APPIMAGE_RUNTIME_TAG: "${{ vars.APPIMAGE_RUNTIME_TAG || '20251108' }}"
+          APPIMAGE_RUNTIME_SHA256: "${{ vars.APPIMAGE_RUNTIME_SHA256 || '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' }}"
         run: |
+          set -euo pipefail
           mkdir -p tools
           curl -fL --retry 3 -o tools/linuxdeploy \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_TAG}/linuxdeploy-x86_64.AppImage"
+          printf '%s  %s\n' "$LINUXDEPLOY_SHA256" tools/linuxdeploy | sha256sum -c -
           chmod +x tools/linuxdeploy
+          curl -fL --retry 3 -o tools/runtime-x86_64 \
+            "https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_TAG}/runtime-x86_64"
+          printf '%s  %s\n' "$APPIMAGE_RUNTIME_SHA256" tools/runtime-x86_64 | sha256sum -c -
 
       - name: Build AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
+          set -euo pipefail
           export PATH="$PWD/tools:$PATH"
-          scripts/package-appimage.sh --no-build --app-version "${GITHUB_REF_NAME#v}"
+          scripts/package-appimage.sh --no-build \
+            --runtime-file "$PWD/tools/runtime-x86_64" \
+            --app-version "${GITHUB_REF_NAME#v}"
           # The script stages AppDir under dist/; it is not a release asset.
-          rm -rf dist/AppDir
+          rm -rf -- dist/AppDir
 
       - name: Add raw binary
         run: |
@@ -113,13 +130,17 @@ jobs:
         run: cargo build --release -p lmdv --locked
 
       - name: Install NSIS
-        run: choco install nsis --no-progress -y
+        run: choco install nsis --version=3.13.0 --allow-downgrade --no-progress -y
 
       - name: Build installer
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $version = $env:GITHUB_REF_NAME -replace '^v',''
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $sourceExe = Join-Path $PWD 'target\release\lmdv.exe'
+          $icon = Join-Path $PWD 'assets\lmdv.ico'
+          $outDir = Join-Path $PWD 'dist'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           if (-not (Test-Path $makensis)) {
             $makensis = Join-Path $env:ProgramFiles 'NSIS\makensis.exe'
@@ -127,11 +148,15 @@ jobs:
           if (-not (Test-Path $makensis)) {
             throw "NSIS makensis.exe was not found after choco install"
           }
-          & $makensis /DVERSION=$version `
-            /DSOURCE="$PWD\target\release\lmdv.exe" `
-            /DICON="$PWD\assets\lmdv.ico" `
-            /DOUTDIR="$PWD\dist" `
-            packaging\windows\lmdv.nsi
+          $makensisArgs = @(
+            "/DVERSION=$version",
+            "/DSOURCE=$sourceExe",
+            "/DICON=$icon",
+            "/DOUTDIR=$outDir",
+            "packaging\windows\lmdv.nsi"
+          )
+          & $makensis @makensisArgs
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
       - name: Stage raw Windows binary
         shell: pwsh
@@ -139,6 +164,69 @@ jobs:
           $version = $env:GITHUB_REF_NAME -replace '^v',''
           Copy-Item -Path target\release\lmdv.exe `
             -Destination "dist\lmdv-${version}-windows-x86_64.exe"
+
+      # Optional Authenticode signing. Both secrets must be present; otherwise
+      # this step logs a skip line and succeeds. The decoded PFX is restricted
+      # to the current user and removed in finally; secrets/PFX are never logged.
+      - name: Sign Windows binaries (optional Authenticode)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: "${{ secrets.WINDOWS_CERT_PFX_BASE64 }}"
+          WINDOWS_CERT_PASSWORD: "${{ secrets.WINDOWS_CERT_PASSWORD }}"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PFX_BASE64) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
+            Write-Host 'Skipping Authenticode signing: WINDOWS_CERT_PFX_BASE64 and/or WINDOWS_CERT_PASSWORD are not configured.'
+            exit 0
+          }
+          $version = $env:GITHUB_REF_NAME -replace '^v',''
+          $targets = @(
+            (Join-Path $PWD "dist\lmdv-$version-installer.exe"),
+            (Join-Path $PWD "dist\lmdv-$version-windows-x86_64.exe")
+          )
+          foreach ($target in $targets) {
+            if (-not (Test-Path -LiteralPath $target)) { throw "missing Windows release asset: $target" }
+          }
+          $signtool = @(Get-Command signtool.exe -ErrorAction SilentlyContinue)
+          if ($signtool.Count -gt 0) {
+            $signtool = $signtool[0].Source
+          } else {
+            $signtool = $null
+          }
+          if (-not $signtool) {
+            $sdkRoots = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'),
+              (Join-Path $env:ProgramFiles 'Windows Kits\10\bin')
+            ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+            $signtool = Get-ChildItem -Path $sdkRoots -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $signtool) { throw 'signtool.exe was not found in the Windows SDK' }
+          $pfx = Join-Path $env:RUNNER_TEMP ("lmdv-authenticode-{0}.pfx" -f [guid]::NewGuid().ToString('N'))
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+            $acl = Get-Acl -LiteralPath $pfx
+            $acl.SetAccessRuleProtection($true, $false)
+            $rule = [Security.AccessControl.FileSystemAccessRule]::new($identity, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.AccessControlType]::Allow)
+            $acl.AddAccessRule($rule)
+            Set-Acl -LiteralPath $pfx -AclObject $acl
+            foreach ($target in $targets) {
+              & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
+                /tr http://timestamp.digicert.com /td SHA256 $target
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target (exit $LASTEXITCODE)" }
+              & $signtool verify /pa /v $target
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $target (exit $LASTEXITCODE)" }
+            }
+          } finally {
+            if (Test-Path -LiteralPath $pfx) {
+              Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item Env:WINDOWS_CERT_PFX_BASE64 -ErrorAction SilentlyContinue
+            Remove-Item Env:WINDOWS_CERT_PASSWORD -ErrorAction SilentlyContinue
+          }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -211,6 +299,38 @@ jobs:
       - name: Stage release key
         run: cp packaging/lmdv-release-key.asc dist/
 
+      # Sign the Linux AppImage with the same release GPG key used for
+      # SHA256SUMS.asc. This runs before Generate SHA256SUMS so the detached
+      # AppImage.asc is itself covered by SHA256SUMS and published as an asset.
+      - name: Sign Linux AppImage
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.LMDV_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.LMDV_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ] || [ -z "${GPG_PASSPHRASE:-}" ]; then
+            echo "::error::release signing secrets LMDV_GPG_PRIVATE_KEY/LMDV_GPG_PASSPHRASE are missing"
+            exit 1
+          fi
+          shopt -s nullglob
+          appimages=(dist/*.AppImage)
+          [ "${#appimages[@]}" -eq 1 ] || {
+            echo "::error::expected exactly one dist/*.AppImage for signing, found ${#appimages[@]}"
+            exit 1
+          }
+          appimage="${appimages[0]}"
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          chmod 700 "$GNUPGHOME"
+          (umask 077 && printf '%s\n' "$GPG_PRIVATE_KEY" > "$GNUPGHOME/private.asc")
+          gpg --batch --import "$GNUPGHOME/private.asc"
+          (umask 077 && printf '%s' "$GPG_PASSPHRASE" > "$GNUPGHOME/passphrase")
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" \
+            --armor --detach-sign --output "${appimage}.asc" "$appimage"
+          gpg --batch --verify "${appimage}.asc" "$appimage"
+          gpg --batch --list-keys
+          echo "signed ${appimage} -> ${appimage}.asc"
+
       # One checksum file covering every published asset, signed below with the
       # dedicated release key (OI-153). The signature is over SHA256SUMS; the
       # key itself is also an asset.
@@ -244,10 +364,9 @@ jobs:
           export GNUPGHOME="$(mktemp -d)"
           trap 'rm -rf "$GNUPGHOME"' EXIT
           chmod 700 "$GNUPGHOME"
-          printf '%s\n' "$GPG_PRIVATE_KEY" > "$GNUPGHOME/private.asc"
+          (umask 077 && printf '%s\n' "$GPG_PRIVATE_KEY" > "$GNUPGHOME/private.asc")
           gpg --batch --import "$GNUPGHOME/private.asc"
-          printf '%s' "$GPG_PASSPHRASE" > "$GNUPGHOME/passphrase"
-          chmod 600 "$GNUPGHOME/passphrase"
+          (umask 077 && printf '%s' "$GPG_PASSPHRASE" > "$GNUPGHOME/passphrase")
           gpg --batch --yes --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphrase" \
             --armor --detach-sign --output dist/SHA256SUMS.asc dist/SHA256SUMS
           gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS

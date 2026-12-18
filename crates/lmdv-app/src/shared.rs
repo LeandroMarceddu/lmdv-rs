@@ -218,6 +218,10 @@ pub enum SpellDiscovery {
 struct SpellRuntime {
     discovery: SpellDiscovery,
     dictionary: Option<Arc<Spell>>,
+    /// Bumped whenever a runtime import forgets the dictionary; every window
+    /// drops its cached spelling ranges and in-flight check when it sees the
+    /// new value.
+    generation: u64,
     discovery_generation: u64,
     load_generation: u64,
     loading: bool,
@@ -497,6 +501,36 @@ impl AppShared {
     /// The loaded dictionary, shared by every window.
     pub fn spell_dictionary(&self) -> Option<Arc<Spell>> {
         self.spell.borrow().dictionary.clone()
+    }
+
+    /// The current shared dictionary generation, used by each window to drop
+    /// its cached ranges when the dictionary is forgotten.
+    pub fn spell_generation(&self) -> u64 {
+        self.spell.borrow().generation
+    }
+
+    /// Forgets the discovered and loaded dictionary and invalidates every
+    /// in-flight discovery, load and check answer, returning the new
+    /// generation. The next editor poll scans the folders again (used after a
+    /// dictionary was imported into the app's data folder).
+    ///
+    /// Every open window is asked to redraw so each one drops its cached
+    /// spelling ranges and joins the new scan promptly.
+    pub fn reset_spell(&self) -> u64 {
+        let generation = {
+            let mut spell = self.spell.borrow_mut();
+            spell.generation = spell.generation.wrapping_add(1);
+            spell.discovery = SpellDiscovery::Unknown;
+            spell.dictionary = None;
+            spell.loading = false;
+            spell.discovery_started = None;
+            spell.load_started = None;
+            spell.discovery_generation = spell.discovery_generation.wrapping_add(1);
+            spell.load_generation = spell.load_generation.wrapping_add(1);
+            spell.generation
+        };
+        self.announce_prefs_changed();
+        generation
     }
 
     /// Starts one dictionary load, if a dictionary exists and none is loading.
@@ -2296,6 +2330,36 @@ mod tests {
         assert!(shared.finish_spell_discovery(generation, Some(spell_fixture())));
         assert_eq!(shared.spell_availability().map(|found| found.language().to_owned()).as_deref(), Some("en_US"));
         assert!(shared.begin_spell_discovery().is_none(), "the scan is done for this launch");
+    }
+
+    #[test]
+    fn resetting_spell_drops_loaded_and_in_flight_answers() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        let discovery = shared.begin_spell_discovery().expect("the first scan");
+        shared.seed_spell(Some(spell_fixture()), None);
+        let load = shared.begin_spell_load().expect("the load");
+        let old_generation = shared.spell_generation();
+        let generation = shared.reset_spell();
+        assert_ne!(generation, old_generation);
+        assert_eq!(shared.spell_generation(), generation);
+        assert_eq!(shared.spell_discovery(), SpellDiscovery::Unknown);
+        assert!(shared.spell_availability().is_none());
+        assert!(shared.spell_dictionary().is_none());
+        assert!(!shared.finish_spell_load(load, None), "an old load answer is dropped");
+
+        let rescan = shared.begin_spell_discovery().expect("the reset asks for a new scan");
+        assert_ne!(rescan, discovery, "the scan generation moved past the old one");
+        assert!(!shared.finish_spell_discovery(discovery, Some(spell_fixture())), "the old scan answer is dropped");
+        assert!(shared.finish_spell_discovery(rescan, Some(spell_fixture())));
+        assert_eq!(shared.spell_availability().map(|found| found.language().to_owned()).as_deref(), Some("en_US"));
+
+        let dictionary = Arc::new(Spell::open(&spell_fixture().files).expect("the fixture dictionary parses"));
+        let new_load = shared.begin_spell_load().expect("the new load");
+        assert_ne!(new_load, load, "the load generation moved past the old one");
+        assert!(!shared.finish_spell_load(load, Some(dictionary.clone())), "the old load cannot apply");
+        assert!(shared.finish_spell_load(new_load, Some(dictionary)));
+        assert!(shared.spell_dictionary().is_some());
     }
 
     #[test]

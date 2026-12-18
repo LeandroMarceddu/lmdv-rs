@@ -27,7 +27,7 @@ a fork of Rune's renderer into memoized Rune elements.
 
 | # | Decision | Alternative rejected | Why |
 |---|---|---|---|
-| D1 | **Vendor the whole Rune workspace** at the pinned rev under `vendor/rune/` and depend on it by path. | Git dependency plus a patch of one crate. | Rune's crates depend on sibling crates by path; patching the text system means owning the whole tree anyway. It also makes the build reproducible offline. |
+| D1 | **Vendor the whole Rune workspace** at the pinned rev under `vendor/rune/` and depend on it by path. | Git dependency plus a patch of one crate. | Rune's crates depend on sibling crates by path; patching the text system means owning the whole tree anyway. It also makes the build work offline. |
 | D2 | **Patch Rune for the five things the app cannot work around**: inline image/rise in text, native-close veto, a small text hit/selection helper, optional window theme, and (deferred) Linux client-side frame. | App-side hacks. | Inline math, unsaved-close confirmation, and click-to-source are product requirements, not polish. A 100–400 line patch is cheaper than a second text engine. |
 | D3 | **Fork `rune-kit`'s Markdown module into two crates**: `lmdv-md` (parser/model, no Rune) and `lmdv-render` (renderer, Rune). Do not use `rune-kit::markdown` in production. | Depend on `rune-kit::markdown` and preprocess. | Footnotes, callouts, front matter, heading IDs, `[TOC]`, HTML subset, math, sticky table headers, and source maps are parser/renderer changes, not decorations. Preprocessing would be a pile of fragile rewrites. |
 | D4 | **Shared canonical document buffer** in a process-wide `Rc<RefCell<…>>` registry; each tab owns only its view state. One **editor lease** per document. | One independent buffer per tab (baseline), or `Arc<Mutex>` everywhere. | The user explicitly wants safe sharing. The UI is single-threaded, so `Rc` is correct; a lease avoids cross-window undo/merge. `Arc<Mutex>` would add poisoning and UI stalls for no benefit. |
@@ -1060,8 +1060,10 @@ controls, loop, muted, preload, kind, srclang, label, class` (class only for
 `command*`, `interestfor`, `srcset` unless parsed by our own candidate parser. For unknown tags, keep their
 children as text; for `script/style/iframe/object/embed/noscript`, drop the element and its content.
 `<details>` state lives in `TabView.details_open` keyed by block path + element index. `<video>/<audio>` on
-Linux play local files inline through Rune's `Player` (#5324); a failed or non-local source keeps the
-poster/audio card with an “Open externally” action. `<track>` subtitles remain a documented gap.
+Linux, Windows and macOS play local files inline through Rune's native `Player` backends (#5324;
+Linux is runtime-validated, Windows/macOS runtime verification is manual); a failed or non-local
+source keeps the poster/audio card with an “Open externally” action. Local `<track>` WebVTT/SRT
+subtitles are parsed app-side and rendered with the active video/audio player.
 
 **Autolinks.** Apply a small `linkify` pass to plain text runs (not code/math/HTML): `http://`, `https://`,
 `www.` with the specified boundary rules (not inside a path or longer host), plus `<mail@x>` from pulldown.
@@ -1314,8 +1316,9 @@ Implemented via upstream Rune `TextEdit` multi-caret; there is no local Rune pat
 model. `Ctrl+D` selects the word at the caret, then adds the next occurrence selection on further presses;
 `Ctrl+Alt+↑/↓` add carets above/below the edge caret, in the active field (active block in block mode).
 Rune paints the carets and applies typing, Backspace/Delete, paste, copy/cut and undo/redo across the caret
-set; lmdv forwards the keys and reveals the primary selection. Modifier-click multi-caret
-(`El::multi_caret_click`) is not wired.
+set; lmdv forwards the keys and reveals the primary selection. Source and block-mode fields also set
+`multi_caret_click(MultiCaretClick::Primary)`, so Ctrl/Cmd+click adds a caret; fields outside the editor stay
+single-caret.
 
 ### 6.7 Spellcheck
 
@@ -1325,7 +1328,9 @@ set; lmdv forwards the keys and reveals the primary selection. Modifier-click mu
   ranges with underline spans in both editor modes. Suggestions are appended to Rune's built-in field menu
   (OI-174 fixed).
 - Toggle is `editor.spellcheck` (stored in `prefs.json`; OI-175 accepted-gap); hide the switch when no
-  dictionary is available. Locale is chosen at first scan with English fallback.
+  dictionary is available. Locale is chosen at first scan with English fallback. Settings always shows a
+  dictionary row: choosing a `.dic` with a sibling `.aff` imports the pair on a worker into the app data
+  folder, resets discovery through the shared spell generation, and refreshes every window live.
 - Do not block typing on the checker.
 
 ### 6.8 Drafts, save, line endings, conflicts
@@ -2080,8 +2085,8 @@ New implementation-specific rows (mark `substitute`/`gap`):
 - `T-SHARED` shared canonical buffer + edit lease (substitute for independent window buffers).
 - `W-CSD` own 32 pt titlebar (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame (fallback).
 - `D-CROSS` cross-window tab drag X11; Wayland menu fallback (substitute).
-- `L-MEDIA` local video/audio plays inline on Linux via Rune `Player`; non-local/failed keeps Open externally (subtitles gap).
-- `E-MULTI` multi-caret via upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` in the active field; modifier-click not wired) (done).
+- `L-MEDIA` local video/audio plays inline on Linux/Windows/macOS via Rune `Player` backends with app-side `<track>` WebVTT/SRT subtitles; non-local/failed keeps Open externally.
+- `E-MULTI` multi-caret via upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓`, Ctrl/Cmd+click in the active field) (done).
 - `E-SPELL` Linux spellcheck via `spellbook` with field-menu suggestions (implemented; substitute for WebView2).
 - `X-SVG` static Mermaid SVG via upstream `render_svg`/`Drawing::to_svg`; exports embed SVG/PNG, lightbox PNG-only (V-08 SVG copy/save open).
 - `S-RECENT` no Windows jump list; optional XDG recent-manager integration (gap).

@@ -72,7 +72,9 @@ pub use snapshots::{
     list as list_snapshots, load as load_snapshot, record as record_snapshot, snapshot_dir,
 };
 pub use time::{LocalCivil, local_civil_date, local_time_of_day, time_of_day_at};
-pub use tree::{SearchHit, TreeEntry, TreeError, TreeListing, is_markdown_name, list_tree, search_tree};
+pub use tree::{
+    SearchHit, TreeEntry, TreeError, TreeListing, is_markdown_name, list_tree, list_tree_capped, search_tree,
+};
 pub use write::{SaveOutcome, WriteError, save_document};
 
 /// Opens `path` with the desktop's handler.

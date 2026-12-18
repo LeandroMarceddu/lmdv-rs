@@ -8,15 +8,18 @@
 //! Block media uses an optional caller-supplied player ([`crate::MediaResolver`]):
 //! a resolved, non-failed player draws as a native Rune `Player`; without one,
 //! or on `PlayerState::Failed`, a card naming the source keeps the
-//! “Open externally” action (M-27). `<track>` subtitles stay a substitute.
+//! “Open externally” action (M-27). Subtitle and caption `<track>` children are
+//! collected for the resolver, and active cue text is drawn below the native
+//! video frame (M-28).
 
+use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use lmdv_md::{
     Align, HtmlChild, HtmlNode, HtmlTag, ImageBlock, Inline, InlineLink, InlineObject, InlineObjectKind, InlineSpan,
     InlineStyle, SrcSetCandidate, Table,
 };
-use rune::shape::{FillRule, LineCap, Path, Shape, SvgPathSink, parse_svg_path};
+use rune::shape::{FillRule, Gradient, LineCap, LineJoin, Path, Shape, StrokeStyle, SvgPathSink, parse_svg_path};
 use rune::{Color, El, col, el, row, text};
 
 use crate::block::Renderer;
@@ -28,6 +31,8 @@ impl Renderer<'_> {
         let key = self.doc.block_key(block).map(|_| "html".to_owned()).unwrap_or_else(|| format!("html-{block}"));
         match node.tag {
             HtmlTag::Fragment | HtmlTag::Div | HtmlTag::P => self.html_children(node, &key, block),
+            HtmlTag::Figure => self.html_figure(node, block),
+            HtmlTag::Figcaption => self.html_figcaption(node),
             HtmlTag::Details => self.html_details(node, &key),
             HtmlTag::Table => self.html_table(node),
             HtmlTag::Ul | HtmlTag::Ol => self.html_list(node),
@@ -47,6 +52,36 @@ impl Renderer<'_> {
                 self.inline(&inline, InlineOptions::new(self.theme.body, self.theme.text))
             }
         }
+    }
+
+    /// `<figure>`: a block container for its image/content and the caption
+    /// `<figcaption>`. The caption names the figure in the accessibility tree.
+    fn html_figure(&self, node: &HtmlNode, block: usize) -> El {
+        let caption = node.children.iter().find_map(|child| match child {
+            HtmlChild::Node(child) if child.tag == HtmlTag::Figcaption => {
+                let text = child.text().split_whitespace().collect::<Vec<_>>().join(" ");
+                (!text.is_empty()).then_some(text)
+            }
+            _ => None,
+        });
+        let mut figure = col().key("figure").role("figure").w_full();
+        if let Some(label) = caption {
+            figure = figure.label(label);
+        }
+        figure.child(self.html_children(node, "figure-body", block))
+    }
+
+    /// `<figcaption>`: its inline content as a small, muted caption.
+    fn html_figcaption(&self, node: &HtmlNode) -> El {
+        let inline = self.inline_from_node(node);
+        if inline.is_empty() {
+            return col().key("caption").w_full().h(0.0);
+        }
+        col()
+            .key("caption")
+            .w_full()
+            .pt(4.0)
+            .child(self.inline(&inline, InlineOptions::new(self.theme.small, self.theme.muted)))
     }
 
     /// Children in order: runs of inline content become one paragraph, block
@@ -371,12 +406,15 @@ impl Renderer<'_> {
         let poster = node.attr("poster").unwrap_or_default();
         let label = if src.is_empty() { format!("<{kind}>") } else { src.to_owned() };
         let media_kind = if kind == "video" { crate::MediaKind::Video } else { crate::MediaKind::Audio };
+        let tracks = subtitle_tracks(node);
+        self.opts.media.set_subtitle_tracks(src, &tracks);
         let player = self.opts.media.player(src, media_kind);
         let decision = playback_decision(player.as_ref().map(|player| player.state()));
         if decision == PlaybackDecision::Play
             && let Some(player) = player
         {
-            return self.native_media_card(src, kind, &label, poster, player.natural_size(), |frame| {
+            let subtitles = self.opts.media.active_subtitle(src, player.time());
+            return self.native_media_card(src, kind, &label, poster, player.natural_size(), &subtitles, |frame| {
                 frame.video(&player, rune::SurfaceFit::Fit)
             });
         }
@@ -411,11 +449,13 @@ impl Renderer<'_> {
     }
 
     /// The native-player branch: an aspect-ratio box keyed stably from `src`,
-    /// with the same external-open chip and poster note as the placeholder.
+    /// with the same external-open chip and poster note as the placeholder,
+    /// plus the active subtitle cue text directly below the frame when present.
     ///
     /// `attach` places the player into the sized box (`El::video` in
-    /// [`Self::html_media`]); keeping it a closure lets the box, key and chip
-    /// be tested without constructing a `rune::Player`.
+    /// [`Self::html_media`]); keeping it a closure lets the box, key, chip and
+    /// cue element be tested without constructing a `rune::Player`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn native_media_card(
         &self,
         src: &str,
@@ -423,6 +463,7 @@ impl Renderer<'_> {
         label: &str,
         poster: &str,
         natural: Option<(u32, u32)>,
+        subtitles: &[String],
         attach: impl FnOnce(El) -> El,
     ) -> El {
         let (width, height) = media_box(natural, self.opts.width);
@@ -439,6 +480,17 @@ impl Renderer<'_> {
             .px(12.0)
             .py(10.0)
             .child(frame);
+        let cues: Vec<&str> = subtitles.iter().map(String::as_str).filter(|cue| !cue.is_empty()).collect();
+        if !cues.is_empty() {
+            card = card.child(
+                text(cues.join("\n"))
+                    .key(format!("media-subtitle:{src}"))
+                    .font(self.theme.body)
+                    .color(self.theme.text)
+                    .pt(6.0)
+                    .w_full(),
+            );
+        }
         if !src.is_empty() {
             card = card.child(self.action_chip(&self.theme.labels.open_externally, crate::media_link(src)).mt(6.0));
         }
@@ -521,6 +573,8 @@ fn is_block_tag(tag: HtmlTag) -> bool {
         tag,
         HtmlTag::Div
             | HtmlTag::P
+            | HtmlTag::Figure
+            | HtmlTag::Figcaption
             | HtmlTag::Details
             | HtmlTag::Table
             | HtmlTag::Ul
@@ -708,6 +762,37 @@ fn node_src(node: &HtmlNode) -> Option<&str> {
     node.attr("src").filter(|src| !src.is_empty()).or_else(|| node.srcset.first().map(|c| c.url.as_str()))
 }
 
+/// The `<track>` children a [`crate::MediaResolver`] may load: only absent,
+/// `subtitles` and `captions` kinds with a non-empty source survive. Other
+/// kinds (descriptions, chapters, metadata) are not subtitles and their
+/// sources are never forwarded.
+fn subtitle_tracks(node: &HtmlNode) -> Vec<crate::SubtitleTrack> {
+    node.children
+        .iter()
+        .filter_map(|child| {
+            let HtmlChild::Node(track) = child else { return None };
+            if track.tag != HtmlTag::Track {
+                return None;
+            }
+            let kind = track.attr("kind").unwrap_or_default().trim();
+            if !(kind.is_empty() || kind.eq_ignore_ascii_case("subtitles") || kind.eq_ignore_ascii_case("captions")) {
+                return None;
+            }
+            let src = track.attr("src")?;
+            if src.is_empty() {
+                return None;
+            }
+            Some(crate::SubtitleTrack {
+                src: src.to_owned(),
+                kind: kind.to_ascii_lowercase(),
+                language: track.attr("srclang").unwrap_or_default().to_owned(),
+                label: track.attr("label").unwrap_or_default().to_owned(),
+                default: track.attr("default").is_some(),
+            })
+        })
+        .collect()
+}
+
 fn html_align(attr: Option<&str>) -> Align {
     match attr.map(str::to_ascii_lowercase).as_deref() {
         Some("center") => Align::Center,
@@ -728,9 +813,18 @@ fn collect_maps(node: &HtmlNode, maps: &mut Vec<HtmlNode>) {
     }
 }
 
-/// Marker the parser writes on SVG shape nodes. lmdv-md keeps the name
-/// internal so it cannot collide with an HTML attribute in the safe subset.
+/// Marker the parser writes on SVG shape and definition nodes. lmdv-md keeps
+/// the name internal so it cannot collide with an HTML attribute in the safe
+/// subset.
 const SVG_SHAPE_ATTR: &str = "data-lmdv-shape";
+/// Recursion, expansion and definition bounds so malformed or hostile SVG
+/// cannot hang or exhaust memory.
+const MAX_SVG_DEPTH: usize = 16;
+const MAX_SVG_USES: usize = 64;
+const MAX_SVG_NODES: usize = 16_384;
+const MAX_SVG_DEFS: usize = 1024;
+const MAX_SVG_GRADIENT_ATTRS: usize = 8;
+const MAX_SVG_GRADIENT_STOPS: usize = 64;
 
 /// The drawn size of an `<svg>`: its `width`/`height`, or the viewBox size, or
 /// SVG's 300×150 default, all bounded so a document cannot reserve a huge box.
@@ -796,146 +890,590 @@ pub(crate) fn svg_shape(node: &HtmlNode, text: Color) -> Shape {
         shape = shape.view_box(box_[2], box_[3]);
     }
     let matrix = SvgMatrix::parse(node.attr("transform"));
-    for child in &node.children {
-        if let HtmlChild::Node(child) = child {
-            svg_shape_node(child, matrix, text, &mut shape, 0);
-        }
-    }
+    let defs = SvgDefs::collect(node);
+    let mut renderer = SvgRenderer {
+        defs,
+        viewport: svg_viewport(node),
+        uses_left: MAX_SVG_USES,
+        nodes_left: MAX_SVG_NODES,
+        active_uses: Vec::new(),
+    };
+    renderer.draw_children(node, matrix, text, &mut shape, 0);
     shape
 }
 
-fn svg_shape_node(node: &HtmlNode, parent: SvgMatrix, text: Color, shape: &mut Shape, depth: usize) {
-    if depth > 12 {
-        return;
+/// The coordinate box of the `<svg>` viewport for percentage gradient
+/// coordinates: the viewBox size when present, else the declared pixel size.
+fn svg_viewport(node: &HtmlNode) -> [f32; 2] {
+    if let Some(box_) = svg_view_box(node.attr("viewbox")) {
+        return [box_[2], box_[3]];
     }
-    let matrix = parent.compose(SvgMatrix::parse(node.attr("transform")));
-    let current = svg_paint(node.attr("color"), Color::BLACK, text, 1.0).unwrap_or(text);
-    let Some(name) = node.attr(SVG_SHAPE_ATTR) else {
-        // An `<a>` or another container: its shapes still draw, and its link
-        // runs stay in the text below the drawing for clicks (L-12).
-        for child in &node.children {
+    svg_size(node)
+}
+
+/// Definitions addressable by local `#id` inside one SVG subtree.
+struct SvgDefs<'a> {
+    by_id: HashMap<&'a str, &'a HtmlNode>,
+}
+
+impl<'a> SvgDefs<'a> {
+    fn collect(root: &'a HtmlNode) -> Self {
+        let mut by_id = HashMap::new();
+        collect_svg_ids(root, &mut by_id);
+        Self { by_id }
+    }
+
+    fn lookup(&self, id: &str) -> Option<&'a HtmlNode> {
+        let id = id.trim().trim_start_matches('#');
+        if id.is_empty() {
+            return None;
+        }
+        self.by_id.get(id).copied()
+    }
+
+    fn lookup_href(&self, href: &str) -> Option<&'a HtmlNode> {
+        self.lookup(href.strip_prefix('#')?)
+    }
+}
+
+fn collect_svg_ids<'a>(root: &'a HtmlNode, map: &mut HashMap<&'a str, &'a HtmlNode>) {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if map.len() >= MAX_SVG_DEFS {
+            break;
+        }
+        if node.attr(SVG_SHAPE_ATTR).is_some()
+            && let Some(id) = node.attr("id").map(str::trim).filter(|id| !id.is_empty())
+            && !map.contains_key(id)
+        {
+            map.insert(id, node);
+        }
+        for child in node.children.iter().rev() {
             if let HtmlChild::Node(child) = child {
-                svg_shape_node(child, matrix, current, shape, depth + 1);
+                stack.push(child);
             }
         }
-        return;
-    };
-    if name == "g" {
-        for child in &node.children {
-            if let HtmlChild::Node(child) = child {
-                svg_shape_node(child, matrix, current, shape, depth + 1);
-            }
-        }
-        return;
     }
-    let opacity = svg_num(node, "opacity", 1.0).min(1.0);
-    let fill = if matches!(name, "line" | "polyline") {
-        None
-    } else {
-        svg_paint(
-            node.attr("fill").or(Some("black")),
-            Color::BLACK,
-            current,
-            opacity * svg_num(node, "fill-opacity", 1.0),
-        )
-    };
-    let stroke = svg_paint(node.attr("stroke"), Color::BLACK, current, opacity * svg_num(node, "stroke-opacity", 1.0));
-    let width = svg_num(node, "stroke-width", 1.0).min(128.0);
-    let cap = if node.attr("stroke-linecap").is_some_and(|value| value.eq_ignore_ascii_case("butt")) {
-        LineCap::Butt
-    } else {
-        LineCap::Round
-    };
-    let rule = if node.attr("fill-rule").is_some_and(|value| value.eq_ignore_ascii_case("evenodd")) {
-        FillRule::EvenOdd
-    } else {
-        FillRule::NonZero
-    };
-    match name {
-        "rect" => {
-            let (x, y) = (svg_coord(node, "x", 0.0), svg_coord(node, "y", 0.0));
-            let (w, h) = (svg_num(node, "width", 0.0), svg_num(node, "height", 0.0));
-            if w <= 0.0 || h <= 0.0 {
-                return;
+}
+
+#[derive(Clone, Copy, Debug)]
+enum SvgGradientShape {
+    Linear { start: [f32; 2], end: [f32; 2] },
+    Radial { center: [f32; 2], radius: [f32; 2] },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SvgGradientUnits {
+    ObjectBoundingBox,
+    UserSpaceOnUse,
+}
+
+/// One resolved linear or radial gradient definition, ready to map onto a
+/// shape's bounding box at paint time. Focal points (`fx`/`fy`) are parsed and
+/// bounded by the parser but Rune's `Gradient` has no focal offset, so the
+/// radial centre is used; `spreadMethod` likewise stays pad (Rune clamps).
+#[derive(Clone)]
+struct SvgGradientDef {
+    shape: SvgGradientShape,
+    units: SvgGradientUnits,
+    transform: SvgMatrix,
+    stops: Vec<(f32, Color)>,
+}
+
+impl SvgGradientDef {
+    /// Builds the Rune gradient in the shape's final coordinate space.
+    fn to_gradient(&self, bbox: [f32; 4], matrix: SvgMatrix, opacity: f32) -> Option<Gradient> {
+        if self.stops.is_empty() {
+            return None;
+        }
+        let stops = self.stops.as_slice();
+        let bbox_map = SvgMatrix { a: bbox[2], b: 0.0, c: 0.0, d: bbox[3], e: bbox[0], f: bbox[1] };
+        let (gradient, affine) = match (self.shape, self.units) {
+            (SvgGradientShape::Linear { start, end }, SvgGradientUnits::ObjectBoundingBox) => {
+                if bbox[2] <= 0.0 || bbox[3] <= 0.0 {
+                    return None;
+                }
+                (Gradient::linear(start, end, stops), self.transform.compose(bbox_map))
             }
-            let corners = rect_points(x, y, w, h, matrix);
-            if let Some(color) = fill {
-                let rx = svg_num(node, "rx", 0.0).min(w / 2.0);
-                let ry = svg_num(node, "ry", rx).min(h / 2.0);
-                *shape = if matrix.is_identity() {
-                    if rx > 0.0 && ry > 0.0 {
-                        shape.clone().rounded_rect_corners([x, y, w, h], [rx, ry, rx, ry], color)
-                    } else {
-                        // An axis-aligned box snaps to device pixels like a
-                        // native fill, so thin bars and gaps stay crisp.
-                        shape.clone().rect([x, y, w, h], color)
-                    }
-                } else {
-                    shape.clone().fill(corners.clone(), color)
+            (SvgGradientShape::Linear { start, end }, SvgGradientUnits::UserSpaceOnUse) => {
+                (Gradient::linear(start, end, stops), matrix.compose(self.transform))
+            }
+            (SvgGradientShape::Radial { center, radius }, SvgGradientUnits::ObjectBoundingBox) => {
+                if bbox[2] <= 0.0 || bbox[3] <= 0.0 {
+                    return None;
+                }
+                (Gradient::radial(center, radius, stops), self.transform.compose(bbox_map))
+            }
+            (SvgGradientShape::Radial { center, radius }, SvgGradientUnits::UserSpaceOnUse) => {
+                (Gradient::radial(center, radius, stops), matrix.compose(self.transform))
+            }
+        };
+        let affine = [affine.a, affine.b, affine.c, affine.d, affine.e, affine.f];
+        let gradient = gradient.transformed(affine);
+        if gradient.is_empty() || gradient.stops().is_empty() {
+            return None;
+        }
+        Some(gradient.with_alpha(opacity.clamp(0.0, 1.0)))
+    }
+}
+
+/// Resolves one gradient element (following local `href` inheritance with a
+/// cycle guard) into a drawable definition.
+fn gradient_def(node: &HtmlNode, defs: &SvgDefs<'_>, current: Color, viewport: [f32; 2]) -> Option<SvgGradientDef> {
+    let mut chain: Vec<&HtmlNode> = Vec::new();
+    let mut next = Some(node);
+    while let Some(candidate) = next {
+        if chain.len() >= MAX_SVG_GRADIENT_ATTRS || chain.iter().any(|seen| std::ptr::eq(*seen, candidate)) {
+            break;
+        }
+        chain.push(candidate);
+        next = candidate
+            .attr("href")
+            .and_then(|href| defs.lookup_href(href))
+            .filter(|target| matches!(target.attr(SVG_SHAPE_ATTR), Some("lineargradient" | "radialgradient")));
+    }
+    let attr = |name: &str| chain.iter().find_map(|node| node.attr(name));
+    let kind = node.attr(SVG_SHAPE_ATTR)?.to_ascii_lowercase();
+    let units = if attr("gradientunits").is_some_and(|value| value.trim().eq_ignore_ascii_case("userspaceonuse")) {
+        SvgGradientUnits::UserSpaceOnUse
+    } else {
+        SvgGradientUnits::ObjectBoundingBox
+    };
+    let transform = SvgMatrix::parse(attr("gradienttransform"));
+    let stops_node = chain.iter().copied().find(|candidate| {
+        candidate
+            .children
+            .iter()
+            .any(|child| matches!(child, HtmlChild::Node(child) if child.attr(SVG_SHAPE_ATTR) == Some("stop")))
+    });
+    let stops = stops_node.map(|node| gradient_stops(node, current)).unwrap_or_default();
+    if stops.is_empty() {
+        return None;
+    }
+    let shape = match kind.as_str() {
+        "lineargradient" => {
+            let x1 = gradient_length(attr("x1"), 0.0, viewport[0], units);
+            let y1 = gradient_length(attr("y1"), 0.0, viewport[1], units);
+            let x2 = gradient_length(attr("x2"), 1.0, viewport[0], units);
+            let y2 = gradient_length(attr("y2"), 0.0, viewport[1], units);
+            SvgGradientShape::Linear { start: [x1, y1], end: [x2, y2] }
+        }
+        "radialgradient" => {
+            let cx = gradient_length(attr("cx"), 0.5, viewport[0], units);
+            let cy = gradient_length(attr("cy"), 0.5, viewport[1], units);
+            let diagonal = ((viewport[0] * viewport[0] + viewport[1] * viewport[1]) / 2.0).sqrt();
+            let r = gradient_length(attr("r"), 0.5, diagonal, units).max(0.0);
+            if r <= 0.0 {
+                return None;
+            }
+            SvgGradientShape::Radial { center: [cx, cy], radius: [r, r] }
+        }
+        _ => return None,
+    };
+    Some(SvgGradientDef { shape, units, transform, stops })
+}
+
+fn gradient_length(value: Option<&str>, default_fraction: f32, reference: f32, units: SvgGradientUnits) -> f32 {
+    let reference = if units == SvgGradientUnits::ObjectBoundingBox { 1.0 } else { reference };
+    let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return default_fraction * reference;
+    };
+    let (number, percent) = match raw.strip_suffix('%') {
+        Some(number) => (number.trim().parse::<f32>(), true),
+        None => (raw.trim_end_matches("px").parse::<f32>(), false),
+    };
+    let Ok(number) = number else { return default_fraction * reference };
+    if !number.is_finite() {
+        return default_fraction * reference;
+    }
+    let length = if percent { number / 100.0 * reference } else { number };
+    length.clamp(-65535.0, 65535.0)
+}
+
+fn gradient_stops(node: &HtmlNode, current: Color) -> Vec<(f32, Color)> {
+    let mut stops: Vec<(f32, Color)> = Vec::new();
+    for child in &node.children {
+        let HtmlChild::Node(child) = child else { continue };
+        if child.attr(SVG_SHAPE_ATTR) != Some("stop") {
+            continue;
+        }
+        if stops.len() >= MAX_SVG_GRADIENT_STOPS {
+            break;
+        }
+        let offset = child
+            .attr("offset")
+            .map(str::trim)
+            .and_then(|value| {
+                let (number, percent) = match value.strip_suffix('%') {
+                    Some(number) => (number.trim().parse::<f32>().ok()?, true),
+                    None => (value.parse::<f32>().ok()?, false),
                 };
-            }
-            if let Some(color) = stroke {
-                *shape = shape.clone().stroke_with(corners, true, width, cap, color);
+                number.is_finite().then(|| if percent { number / 100.0 } else { number })
+            })
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let color = child
+            .attr("stop-color")
+            .and_then(|value| parse_svg_color(value, Color::BLACK, current))
+            .unwrap_or(Color::BLACK);
+        let opacity = svg_value(child.attr("stop-opacity"), 1.0).clamp(0.0, 1.0);
+        stops.push((offset, color.alpha((color.a * opacity).clamp(0.0, 1.0))));
+    }
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    stops
+}
+
+/// The paint an SVG presentation attribute asks for after gradient lookup.
+#[derive(Clone)]
+enum SvgPaintSpec {
+    None,
+    Solid(Color),
+    Gradient { def: SvgGradientDef, opacity: f32, fallback: Color },
+}
+
+enum SvgResolvedFill {
+    None,
+    Solid(Color),
+    Gradient(Gradient),
+}
+
+struct SvgRenderer<'a> {
+    defs: SvgDefs<'a>,
+    viewport: [f32; 2],
+    uses_left: usize,
+    nodes_left: usize,
+    active_uses: Vec<&'a str>,
+}
+
+impl<'a> SvgRenderer<'a> {
+    fn draw_children(&mut self, node: &'a HtmlNode, parent: SvgMatrix, text: Color, shape: &mut Shape, depth: usize) {
+        for child in &node.children {
+            if let HtmlChild::Node(child) = child {
+                self.draw_node(child, parent, text, shape, depth);
             }
         }
-        "circle" | "ellipse" => {
-            let cx = svg_coord(node, "cx", 0.0);
-            let cy = svg_coord(node, "cy", 0.0);
-            let rx = svg_num(node, if name == "circle" { "r" } else { "rx" }, 0.0);
-            let ry = if name == "circle" { rx } else { svg_num(node, "ry", rx) };
-            if rx <= 0.0 || ry <= 0.0 {
+    }
+
+    fn draw_node(&mut self, node: &'a HtmlNode, parent: SvgMatrix, text: Color, shape: &mut Shape, depth: usize) {
+        if depth > MAX_SVG_DEPTH || self.nodes_left == 0 {
+            return;
+        }
+        self.nodes_left -= 1;
+        let matrix = parent.compose(SvgMatrix::parse(node.attr("transform")));
+        let current = svg_paint(node.attr("color"), Color::BLACK, text, 1.0).unwrap_or(text);
+        let Some(name) = node.attr(SVG_SHAPE_ATTR) else {
+            // An `<a>` or another container: its shapes still draw, and its
+            // link runs stay in the text below the drawing for clicks (L-12).
+            self.draw_children(node, matrix, current, shape, depth + 1);
+            return;
+        };
+        match name {
+            // Definitions are resolved on demand and never painted directly.
+            "defs" | "lineargradient" | "radialgradient" | "stop" => return,
+            "g" => {
+                self.draw_children(node, matrix, current, shape, depth + 1);
                 return;
             }
-            let points = ellipse_points(cx, cy, rx, ry, matrix);
-            if let Some(color) = fill {
-                *shape = shape.clone().fill(points.clone(), color);
+            "use" => {
+                self.draw_use(node, matrix, current, shape, depth);
+                return;
             }
-            if let Some(color) = stroke {
-                *shape = shape.clone().stroke_with(points, true, width, cap, color);
-            }
+            _ => {}
         }
-        "line" => {
-            let a = matrix.apply([svg_coord(node, "x1", 0.0), svg_coord(node, "y1", 0.0)]);
-            let b = matrix.apply([svg_coord(node, "x2", 0.0), svg_coord(node, "y2", 0.0)]);
-            if let Some(color) = stroke {
-                *shape = shape.clone().line(a, b, width, cap, color);
-            }
+        let opacity = svg_num(node, "opacity", 1.0).clamp(0.0, 1.0);
+        let fill_opacity = opacity * svg_num(node, "fill-opacity", 1.0);
+        let stroke_opacity = opacity * svg_num(node, "stroke-opacity", 1.0);
+        let fill = if matches!(name, "line" | "polyline") {
+            SvgPaintSpec::None
+        } else {
+            self.parse_paint(node.attr("fill").or(Some("black")), Color::BLACK, current, fill_opacity)
+        };
+        let stroke = self.parse_paint(node.attr("stroke"), Color::BLACK, current, stroke_opacity);
+        let width = svg_num(node, "stroke-width", 1.0).min(128.0);
+        let cap = match node.attr("stroke-linecap").map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("butt") => LineCap::Butt,
+            Some(value) if value.eq_ignore_ascii_case("square") => LineCap::Square,
+            _ => LineCap::Round,
+        };
+        let join = match node.attr("stroke-linejoin").map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("miter") => LineJoin::Miter,
+            Some(value) if value.eq_ignore_ascii_case("bevel") => LineJoin::Bevel,
+            _ => LineJoin::Round,
+        };
+        let dashes = svg_dasharray(node.attr("stroke-dasharray"));
+        let mut style = StrokeStyle::new().with_cap(cap).with_join(join);
+        if !dashes.is_empty() {
+            style = style.with_dash_array(dashes.as_slice());
         }
-        "polyline" | "polygon" => {
-            let Some(points) = svg_numbers(node.attr("points").unwrap_or_default(), 4096) else { return };
-            let points: Vec<[f32; 2]> =
-                points.as_chunks::<2>().0.iter().map(|pair| matrix.apply([pair[0], pair[1]])).collect();
-            if name == "polygon"
-                && let Some(color) = fill
-            {
-                *shape = shape.clone().fill(points.clone(), color);
+        let styled_stroke = style.is_dashed() || join != LineJoin::Round;
+        let rule = if node.attr("fill-rule").is_some_and(|value| value.eq_ignore_ascii_case("evenodd")) {
+            FillRule::EvenOdd
+        } else {
+            FillRule::NonZero
+        };
+        match name {
+            "rect" => {
+                let (x, y) = (svg_coord(node, "x", 0.0), svg_coord(node, "y", 0.0));
+                let (w, h) = (svg_num(node, "width", 0.0), svg_num(node, "height", 0.0));
+                if w <= 0.0 || h <= 0.0 {
+                    return;
+                }
+                let corners = rect_points(x, y, w, h, matrix);
+                let bbox = svg_points_bounds(&corners).unwrap_or([x, y, w, h]);
+                match self.resolve_fill(&fill, bbox, matrix) {
+                    SvgResolvedFill::None => {}
+                    SvgResolvedFill::Solid(color) => {
+                        let rx = svg_num(node, "rx", 0.0).min(w / 2.0);
+                        let ry = svg_num(node, "ry", rx).min(h / 2.0);
+                        *shape = if matrix.is_identity() {
+                            if rx > 0.0 && ry > 0.0 {
+                                shape.clone().rounded_rect_corners([x, y, w, h], [rx, ry, rx, ry], color)
+                            } else {
+                                // An axis-aligned box snaps to device pixels like a
+                                // native fill, so thin bars and gaps stay crisp.
+                                shape.clone().rect([x, y, w, h], color)
+                            }
+                        } else {
+                            shape.clone().fill(corners.clone(), color)
+                        };
+                    }
+                    SvgResolvedFill::Gradient(gradient) => {
+                        let rx = svg_num(node, "rx", 0.0).min(w / 2.0);
+                        let ry = svg_num(node, "ry", rx).min(h / 2.0);
+                        *shape = if matrix.is_identity() {
+                            if rx > 0.0 && ry > 0.0 {
+                                shape.clone().rounded_rect_corners_gradient([x, y, w, h], [rx, ry, rx, ry], gradient)
+                            } else {
+                                shape.clone().rect_gradient([x, y, w, h], gradient)
+                            }
+                        } else {
+                            shape.clone().fill_gradient(corners.clone(), gradient)
+                        };
+                    }
+                }
+                if let Some(color) = self.stroke_color(&stroke, bbox, matrix) {
+                    *shape = if styled_stroke {
+                        shape.clone().stroke_styled(corners, true, width, style.clone(), color)
+                    } else {
+                        shape.clone().stroke_with(corners, true, width, cap, color)
+                    };
+                }
             }
-            if let Some(color) = stroke {
-                *shape = shape.clone().stroke_with(points, name == "polygon", width, cap, color);
+            "circle" | "ellipse" => {
+                let cx = svg_coord(node, "cx", 0.0);
+                let cy = svg_coord(node, "cy", 0.0);
+                let rx = svg_num(node, if name == "circle" { "r" } else { "rx" }, 0.0);
+                let ry = if name == "circle" { rx } else { svg_num(node, "ry", rx) };
+                if rx <= 0.0 || ry <= 0.0 {
+                    return;
+                }
+                let points = ellipse_points(cx, cy, rx, ry, matrix);
+                let bbox = if matrix.is_identity() {
+                    [cx - rx, cy - ry, 2.0 * rx, 2.0 * ry]
+                } else {
+                    svg_points_bounds(&points).unwrap_or([cx - rx, cy - ry, 2.0 * rx, 2.0 * ry])
+                };
+                match self.resolve_fill(&fill, bbox, matrix) {
+                    SvgResolvedFill::None => {}
+                    SvgResolvedFill::Solid(color) => {
+                        *shape = shape.clone().fill(points.clone(), color);
+                    }
+                    SvgResolvedFill::Gradient(gradient) => {
+                        *shape = shape.clone().fill_gradient(points.clone(), gradient);
+                    }
+                }
+                if let Some(color) = self.stroke_color(&stroke, bbox, matrix) {
+                    *shape = if styled_stroke {
+                        shape.clone().stroke_styled(points, true, width, style.clone(), color)
+                    } else {
+                        shape.clone().stroke_with(points, true, width, cap, color)
+                    };
+                }
             }
+            "line" => {
+                let a = matrix.apply([svg_coord(node, "x1", 0.0), svg_coord(node, "y1", 0.0)]);
+                let b = matrix.apply([svg_coord(node, "x2", 0.0), svg_coord(node, "y2", 0.0)]);
+                let bbox = svg_points_bounds(&[a, b]).unwrap_or([a[0], a[1], 0.0, 0.0]);
+                if let Some(color) = self.stroke_color(&stroke, bbox, matrix) {
+                    *shape = if styled_stroke {
+                        shape.clone().stroke_styled(vec![a, b], false, width, style.clone(), color)
+                    } else {
+                        shape.clone().line(a, b, width, cap, color)
+                    };
+                }
+            }
+            "polyline" | "polygon" => {
+                let Some(points) = svg_numbers(node.attr("points").unwrap_or_default(), 4096) else { return };
+                let points: Vec<[f32; 2]> =
+                    points.as_chunks::<2>().0.iter().map(|pair| matrix.apply([pair[0], pair[1]])).collect();
+                let bbox = svg_points_bounds(&points).unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                if name == "polygon" {
+                    match self.resolve_fill(&fill, bbox, matrix) {
+                        SvgResolvedFill::None => {}
+                        SvgResolvedFill::Solid(color) => {
+                            *shape = shape.clone().fill(points.clone(), color);
+                        }
+                        SvgResolvedFill::Gradient(gradient) => {
+                            *shape = shape.clone().fill_gradient(points.clone(), gradient);
+                        }
+                    }
+                }
+                if let Some(color) = self.stroke_color(&stroke, bbox, matrix) {
+                    *shape = if styled_stroke {
+                        shape.clone().stroke_styled(points, name == "polygon", width, style.clone(), color)
+                    } else {
+                        shape.clone().stroke_with(points, name == "polygon", width, cap, color)
+                    };
+                }
+            }
+            "path" => {
+                let d = node.attr("d").unwrap_or_default();
+                let path = if matrix.is_identity() {
+                    Path::from_svg(d)
+                } else {
+                    let mut sink = TransformedPath::new(matrix);
+                    parse_svg_path(d, &mut sink);
+                    sink.path
+                };
+                let bbox = path.bounds().unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                match self.resolve_fill(&fill, bbox, matrix) {
+                    SvgResolvedFill::None => {}
+                    SvgResolvedFill::Solid(color) => {
+                        *shape = shape.clone().fill_path_with(&path, rule, color);
+                    }
+                    SvgResolvedFill::Gradient(gradient) => {
+                        *shape = shape.clone().fill_path_gradient_with(&path, rule, gradient);
+                    }
+                }
+                if let Some(color) = self.stroke_color(&stroke, bbox, matrix) {
+                    *shape = if styled_stroke {
+                        shape.clone().stroke_path_styled(&path, width, &style, color)
+                    } else {
+                        shape.clone().stroke_path(&path, width, cap, color)
+                    };
+                }
+            }
+            _ => {}
         }
-        "path" => {
-            let d = node.attr("d").unwrap_or_default();
-            if matrix.is_identity() {
-                if let Some(color) = fill {
-                    *shape = shape.clone().fill_svg_with(d, rule, color);
-                }
-                if let Some(color) = stroke {
-                    *shape = shape.clone().stroke_svg(d, width, cap, color);
-                }
-            } else {
-                let mut sink = TransformedPath::new(matrix);
-                parse_svg_path(d, &mut sink);
-                if let Some(color) = fill {
-                    *shape = shape.clone().fill_path_with(&sink.path, rule, color);
-                }
-                if let Some(color) = stroke {
-                    *shape = shape.clone().stroke_path(&sink.path, width, cap, color);
-                }
-            }
-        }
-        _ => {}
     }
+
+    fn draw_use(&mut self, node: &'a HtmlNode, matrix: SvgMatrix, current: Color, shape: &mut Shape, depth: usize) {
+        if self.uses_left == 0 {
+            return;
+        }
+        let Some(href) = node.attr("href") else { return };
+        let Some(id) = href.trim().strip_prefix('#') else { return };
+        if id.is_empty() || self.active_uses.contains(&id) {
+            return;
+        }
+        let Some(target) = self.defs.lookup(id) else { return };
+        self.uses_left -= 1;
+        let x = svg_coord(node, "x", 0.0);
+        let y = svg_coord(node, "y", 0.0);
+        let local = matrix.compose(SvgMatrix::translate(x, y));
+        self.active_uses.push(id);
+        self.draw_node(target, local, current, shape, depth + 1);
+        self.active_uses.pop();
+    }
+
+    fn parse_paint(&self, attr: Option<&str>, fallback: Color, current: Color, opacity: f32) -> SvgPaintSpec {
+        let Some(raw) = attr else { return SvgPaintSpec::None };
+        let value = raw.trim();
+        if value.is_empty() || value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("transparent") {
+            return SvgPaintSpec::None;
+        }
+        let lower = value.to_ascii_lowercase();
+        if lower.starts_with("url(") {
+            let open = 4usize;
+            let close = value[open..].find(')').map(|offset| open + offset).unwrap_or(value.len());
+            let inner = value[open..close].trim().trim_matches(|ch| ch == '"' || ch == '\'');
+            let after = value.get(close + 1..).map(str::trim).unwrap_or("");
+            let current_fallback = current.alpha((current.a * opacity.clamp(0.0, 1.0)).min(1.0));
+            let fallback_solid = if after.is_empty() {
+                current_fallback
+            } else if after.eq_ignore_ascii_case("none") || after.eq_ignore_ascii_case("transparent") {
+                return SvgPaintSpec::None;
+            } else {
+                svg_paint(Some(after), current, current, opacity).unwrap_or(current_fallback)
+            };
+            if let Some(id) = inner.strip_prefix('#')
+                && !id.is_empty()
+                && id.len() <= 128
+                && let Some(target) = self.defs.lookup(id)
+                && matches!(target.attr(SVG_SHAPE_ATTR), Some("lineargradient" | "radialgradient"))
+                && let Some(def) = gradient_def(target, &self.defs, current, self.viewport)
+            {
+                return SvgPaintSpec::Gradient { def, opacity: opacity.clamp(0.0, 1.0), fallback: fallback_solid };
+            }
+            // Missing, external or unsupported paint servers fall back to a
+            // solid colour: the optional trailing colour, else currentColor.
+            return SvgPaintSpec::Solid(fallback_solid);
+        }
+        match svg_paint(Some(value), fallback, current, opacity) {
+            Some(color) => SvgPaintSpec::Solid(color),
+            None => SvgPaintSpec::None,
+        }
+    }
+
+    fn resolve_fill(&self, spec: &SvgPaintSpec, bbox: [f32; 4], matrix: SvgMatrix) -> SvgResolvedFill {
+        match spec {
+            SvgPaintSpec::None => SvgResolvedFill::None,
+            SvgPaintSpec::Solid(color) => SvgResolvedFill::Solid(*color),
+            SvgPaintSpec::Gradient { def, opacity, fallback } => match def.to_gradient(bbox, matrix, *opacity) {
+                Some(gradient) => SvgResolvedFill::Gradient(gradient),
+                None => SvgResolvedFill::Solid(*fallback),
+            },
+        }
+    }
+
+    /// Rune's `Shape` has gradient fills but no gradient strokes, so a stroked
+    /// gradient is approximated by the gradient's midpoint colour.
+    fn stroke_color(&self, spec: &SvgPaintSpec, bbox: [f32; 4], matrix: SvgMatrix) -> Option<Color> {
+        match spec {
+            SvgPaintSpec::None => None,
+            SvgPaintSpec::Solid(color) => Some(*color),
+            SvgPaintSpec::Gradient { def, opacity, fallback } => {
+                Some(def.to_gradient(bbox, matrix, *opacity).map(|gradient| gradient.sample(0.5)).unwrap_or(*fallback))
+            }
+        }
+    }
+}
+
+/// Parses an SVG `stroke-dasharray` value. `none`, empty or invalid values
+/// become a solid stroke; comma/space lists, odd lists, zero lengths and caps
+/// are normalized by Rune's `StrokeStyle`.
+fn svg_dasharray(attr: Option<&str>) -> Vec<f32> {
+    let Some(value) = attr.map(str::trim) else { return Vec::new() };
+    if value.is_empty() || value.eq_ignore_ascii_case("none") {
+        return Vec::new();
+    }
+    let mut dashes = Vec::new();
+    for token in value.split(|ch: char| ch == ',' || ch.is_whitespace()).filter(|token| !token.is_empty()) {
+        if dashes.len() >= 64 {
+            return Vec::new();
+        }
+        let Ok(number) = token.trim_end_matches("px").parse::<f32>() else { return Vec::new() };
+        if !number.is_finite() || number < 0.0 {
+            return Vec::new();
+        }
+        dashes.push(number);
+    }
+    if dashes.is_empty() { Vec::new() } else { dashes }
+}
+
+fn svg_points_bounds(points: &[[f32; 2]]) -> Option<[f32; 4]> {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) =
+        (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for point in points {
+        if !point[0].is_finite() || !point[1].is_finite() {
+            continue;
+        }
+        min_x = min_x.min(point[0]);
+        min_y = min_y.min(point[1]);
+        max_x = max_x.max(point[0]);
+        max_y = max_y.max(point[1]);
+    }
+    (min_x <= max_x && min_y <= max_y).then_some([min_x, min_y, max_x - min_x, max_y - min_y])
 }
 
 /// A paint from an SVG colour attribute. `none`/`transparent` draw nothing;
@@ -946,43 +1484,56 @@ fn svg_paint(attr: Option<&str>, fallback: Color, current: Color, opacity: f32) 
     if value.is_empty() || value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("transparent") {
         return None;
     }
-    let base = if value.eq_ignore_ascii_case("currentcolor") {
-        current
-    } else if let Some(color) = rune::color::hex(value) {
-        color
-    } else if let Some(inner) = value.strip_prefix("rgb(").and_then(|rest| rest.strip_suffix(')')) {
+    let base = parse_svg_color(value, fallback, current)?;
+    Some(base.alpha((base.a * opacity.clamp(0.0, 1.0)).min(1.0)))
+}
+
+/// Parses an SVG colour word, hex colour or `rgb()`/`currentColor` value.
+/// `none` returns `None`; unknown spellings use `fallback`.
+fn parse_svg_color(value: &str, fallback: Color, current: Color) -> Option<Color> {
+    let value = value.trim();
+    if value.is_empty() || value.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    if value.eq_ignore_ascii_case("transparent") {
+        return Some(Color::TRANSPARENT);
+    }
+    if value.eq_ignore_ascii_case("currentcolor") {
+        return Some(current);
+    }
+    if let Some(color) = rune::color::hex(value) {
+        return Some(color);
+    }
+    if let Some(inner) = value.strip_prefix("rgb(").and_then(|rest| rest.strip_suffix(')')) {
         let channels: Vec<f32> = inner
             .split(|ch: char| ch == ',' || ch.is_whitespace())
             .filter_map(|part| part.trim_end_matches('%').parse::<f32>().ok())
             .take(3)
             .collect();
         if channels.len() == 3 && channels.iter().all(|value| (0.0..=255.0).contains(value)) {
-            Color {
+            return Some(Color {
                 r: rune::color::srgb_decode(channels[0] / 255.0),
                 g: rune::color::srgb_decode(channels[1] / 255.0),
                 b: rune::color::srgb_decode(channels[2] / 255.0),
                 a: 1.0,
-            }
-        } else {
-            fallback
+            });
         }
-    } else {
-        match value.to_ascii_lowercase().as_str() {
-            "black" => Color::BLACK,
-            "white" => Color::WHITE,
-            "red" => Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
-            "green" => Color { r: 0.0, g: 0.5, b: 0.0, a: 1.0 },
-            "blue" => Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
-            "gray" | "grey" => Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 },
-            "yellow" => Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 },
-            "orange" => Color { r: 1.0, g: 0.65, b: 0.0, a: 1.0 },
-            "purple" => Color { r: 0.5, g: 0.0, b: 0.5, a: 1.0 },
-            "cyan" | "aqua" => Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 },
-            "magenta" | "fuchsia" => Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 },
-            _ => fallback,
-        }
-    };
-    Some(base.alpha((base.a * opacity.clamp(0.0, 1.0)).min(1.0)))
+        return Some(fallback);
+    }
+    Some(match value.to_ascii_lowercase().as_str() {
+        "black" => Color::BLACK,
+        "white" => Color::WHITE,
+        "red" => Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 },
+        "green" => Color { r: 0.0, g: 0.5, b: 0.0, a: 1.0 },
+        "blue" => Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
+        "gray" | "grey" => Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 },
+        "yellow" => Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 },
+        "orange" => Color { r: 1.0, g: 0.65, b: 0.0, a: 1.0 },
+        "purple" => Color { r: 0.5, g: 0.0, b: 0.5, a: 1.0 },
+        "cyan" | "aqua" => Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 },
+        "magenta" | "fuchsia" => Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 },
+        _ => fallback,
+    })
 }
 
 fn rect_points(x: f32, y: f32, width: f32, height: f32, matrix: SvgMatrix) -> Vec<[f32; 2]> {

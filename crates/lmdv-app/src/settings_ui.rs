@@ -18,11 +18,12 @@ use crate::settings::{
     SETTINGS_FONT, SETTINGS_FORMAT_BAR, SETTINGS_GENERAL, SETTINGS_KEY, SETTINGS_LANGUAGE, SETTINGS_LANGUAGE_TRIGGER,
     SETTINGS_LARGE_FILE, SETTINGS_PAGE, SETTINGS_PANEL, SETTINGS_PANELS, SETTINGS_RESET, SETTINGS_RESET_CANCEL,
     SETTINGS_RESET_CONFIRM, SETTINGS_RESTORE, SETTINGS_SCRIM, SETTINGS_SHORTCUT_RESET, SETTINGS_SHORTCUT_ROW,
-    SETTINGS_SHORTCUT_UNBIND, SETTINGS_SHORTCUTS, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK, SETTINGS_THEME,
-    SETTINGS_THEME_EDITOR, SETTINGS_THEME_EXPORT, SETTINGS_THEME_IMPORT, SETTINGS_THEME_INPUT, SETTINGS_THEME_RESET,
-    SETTINGS_THEME_TOKEN, SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, SettingsPage, THEMES,
-    TOOLBAR_BUTTON_SIZES, column_width_label, default_markdown_detail, default_markdown_supported, font_label,
-    large_file_label, line_height_label, side_size_label, theme_index, theme_label, toolbar_button_size_label,
+    SETTINGS_SHORTCUT_UNBIND, SETTINGS_SHORTCUTS, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELL_DICTIONARY_CHOOSE,
+    SETTINGS_SPELL_DICTIONARY_ROW, SETTINGS_SPELLCHECK, SETTINGS_THEME, SETTINGS_THEME_EDITOR, SETTINGS_THEME_EXPORT,
+    SETTINGS_THEME_IMPORT, SETTINGS_THEME_INPUT, SETTINGS_THEME_RESET, SETTINGS_THEME_TOKEN, SETTINGS_TITLE,
+    SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, SettingsPage, THEMES, TOOLBAR_BUTTON_SIZES, column_width_label,
+    default_markdown_detail, default_markdown_supported, font_label, large_file_label, line_height_label,
+    side_size_label, theme_index, theme_label, toolbar_button_size_label,
 };
 use crate::theme_editor::{COLOR_TOKENS, SPACING_TOKENS, token_label};
 use crate::window::WindowState;
@@ -529,8 +530,26 @@ fn editor_rows(state: &WindowState, kit: &Kit) -> El {
             format_bar,
             kit,
         ));
-    // E-SPELL: without a dictionary for the launch's locale the row does not
-    // exist at all — no disabled switch, no explanation string.
+    // E-SPELL: the dictionary row always offers importing a user-chosen pair,
+    // so spellcheck is usable on a machine with no system Hunspell dictionary.
+    let dictionary_detail = match state.spell_availability() {
+        Some(availability) => lmdv_i18n::t!("set.spellcheckDetail", "dictionary" => availability.language()),
+        None => lmdv_i18n::t!("set.dictionaryMissing").to_owned(),
+    };
+    let choose_dictionary = Button::new(lmdv_i18n::t!("set.dictionaryChoose"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.choose_spell_dictionary(tx))
+        .build(kit)
+        .key(SETTINGS_SPELL_DICTIONARY_CHOOSE);
+    rows = rows.child(setting_row(
+        SETTINGS_SPELL_DICTIONARY_ROW,
+        lmdv_i18n::t!("set.dictionaryTitle"),
+        Some(&dictionary_detail),
+        choose_dictionary,
+        kit,
+    ));
+    // E-SPELL: without a dictionary for the launch's locale the toggle row
+    // does not exist — no disabled switch, no explanation string.
     if let Some(availability) = state.spell_availability() {
         let language = availability.language();
         let detail = if availability.fallback {

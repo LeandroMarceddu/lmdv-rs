@@ -7,9 +7,12 @@
 //!
 //! * [`rewrite`] is pure: text in, rewritten text and per-match previews out.
 //! * [`scan_folder`] is the worker-side preview read: the same bounded tree
-//!   walk as the file browser (`list_tree`: depth 4, 2,000 files, hidden/build
-//!   folders skipped), plus an `assets`/build filter, a per-file byte cap, a
-//!   total byte cap and a total match cap. It only reads.
+//!   walk as the file browser (`list_tree_capped`: depth 4, 4,000 files,
+//!   hidden/build folders skipped), plus an `assets`/build filter, an 8 MiB
+//!   per-file byte cap, a 64 MiB total byte cap and a 20,000 match cap. It only
+//!   reads. The browser listing keeps its own 2,000-file cap; bulk replace
+//!   uses the higher cap because a folder-wide replace is a deliberate bulk
+//!   action.
 //! * [`write_targets`] is the worker-side Replace all: every file is re-read,
 //!   checked against the metadata *and* text hash captured by the preview,
 //!   and saved through [`lmdv_io::save_document`] with the file's own EOL and
@@ -23,16 +26,19 @@ use std::path::{Path, PathBuf};
 use lmdv_core::{Eol, FileMeta};
 use lmdv_edit::{FindOptions, expand_replacement, find_error, matches_in};
 
-/// The default per-file preview/read limit (2 MiB). Larger files are skipped
+/// The default per-file preview/read limit (8 MiB). Larger files are skipped
 /// and counted instead of loading the whole folder into memory.
-pub const MAX_BULK_FILE_BYTES: u64 = 2 * 1024 * 1024;
-/// The default total bytes one preview scan reads (16 MiB).
-pub const MAX_BULK_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
-/// The default file cap on top of the tree listing's own 2,000-file cap.
-pub const MAX_BULK_FILES: usize = 2_000;
-/// The default match cap for one preview; reaching it marks the preview
-/// incomplete so Replace all refuses rather than writing a partial preview.
-pub const MAX_BULK_MATCHES: usize = 5_000;
+pub const MAX_BULK_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// The default total bytes one preview scan reads (64 MiB).
+pub const MAX_BULK_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+/// The default file cap for one folder-wide preview scan (4,000). The walk
+/// uses [`lmdv_io::tree::list_tree_capped`] so the browser's 2,000-file
+/// listing limit does not bound bulk replace.
+pub const MAX_BULK_FILES: usize = 4_000;
+/// The default match cap for one preview (20,000); reaching it marks the
+/// preview incomplete so Replace all refuses rather than writing a partial
+/// preview.
+pub const MAX_BULK_MATCHES: usize = 20_000;
 /// The deepest relative path a scan accepts, in components, matching the
 /// browser tree's [`lmdv_io::tree::MAX_TREE_DEPTH`].
 pub const MAX_BULK_DEPTH: usize = lmdv_io::tree::MAX_TREE_DEPTH;
@@ -373,10 +379,12 @@ fn relative_skipped(relative: &Path, max_depth: usize) -> bool {
 
 /// Scans the Markdown files under `root` for matches, without writing anything.
 ///
-/// The walk follows `lmdv_io::tree::list_tree` (bounded depth/files, hidden and
-/// build/system folders skipped), skips `assets` and extra build folders,
-/// caps each file's size, the total bytes read and the total matches, and
-/// returns the files with matches sorted by relative path.
+/// The walk follows `lmdv_io::tree::list_tree_capped` (bounded depth, a
+/// [`MAX_BULK_FILES`] cap, hidden and build/system folders skipped), skips
+/// `assets` and extra build folders, caps each file's size (8 MiB by default),
+/// the total bytes read (64 MiB) and the total matches (20,000), and returns
+/// the files with matches sorted by relative path. A walk cut off by the file
+/// cap or limits marks the preview truncated.
 pub fn scan_folder(
     root: &Path,
     query: &str,
@@ -387,7 +395,8 @@ pub fn scan_folder(
     if let Some(error) = find_error(query, options) {
         return Err(error);
     }
-    let listing = lmdv_io::tree::list_tree(root).map_err(|error| error.to_string())?;
+    let (listing, listing_truncated) =
+        lmdv_io::tree::list_tree_capped(root, MAX_BULK_FILES).map_err(|error| error.to_string())?;
     let mut preview = BulkPreview {
         root: listing.root.clone(),
         query: query.to_owned(),
@@ -402,6 +411,7 @@ pub fn scan_folder(
     if query.is_empty() {
         return Ok(preview);
     }
+    preview.truncated = listing_truncated;
     let mut total_bytes = 0u64;
     for entry in listing.files() {
         let relative = entry.path.strip_prefix(&listing.root).unwrap_or(&entry.path);

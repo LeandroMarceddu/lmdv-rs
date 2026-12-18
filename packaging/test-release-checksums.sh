@@ -2,12 +2,14 @@
 # Verify the release workflow's YAML and its checksum contract.
 #
 # Checks:
-#   * .github/workflows/release.yml parses and has the linux/windows/publish jobs;
-#   * the publish job generates SHA256SUMS after downloading the artifacts and
-#     before creating the release;
+#   * .github/workflows/release.yml parses and has the linux/windows/macos/publish jobs;
+#   * the publish job signs the Linux AppImage before Generate SHA256SUMS,
+#     then generates SHA256SUMS after downloading the artifacts and before
+#     creating the release;
+#   * both signing steps use the release GPG secrets and detached-sign with gpg;
 #   * that step, run against a fake dist/ holding the assets the workflow
-#     publishes (the four binaries plus the public release key), writes one
-#     sorted sha256sum line per file -- exactly dist/*,
+#     publishes (the AppImage, its .asc, the other binaries and the public
+#     release key), writes one sorted sha256sum line per file -- exactly dist/*,
 #     with no AppDir directory, no SHA256SUMS row and no extra rows -- and the
 #     result verifies with `sha256sum -c` and is stable across runs;
 #   * the signing step exists after the checksum and uses the GPG secrets, and
@@ -67,20 +69,29 @@ with open(path, encoding="utf-8") as handle:
 if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), dict):
     raise SystemExit("FAIL: workflow has no jobs mapping")
 jobs = doc["jobs"]
-for name in ("linux", "windows", "publish"):
+for name in ("linux", "windows", "macos", "publish"):
     if name not in jobs:
         raise SystemExit(f"FAIL: missing job {name}")
 steps = jobs["publish"].get("steps")
 if not isinstance(steps, list):
     raise SystemExit("FAIL: publish has no steps")
 names = [step.get("name", "") for step in steps]
-for wanted in ("Download artifacts", "Generate SHA256SUMS", "Sign SHA256SUMS", "Create release"):
+for wanted in ("Download artifacts", "Sign Linux AppImage", "Generate SHA256SUMS", "Sign SHA256SUMS", "Create release"):
     if wanted not in names:
         raise SystemExit(f"FAIL: publish has no step named {wanted!r}")
-download, generate, sign, create = (names.index(n) for n in
-                                    ("Download artifacts", "Generate SHA256SUMS", "Sign SHA256SUMS", "Create release"))
-if not download < generate < sign < create:
-    raise SystemExit("FAIL: checksum/signing steps are not between download and create")
+download, sign_appimage, generate, sign, create = (names.index(n) for n in
+                                                   ("Download artifacts", "Sign Linux AppImage", "Generate SHA256SUMS", "Sign SHA256SUMS", "Create release"))
+if not download < sign_appimage < generate < sign < create:
+    raise SystemExit("FAIL: publish steps are not in download -> sign AppImage -> checksum -> sign checksum -> create order")
+appimage_step = steps[sign_appimage]
+appimage_run = appimage_step.get("run", "")
+for token in ("AppImage", ".asc", "gpg", "--detach-sign"):
+    if token not in appimage_run:
+        raise SystemExit(f"FAIL: AppImage signing step does not mention {token!r}")
+appimage_env = appimage_step.get("env", {})
+for key, secret in (("GPG_PRIVATE_KEY", "LMDV_GPG_PRIVATE_KEY"), ("GPG_PASSPHRASE", "LMDV_GPG_PASSPHRASE")):
+    if secret not in str(appimage_env.get(key, "")):
+        raise SystemExit(f"FAIL: AppImage signing step does not read {secret}")
 run = steps[generate].get("run", "")
 for token in ("sha256sum", "SHA256SUMS", "-maxdepth 1"):
     if token not in run:
@@ -92,11 +103,13 @@ sign_run = steps[sign].get("run", "")
 for token in ("SHA256SUMS.asc", "gpg", "--detach-sign"):
     if token not in sign_run:
         raise SystemExit(f"FAIL: signing step does not mention {token!r}")
-if not steps[sign].get("env", {}).get("GPG_PRIVATE_KEY"):
-    raise SystemExit("FAIL: signing step does not read GPG_PRIVATE_KEY")
+sign_env = steps[sign].get("env", {})
+for key, secret in (("GPG_PRIVATE_KEY", "LMDV_GPG_PRIVATE_KEY"), ("GPG_PASSPHRASE", "LMDV_GPG_PASSPHRASE")):
+    if secret not in str(sign_env.get(key, "")):
+        raise SystemExit(f"FAIL: signing step does not read {secret}")
 with open(out, "w", encoding="utf-8") as handle:
     handle.write(run)
-print(f"ok: workflow parses; checksum step {generate + 1} and signing step {sign + 1} of {len(steps)}")
+print(f"ok: workflow parses; AppImage signing step {sign_appimage + 1}, checksum step {generate + 1} and signing step {sign + 1} of {len(steps)}")
 PY
 
 # --- simulate the publish job's dist/ -----------------------------------------
@@ -108,6 +121,7 @@ mkdir -p "$work/dist/AppDir/usr/bin" "$runner"
 assets=(
     "lmdv-0.11.0-x86_64"
     "lmdv-0.11.0-x86_64.AppImage"
+    "lmdv-0.11.0-x86_64.AppImage.asc"
     "lmdv-0.11.0-installer.exe"
     "lmdv-0.11.0-windows-x86_64.exe"
     "lmdv-release-key.asc"
@@ -136,6 +150,8 @@ fi
 if grep -Fq 'SHA256SUMS' "$work/dist/SHA256SUMS"; then
     fail "SHA256SUMS includes itself"
 fi
+grep -Fq 'lmdv-0.11.0-x86_64.AppImage.asc' "$work/dist/SHA256SUMS" ||
+    fail "SHA256SUMS does not cover the detached AppImage signature"
 (cd "$work/dist" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed"
 ok "SHA256SUMS covers exactly dist/* (${#assets[@]} files) and verifies"
 

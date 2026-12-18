@@ -445,6 +445,56 @@ fn caret_list(state: &WindowState) -> Vec<rune::Caret> {
     state.active_tab().and_then(|tab| tab.view.editor.as_ref()).map(|editor| editor.edit.carets()).unwrap_or_default()
 }
 
+fn click_in_text_field(runtime: &mut Runtime<WindowState>, key: &str, x_fraction: f32, mods: Mods) {
+    let element = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no field keyed {key}"));
+    let rect = element.rect;
+    let inset = element.inset;
+    let left = rect[0] + inset[0];
+    let width = (rect[2] - inset[0] - inset[2]).max(1.0);
+    let (x, y) = (left + width * x_fraction, rect[1] + inset[1] + 8.0);
+    runtime.physical_input(rune::PhysicalInput::Modifiers(mods));
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
+    runtime.frame(1.0 / 60.0);
+}
+
+#[test]
+fn modifier_click_adds_a_second_caret_in_the_source_field() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    let source = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega\n";
+    state.open_synthetic("Carets", source);
+    enter_editor(&mut state);
+    let mut runtime = Runtime::new(state, view, (1100.0, 760.0), Env::new(true, 2.0));
+    runtime.set_key_platform(rune::KeyPlatform::Linux);
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    runtime.frame(0.0);
+    runtime.frame(1.0 / 60.0);
+    assert_eq!(caret_list(&runtime.state).len(), 1);
+    assert!(has_key(&runtime.elements(), "editor-source"));
+
+    click_in_text_field(&mut runtime, "editor-source", 0.2, Mods::default());
+    let first = caret_list(&runtime.state);
+    assert_eq!(first.len(), 1, "a plain click leaves one caret");
+    assert_eq!(text(&runtime.state), source);
+
+    let ctrl = Mods { ctrl: true, cmd: true, ..Mods::default() };
+    click_in_text_field(&mut runtime, "editor-source", 0.7, ctrl);
+    let carets = caret_list(&runtime.state);
+    assert_eq!(carets.len(), 2, "Ctrl+click adds a caret: {carets:?}");
+    assert_ne!(carets[0].focus, carets[1].focus, "the two carets sit at different offsets");
+    assert_eq!(text(&runtime.state), source, "adding a caret does not edit text");
+
+    click_in_text_field(&mut runtime, "editor-source", 0.4, Mods::default());
+    assert_eq!(caret_list(&runtime.state).len(), 1, "a plain click replaces the extra caret");
+}
+
 #[test]
 fn ctrl_d_selects_the_word_then_adds_the_next_occurrence() {
     let temp = TempDir::new().unwrap();

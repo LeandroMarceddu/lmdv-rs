@@ -10,7 +10,8 @@ use rune::Tx;
 use tempfile::TempDir;
 
 use crate::bulk_replace::{
-    BulkLimits, BulkSkipReason, BulkWriteOutcome, BulkWriteTarget, preserve_case, rewrite, scan_folder, write_targets,
+    BulkLimits, BulkSkipReason, BulkWriteOutcome, BulkWriteTarget, MAX_BULK_FILE_BYTES, MAX_BULK_FILES,
+    MAX_BULK_MATCHES, MAX_BULK_TOTAL_BYTES, preserve_case, rewrite, scan_folder, write_targets,
 };
 use crate::test_support;
 use crate::window::{Tab, WindowState};
@@ -355,6 +356,37 @@ fn scan_is_bounded_by_depth_count_size_and_match_cap() {
     assert!(capped.truncated, "the match cap marks the preview incomplete");
     assert_eq!(capped.total_matches, 1);
     assert_eq!(capped.files.len(), 1);
+}
+
+#[test]
+fn default_limits_raise_the_size_match_and_file_caps() {
+    assert_eq!(MAX_BULK_FILE_BYTES, 8 * 1024 * 1024, "8 MiB per file");
+    assert_eq!(MAX_BULK_TOTAL_BYTES, 64 * 1024 * 1024, "64 MiB total");
+    assert_eq!(MAX_BULK_MATCHES, 20_000, "20,000 matches");
+    assert_eq!(MAX_BULK_FILES, 4_000, "4,000 files");
+    assert_eq!(lmdv_io::tree::MAX_TREE_FILES, 2_000, "the browser listing keeps its own cap");
+    let limits = BulkLimits::default();
+    assert_eq!(limits.max_file_bytes, 8 * 1024 * 1024);
+    assert_eq!(limits.max_total_bytes, 64 * 1024 * 1024);
+    assert_eq!(limits.max_matches, 20_000);
+    assert_eq!(limits.max_files, 4_000);
+}
+
+#[test]
+fn a_file_above_the_old_two_mib_cap_is_scanned_by_default() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().to_path_buf();
+    let mut body = String::with_capacity(2 * 1024 * 1024 + 64);
+    body.push_str(&"a".repeat(2 * 1024 * 1024));
+    body.push_str("\nneedle\n");
+    write(&root.join("big.md"), body);
+
+    let preview = scan_folder(&root, "needle", "found", &FindOptions::default(), &BulkLimits::default()).unwrap();
+    assert_eq!(preview.skipped_oversize, 0, "a file over the old 2 MiB cap is inside the new 8 MiB cap");
+    assert_eq!(preview.files.len(), 1);
+    assert_eq!(preview.files[0].relative, "big.md");
+    assert_eq!(preview.total_matches, 1);
+    assert!(!preview.truncated);
 }
 
 #[test]

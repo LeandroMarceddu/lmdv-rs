@@ -1,20 +1,22 @@
-//! Unit tests for the app-owned media cache.
+//! Unit tests for the app-owned media cache and subtitle tracks.
 //!
 //! Every player here is a `CountingPlayer` injected through `with_factory`: no
-//! test creates a `rune::Player`, opens a file or loads a media backend. Tests
-//! that expect a player are Linux-only, matching the app's platform policy.
+//! test opens a file or loads a media backend through one. The only real
+//! `rune::Player` constructions are the explicit `create_player` construction
+//! check, which never plays or draws a clip.
 
 use std::cell::{Cell, RefCell};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
-use lmdv_render::MediaKind;
-#[cfg(target_os = "linux")]
-use lmdv_render::MediaResolver;
+use lmdv_render::{MediaKind, MediaResolver, SubtitleTrack};
 use rune::Waker;
 
-use crate::media::{AppMedia, PlayerOps, resolve_local_src};
+use crate::media::{AppMedia, PlayerOps, create_player, resolve_local_src};
 
 fn waker() -> Waker {
     Arc::new(|| {})
@@ -22,7 +24,6 @@ fn waker() -> Waker {
 
 #[derive(Clone)]
 struct CountingPlayer {
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     id: usize,
     wakers: Rc<Cell<usize>>,
     pauses: Rc<Cell<usize>>,
@@ -68,6 +69,61 @@ fn recorder() -> (Asked, impl Fn(&Path, MediaKind) -> Option<CountingPlayer>) {
         Some(CountingPlayer::new(id))
     };
     (asked, factory)
+}
+
+type WakeCount = Arc<AtomicUsize>;
+type WakeSignal = Arc<(Mutex<bool>, Condvar)>;
+
+fn counting_waker() -> (Waker, WakeCount, WakeSignal) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let signal = Arc::new((Mutex::new(false), Condvar::new()));
+    let waker_count = count.clone();
+    let waker_signal = signal.clone();
+    let waker: Waker = Arc::new(move || {
+        waker_count.fetch_add(1, Ordering::SeqCst);
+        let (lock, cv) = &*waker_signal;
+        if let Ok(mut done) = lock.lock() {
+            *done = true;
+            cv.notify_all();
+        }
+    });
+    (waker, count, signal)
+}
+
+fn reset_signal(signal: &WakeSignal) {
+    let (lock, _) = &**signal;
+    if let Ok(mut done) = lock.lock() {
+        *done = false;
+    }
+}
+
+fn wait_for_wake(signal: &WakeSignal) {
+    let (lock, cv) = &**signal;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut done = lock.lock().unwrap_or_else(|error| error.into_inner());
+    while !*done {
+        let now = Instant::now();
+        assert!(now < deadline, "the subtitle worker never woke the window");
+        let (guard, timeout) = cv.wait_timeout(done, deadline - now).unwrap_or_else(|error| error.into_inner());
+        done = guard;
+        if timeout.timed_out() && !*done {
+            break;
+        }
+    }
+    assert!(*done, "the subtitle worker never woke the window");
+}
+
+fn subtitle_media() -> (tempfile::TempDir, AppMedia<CountingPlayer>, WakeCount, WakeSignal) {
+    let dir = tempfile::tempdir().expect("temp folder");
+    let (_, factory) = recorder();
+    let media = AppMedia::with_factory(dir.path().to_path_buf(), factory);
+    let (waker, count, signal) = counting_waker();
+    media.set_waker(waker);
+    (dir, media, count, signal)
+}
+
+fn track(src: &str, kind: &str, default: bool) -> SubtitleTrack {
+    SubtitleTrack { src: src.to_owned(), kind: kind.to_owned(), language: String::new(), label: String::new(), default }
 }
 
 #[test]
@@ -136,7 +192,6 @@ fn refused_sources_never_reach_the_factory() {
     assert!(asked.borrow().is_empty());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn video_and_audio_reach_the_factory_with_their_kind() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -150,7 +205,6 @@ fn video_and_audio_reach_the_factory_with_their_kind() {
     assert_eq!(asked[1], (dir.path().join("media/song.mp3"), MediaKind::Audio));
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn image_and_diagram_kinds_never_make_a_player() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -162,7 +216,6 @@ fn image_and_diagram_kinds_never_make_a_player() {
     assert!(asked.borrow().is_empty());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_same_file_reuses_one_player() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -176,7 +229,6 @@ fn the_same_file_reuses_one_player() {
     assert_eq!(asked.borrow().len(), 1, "one creation for one resolved file");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn set_waker_hits_each_player_once_and_reaches_later_players() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -193,7 +245,6 @@ fn set_waker_hits_each_player_once_and_reaches_later_players() {
     assert_eq!(second.wakers.get(), 1);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn release_pauses_and_seeks_every_player() {
     let dir = tempfile::tempdir().expect("temp folder");
@@ -208,7 +259,6 @@ fn release_pauses_and_seeks_every_player() {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn app_media_implements_the_renderer_resolver() {
     // Compile-time proof of the wired interface; no real player is made.
@@ -216,16 +266,145 @@ fn app_media_implements_the_renderer_resolver() {
     assert_resolver::<AppMedia>();
 }
 
-#[cfg(not(target_os = "linux"))]
 #[test]
-fn non_linux_never_calls_the_factory() {
+fn create_player_returns_a_player_on_the_current_platform() {
     let dir = tempfile::tempdir().expect("temp folder");
-    let (asked, factory) = recorder();
-    let media = AppMedia::with_factory(dir.path().to_path_buf(), factory);
+    let path = dir.path().join("clip.mp4");
     for kind in [MediaKind::Video, MediaKind::Audio] {
-        assert!(media.resolve("media/clip.mp4", kind).is_none());
+        assert!(create_player(&path, kind).is_some(), "{kind:?} constructs a player on this platform");
     }
-    assert!(asked.borrow().is_empty(), "no player backend outside Linux");
-    media.set_waker(waker());
-    media.release();
+    for kind in [MediaKind::Image, MediaKind::Diagram] {
+        assert!(create_player(&path, kind).is_none());
+    }
+}
+
+#[test]
+fn subtitle_default_track_wins_and_other_kinds_are_ignored() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    fs::write(dir.path().join("default.vtt"), "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nDefault cue\n")
+        .expect("write vtt");
+    // `other.vtt` intentionally does not exist: picking it would fail and show no cue.
+    let tracks = [
+        track("meta.vtt", "metadata", true),
+        track("default.vtt", "captions", true),
+        track("other.vtt", "subtitles", false),
+    ];
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1, "only the selected track is loaded");
+    wait_for_wake(&signal);
+    assert!(media.active_subtitle_lines("./clip.mp4", 0.999).is_empty());
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 1.0), ["Default cue"]);
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 2.5), ["Default cue"]);
+    assert!(media.active_subtitle_lines("./clip.mp4", 3.0).is_empty());
+}
+
+#[test]
+fn subtitle_first_eligible_track_wins_without_a_default() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    fs::write(dir.path().join("first.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nFirst\n").expect("write first");
+    fs::write(dir.path().join("second.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nSecond\n")
+        .expect("write second");
+    let tracks = [
+        track("meta.vtt", "descriptions", true),
+        track("first.vtt", "captions", false),
+        track("second.vtt", "subtitles", false),
+    ];
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1);
+    wait_for_wake(&signal);
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["First"]);
+}
+
+#[test]
+fn subtitle_tracks_are_local_only_and_remote_defaults_fall_back() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    fs::write(dir.path().join("local.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLocal\n").expect("write local");
+    let tracks = [
+        track("https://example.test/en.vtt", "subtitles", true),
+        track("/etc/passwd", "subtitles", true),
+        track("../outside.vtt", "subtitles", true),
+        track("file:///etc/passwd", "subtitles", true),
+        track("data:text/vtt,WEBVTT", "subtitles", true),
+        track("local.vtt", "subtitles", false),
+    ];
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1, "a non-local default is skipped for the local track");
+    wait_for_wake(&signal);
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Local"]);
+
+    let (_, refused, refused_wakes, _) = subtitle_media();
+    let only_remote = [
+        track("https://example.test/en.vtt", "subtitles", true),
+        track("/etc/passwd", "captions", true),
+        track("../outside.vtt", "subtitles", false),
+        track("data:text/vtt,WEBVTT", "subtitles", false),
+        track("meta.vtt", "metadata", true),
+    ];
+    refused.update_subtitle_tracks("./clip.mp4", &only_remote);
+    assert_eq!(refused.subtitle_spawn_count(), 0, "non-local and non-subtitle tracks never load");
+    assert_eq!(refused_wakes.load(Ordering::SeqCst), 0);
+    assert!(refused.active_subtitle_lines("./clip.mp4", 0.0).is_empty());
+}
+
+#[test]
+fn lazy_subtitle_load_wakes_once_and_caches_the_parsed_track() {
+    let (dir, media, wakes, signal) = subtitle_media();
+    let path = dir.path().join("en.vtt");
+    fs::write(&path, "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n").expect("write vtt");
+    let tracks = [track("en.vtt", "subtitles", true)];
+    assert!(media.active_subtitle_lines("./clip.mp4", 0.5).is_empty(), "no track is loaded before a request");
+
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1);
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1, "repeated frames while loading spawn no duplicate worker");
+    wait_for_wake(&signal);
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Hello"]);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "the worker woke the window once");
+
+    // Rewriting the file must not be re-read while the selected path is cached.
+    fs::write(&path, "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nChanged\n").expect("rewrite vtt");
+    media.update_subtitle_tracks("./clip.mp4", &tracks);
+    assert_eq!(media.subtitle_spawn_count(), 1, "a cached track is not spawned again");
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Hello"]);
+
+    // Selecting a different local track starts one new load and replaces the cues.
+    fs::write(dir.path().join("fr.vtt"), "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nBonjour\n").expect("write fr");
+    reset_signal(&signal);
+    media.update_subtitle_tracks("./clip.mp4", &[track("fr.vtt", "captions", true)]);
+    assert_eq!(media.subtitle_spawn_count(), 2);
+    wait_for_wake(&signal);
+    assert_eq!(media.active_subtitle_lines("./clip.mp4", 0.5), ["Bonjour"]);
+}
+
+#[test]
+fn missing_invalid_and_oversized_tracks_fail_silently_without_respawning() {
+    let (dir, media, _wakes, signal) = subtitle_media();
+    let missing = [track("missing.vtt", "subtitles", true)];
+    media.update_subtitle_tracks("./clip.mp4", &missing);
+    assert_eq!(media.subtitle_spawn_count(), 1);
+    wait_for_wake(&signal);
+    assert!(media.active_subtitle_lines("./clip.mp4", 0.5).is_empty());
+    media.update_subtitle_tracks("./clip.mp4", &missing);
+    assert_eq!(media.subtitle_spawn_count(), 1, "a failed path is not respawned every frame");
+
+    fs::write(dir.path().join("invalid.vtt"), "this is not a subtitle file").expect("write invalid");
+    reset_signal(&signal);
+    media.update_subtitle_tracks("./clip.mp4", &[track("invalid.vtt", "subtitles", true)]);
+    assert_eq!(media.subtitle_spawn_count(), 2);
+    wait_for_wake(&signal);
+    assert!(media.active_subtitle_lines("./clip.mp4", 0.5).is_empty());
+    media.update_subtitle_tracks("./clip.mp4", &[track("invalid.vtt", "subtitles", true)]);
+    assert_eq!(media.subtitle_spawn_count(), 2);
+
+    let big = dir.path().join("big.vtt");
+    fs::File::create(&big).expect("create big").set_len(2 * 1024 * 1024 + 1).expect("size big");
+    reset_signal(&signal);
+    media.update_subtitle_tracks("./clip.mp4", &[track("big.vtt", "subtitles", true)]);
+    assert_eq!(media.subtitle_spawn_count(), 3);
+    wait_for_wake(&signal);
+    assert!(media.active_subtitle_lines("./clip.mp4", 0.5).is_empty());
+    media.update_subtitle_tracks("./clip.mp4", &[track("big.vtt", "subtitles", true)]);
+    assert_eq!(media.subtitle_spawn_count(), 3);
 }

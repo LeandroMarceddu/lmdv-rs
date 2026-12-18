@@ -61,7 +61,11 @@
 //!   [`MediaResolver`] may return a native Rune [`rune::Player`] for a block
 //!   `<video>`/`<audio>`, which the renderer draws with `El::video`; without one
 //!   (or when the player fails) video/audio stay placeholder cards with
-//!   `media:<src>`. `<track>` subtitles remain a substitute (M-27/M-28 gap).
+//!   `media:<src>`. The resolver also receives the element's local subtitle
+//!   and caption `<track>` descriptions through
+//!   [`MediaResolver::set_subtitle_tracks`] and answers the active cue text at
+//!   the player's current time through [`MediaResolver::active_subtitle`];
+//!   the renderer draws active cues below the video frame (M-27/M-28).
 //! * **Link policy and opening** — the tree only reports destinations; the app
 //!   resolves relative paths, fragments and refused network paths (M-30/M-31).
 //!   An HTML image map's `<area>` hit boxes come through
@@ -180,6 +184,26 @@ impl ImageResolver for NoImages {
     }
 }
 
+/// One `<track>` subtitle or caption description on a block `<video>`/`<audio>`.
+///
+/// The renderer keeps only tracks whose `kind` is absent, `subtitles` or
+/// `captions`, and passes their source and metadata to
+/// [`MediaResolver::set_subtitle_tracks`] unchanged. The resolver owns local
+/// path resolution and loading (M-24/M-28).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubtitleTrack {
+    /// The `src` attribute as written in the document.
+    pub src: String,
+    /// The `kind` attribute, empty when absent.
+    pub kind: String,
+    /// The `srclang` attribute, empty when absent.
+    pub language: String,
+    /// The `label` attribute, empty when absent.
+    pub label: String,
+    /// Whether the boolean `default` attribute is present.
+    pub default: bool,
+}
+
 /// Hands the renderer a native player for a block `<video>`/`<audio>` source.
 ///
 /// The app resolves `src` against the document folder and its path policy
@@ -188,9 +212,25 @@ impl ImageResolver for NoImages {
 /// state and natural size to decide whether to draw it. `None` means no player
 /// is available: the renderer keeps the existing placeholder card and its
 /// “Open externally” chip.
+///
+/// Subtitle and caption `<track>` children travel through the default methods
+/// below, so a resolver that only plays media keeps the empty defaults.
 pub trait MediaResolver {
     /// The player for `src`, or `None` to keep the placeholder card.
     fn player(&self, src: &str, kind: MediaKind) -> Option<rune::Player>;
+
+    /// The subtitle/caption tracks attached to the block media `media_src`.
+    ///
+    /// Called while building the media card each time the video/audio is
+    /// drawn; the resolver may cache its local track loads per source.
+    fn set_subtitle_tracks(&self, _media_src: &str, _tracks: &[SubtitleTrack]) {}
+
+    /// The active subtitle cue texts for `media_src` at `time_secs`, in cue
+    /// order. The renderer joins non-empty entries with a newline below the
+    /// native video frame; an empty result draws no subtitle element.
+    fn active_subtitle(&self, _media_src: &str, _time_secs: f64) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A [`MediaResolver`] with no players: every video/audio is its placeholder.

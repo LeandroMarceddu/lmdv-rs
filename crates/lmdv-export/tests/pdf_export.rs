@@ -800,6 +800,26 @@ fn narrow_tables_keep_the_plain_print_layout() {
     }
 }
 
+#[test]
+fn raw_figure_and_figcaption_keep_their_content_and_caption_in_the_pdf() {
+    let markdown = concat!(
+        "<figure>\n",
+        "<img src=\"./img/test.png\" alt=\"Shot\">\n",
+        "<figcaption>Figure <strong>caption</strong></figcaption>\n",
+        "</figure>\n",
+    );
+    let bytes = pdf_with(markdown, &ExportOptions::default(), &print_options(), &TestAssets::with_png());
+    let path = write_temp("lmdv-figure-caption.pdf", &bytes);
+    assert_valid_pdf(&bytes, &path);
+    if let Some(text) = pdf_text(&path) {
+        assert!(text.contains("Figure caption"), "the caption text is missing:\n{text}");
+    }
+    if let Some(qdf) = qdf(&path) {
+        assert!(qdf.contains("/Subtype /Image"), "the figure's picture is embedded");
+        assert!(qdf.contains("/Alt"), "the picture keeps an accessible description");
+    }
+}
+
 // ---- P6-PDF-H: structured raw HTML (OI-087) ---------------------------
 
 fn export_fixture(name: &str) -> String {

@@ -353,6 +353,28 @@ fn raw_tables_keep_their_cells_and_alignment() {
 }
 
 #[test]
+fn raw_figure_and_figcaption_are_preserved_with_filtered_attributes() {
+    let source = concat!(
+        "<figure id=\"fig1\" title=\"Figure title\" onclick=\"evil()\" style=\"color:red\">\n",
+        "<img src=\"./shot.png\" alt=\"Shot\" onerror=\"evil()\">\n",
+        "<figcaption title=\"Cap title\" style=\"color:blue\">A <strong>caption</strong></figcaption>\n",
+        "</figure>\n\n",
+        "<figure><figcaption><script>alert(1)</script>safe</figcaption></figure>\n",
+    );
+    let assets = TestAssets::with_images();
+    let html = export(source, &ExportOptions::default(), &assets);
+    assert!(html.contains("<figure title=\"Figure title\">"), "{html}");
+    assert!(html.contains("<img src=\"data:image/png;base64,"));
+    assert!(html.contains("alt=\"Shot\""));
+    assert!(html.contains("<figcaption title=\"Cap title\">A <strong>caption</strong></figcaption>"));
+    assert!(!html.contains("onclick") && !html.contains("onerror"), "event handlers stay stripped");
+    assert!(!html.contains("style=\"color:red\"") && !html.contains("style=\"color:blue\""));
+    assert!(!html.contains("id=\"fig1\"") && !html.contains("id=\"user-content-fig1\""), "app ids are stripped");
+    assert!(!html.to_ascii_lowercase().contains("<script"), "a script inside a caption stays inert text");
+    assert!(html.contains("safe"));
+}
+
+#[test]
 fn raw_html_links_follow_the_same_policy() {
     let markdown = "<div><a href=\"./other.md\">Other</a> <a href=\"javascript:alert(1)\">Bad</a></div>\n";
     let opts = ExportOptions { source_path: Some("/home/jane/docs/notes.md".into()), ..ExportOptions::default() };

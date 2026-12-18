@@ -153,6 +153,17 @@ pub fn is_skipped_folder(name: &str) -> bool {
 /// error. Unreadable descendants are skipped with their folder, as the original
 /// does.
 pub fn list_tree(root: &Path) -> Result<TreeListing, TreeError> {
+    list_tree_capped(root, MAX_TREE_FILES).map(|(listing, _)| listing)
+}
+
+/// Lists Markdown files under `root` with a caller-provided file cap.
+///
+/// The depth, skip and extension rules are those of [`list_tree`]. The second
+/// value is true when `max_files` stopped the walk before every remaining
+/// folder or Markdown file was listed; folder-wide operations that use a
+/// larger cap than the browser's [`MAX_TREE_FILES`] use it to mark their
+/// result incomplete.
+pub fn list_tree_capped(root: &Path, max_files: usize) -> Result<(TreeListing, bool), TreeError> {
     let canonical = fs::canonicalize(root).map_err(|source| TreeError::Io { path: root.to_path_buf(), source })?;
     let meta = fs::metadata(&canonical).map_err(|source| TreeError::Io { path: canonical.clone(), source })?;
     if !meta.is_dir() {
@@ -161,8 +172,9 @@ pub fn list_tree(root: &Path) -> Result<TreeListing, TreeError> {
     let name = folder_name(&canonical);
     let mut rows = Vec::new();
     let mut count = 0usize;
-    scan_dir(&canonical, 0, &mut count, &mut rows);
-    Ok(TreeListing { root: canonical, name, rows })
+    let mut truncated = false;
+    scan_dir(&canonical, 0, &mut count, max_files, &mut truncated, &mut rows);
+    Ok((TreeListing { root: canonical, name, rows }, truncated))
 }
 
 /// The folder's display name: its last component, or the whole path at `/`.
@@ -170,7 +182,14 @@ pub fn folder_name(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
-fn scan_dir(dir: &Path, depth: usize, count: &mut usize, rows: &mut Vec<TreeEntry>) {
+fn scan_dir(
+    dir: &Path,
+    depth: usize,
+    count: &mut usize,
+    max_files: usize,
+    truncated: &mut bool,
+    rows: &mut Vec<TreeEntry>,
+) {
     let Ok(read) = fs::read_dir(dir) else { return };
     let mut entries: Vec<(PathBuf, String, bool)> = Vec::new();
     for entry in read.flatten() {
@@ -180,14 +199,22 @@ fn scan_dir(dir: &Path, depth: usize, count: &mut usize, rows: &mut Vec<TreeEntr
         entries.push((path, name, dir));
     }
     // Folders first, then files; each group case-insensitive by name. Sorting
-    // before the walk makes the 2,000-file cap deterministic.
+    // before the walk makes the file cap deterministic.
     entries.sort_by(|a, b| {
         b.2.cmp(&a.2).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())).then_with(|| a.1.cmp(&b.1))
     });
 
     for (path, name, is_dir) in entries {
-        if *count >= MAX_TREE_FILES {
-            return;
+        if *count >= max_files {
+            // A later folder might contain Markdown we can no longer list, and
+            // a later Markdown file is one we did not list.
+            if is_dir || is_markdown_name(&name) {
+                *truncated = true;
+            }
+            if is_dir {
+                return;
+            }
+            continue;
         }
         if is_dir {
             // The root may be skipped itself; its children are not exempt.
@@ -197,7 +224,7 @@ fn scan_dir(dir: &Path, depth: usize, count: &mut usize, rows: &mut Vec<TreeEntr
             let before = rows.len();
             rows.push(TreeEntry { path: path.clone(), name, depth: depth as u32, dir: true });
             let before_children = rows.len();
-            scan_dir(&path, depth + 1, count, rows);
+            scan_dir(&path, depth + 1, count, max_files, truncated, rows);
             if rows.len() == before_children {
                 // No Markdown below it: the folder is not listed (F-03).
                 rows.truncate(before);
@@ -409,6 +436,29 @@ mod tests {
         }
         let listing = list_tree(root).unwrap();
         assert_eq!(listing.file_count(), MAX_TREE_FILES);
+
+        let (capped, truncated) = list_tree_capped(root, 5).unwrap();
+        assert_eq!(capped.file_count(), 5);
+        assert!(truncated, "more Markdown files remain beyond the caller's cap");
+
+        let (all, truncated) = list_tree_capped(root, MAX_TREE_FILES).unwrap();
+        assert_eq!(all.file_count(), MAX_TREE_FILES);
+        assert!(truncated, "one extra Markdown file remains beyond the default cap");
+    }
+
+    #[test]
+    fn a_caller_cap_below_the_file_count_is_not_reported_truncated_when_everything_fits() {
+        let temp = TempDir::new().unwrap();
+        let root = temp.path();
+        write(root, "a.md", "x");
+        write(root, "b.md", "x");
+        write(root, "notes.txt", "x");
+        let (listing, truncated) = list_tree_capped(root, 2).unwrap();
+        assert_eq!(listing.file_count(), 2);
+        assert!(!truncated, "exactly two Markdown files fit under a cap of two");
+        let (listing, truncated) = list_tree_capped(root, 1).unwrap();
+        assert_eq!(listing.file_count(), 1);
+        assert!(truncated);
     }
 
     #[test]

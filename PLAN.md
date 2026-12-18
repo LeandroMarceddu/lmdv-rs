@@ -2,7 +2,7 @@
 
 A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Current state:** v0.16.1 released. P0–P6 are implemented and the 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a); P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, runtime verification of the 0.16 titlebar on Windows/macOS; macOS runtime is untested). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
+**Current state:** v0.16.1 released, with an unreleased app-side limits batch on `main` (SVG figures/gradients/dash/defs/use, table structure toolbar, spellcheck dictionary import, rename HTML/multi-line links, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink/X11 square fallback, release signing/CI validation). P0–P6 are implemented and the 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); P7 packaging/hardening items remain (first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost, Windows/macOS runtime verification of the 0.16 titlebar and media, OI-256; macOS runtime is untested). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
 
 > **Do not start a new phase without the user's explicit go-ahead.** See [`docs/STATUS.md`](docs/STATUS.md) for the current phase and open items.
 
@@ -174,24 +174,24 @@ Steps:
 - [x] File browser (tree, watch, collapse, keyboard), folder search, table preview/filter/sort/freeze, lightbox/diagram zoom/pan, palette, menus, back/forward, help/keys, notices. — *done; table grid moved to upstream `EditableGrid` in v0.16.*
 - [x] Six locales + help, number/date formats, English command keywords.
 - [x] A11y roles/names/focus/live regions; reduced motion; contrast; `--tree` assertions (Orca manual pass remains a runtime checklist item).
-- [x] Media playback; Linux substitutes for drag-out/always-on-top/titlebar where needed. — *Rune Linux `Player` inline playback (`<track>` subtitles remain a gap); own 32 pt titlebar (ADR-030).*
-- [x] Spellcheck (Hunspell) and multi-cursor. — *Linux spellcheck via `spellbook` with field-menu suggestions (OI-174 fixed); upstream Rune multi-caret `Ctrl+D`/`Ctrl+Alt+↑/↓` (E-29 done; modifier-click not wired).*
+- [x] Media playback; Linux substitutes for drag-out/always-on-top/titlebar where needed. — *Rune native inline playback on Linux/Windows/macOS with local WebVTT/SRT `<track>` subtitles drawn below the frame; own 32 pt titlebar (ADR-030) with palette caption ink on Windows and square bare-X11 fallback.*
+- [x] Spellcheck (Hunspell) and multi-cursor. — *Linux spellcheck via `spellbook` with field-menu suggestions (OI-174 fixed) and a Settings `.dic`/`.aff` import picker; upstream Rune multi-caret `Ctrl+D`/`Ctrl+Alt+↑/↓`/Ctrl/Cmd+click (E-29 done).*
 - [x] Full keyboard matrix.
 
 **Gate:** F/O/C/V/A/I/H rows; Orca; six locales; keyboard-only; no unexplained P0/P1 gaps.
 
 ### P7 — Hardening and packaging
 
-**Goal:** installable, reproducible, honest.
+**Goal:** installable, signed, honest.
 
 Steps:
 
 - [x] Security corpus/fuzz: HTML, paths, image bombs, socket, huge tables/docs. — *P7-SEC parser corpus + multibyte math fix; image/socket fuzz still partial.*
 - [ ] Performance budgets on the target machine; memory; idle. — *typing/perf benchmarks pass (OI-064 fixed); OI-201 wheel-tick view rebuilds (~27–47 ms p95) remain open.*
-- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); macOS runtime and the 0.16 titlebar runtime on Windows/macOS remain unverified; titlebar follow-ups OI-251–254.*
-- [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed `SHA256SUMS` since v0.10.0 (OI-153 fixed); Authenticode/AppImage signatures and reproducible builds remain.*
-- [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 282 done, 42 substitute, 0 partial, 18 n/a; see `docs/PARITY_AUDIT.md`.*
-- [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for v0.16.1; V-08/OI-255 fixed; finish the plan close after the remaining P7 items are accepted or done.*
+- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); macOS runtime, the 0.16 titlebar runtime on Windows/macOS, Windows 11 DWM corner rounding and cross-platform media runtime remain unverified; titlebar follow-ups OI-251/254 and OI-256.*
+- [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed `SHA256SUMS` since v0.10.0 (OI-153 fixed); the release workflow now signs the Linux AppImage, optionally Authenticode-signs Windows binaries, and CI validates PDFs explicitly and compile-checks macOS. First signed tag with the new assets/secrets remains to be observed.*
+- [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 283 done, 41 substitute, 0 partial, 18 n/a; see `docs/PARITY_AUDIT.md`.*
+- [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for the unreleased app-side limits batch; V-08/OI-255 fixed; finish the plan close after the remaining P7 items are accepted or done.*
 
 **Gate:** clean CachyOS install → double-click `.md` → read/edit/export → uninstall restores previous handler; budgets; security; parity audit.
 

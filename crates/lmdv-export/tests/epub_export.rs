@@ -69,6 +69,17 @@ fn nav_links(source: &str) -> Vec<(String, String, usize)> {
 }
 
 #[test]
+fn figure_and_figcaption_are_well_formed_xhtml() {
+    let bytes = epub("<figure><figcaption>Cap <strong>one</strong></figcaption></figure>\n");
+    let content = text(&bytes, CONTENT);
+    let document = xml(&content);
+    let figure = document.descendants().find(|node| node.has_tag_name("figure")).expect("a figure");
+    let caption = document.descendants().find(|node| node.has_tag_name("figcaption")).expect("a figcaption");
+    assert_eq!(node_text(figure), "Cap one");
+    assert_eq!(node_text(caption), "Cap one");
+}
+
+#[test]
 fn the_container_and_every_xml_part_are_well_formed() {
     let bytes = epub(RICH);
     let mut zip = archive(&bytes);

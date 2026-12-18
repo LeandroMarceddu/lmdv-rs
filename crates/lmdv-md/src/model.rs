@@ -186,7 +186,7 @@ fn count_code_texts(block: &Block) -> usize {
 fn count_html_code_texts(node: &HtmlNode) -> usize {
     match node.tag {
         HtmlTag::Pre => 1,
-        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::P => node
+        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::P | HtmlTag::Figure => node
             .children
             .iter()
             .filter_map(|child| match child {
@@ -228,7 +228,7 @@ fn push_code_texts<'a>(block: &'a Block, texts: &mut Vec<Cow<'a, str>>) {
 fn push_html_code_texts<'a>(node: &'a HtmlNode, texts: &mut Vec<Cow<'a, str>>) {
     match node.tag {
         HtmlTag::Pre => texts.push(Cow::Owned(node.text())),
-        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::P => {
+        HtmlTag::Fragment | HtmlTag::Div | HtmlTag::P | HtmlTag::Figure => {
             for child in &node.children {
                 if let HtmlChild::Node(child) = child {
                     push_html_code_texts(child, texts);
@@ -798,6 +798,10 @@ pub enum HtmlTag {
     Div,
     /// `<em>`
     Em,
+    /// `<figcaption>`
+    Figcaption,
+    /// `<figure>`
+    Figure,
     /// `<i>`
     I,
     /// `<img>`
@@ -878,6 +882,8 @@ impl HtmlTag {
             Self::Details => "details",
             Self::Div => "div",
             Self::Em => "em",
+            Self::Figcaption => "figcaption",
+            Self::Figure => "figure",
             Self::I => "i",
             Self::Img => "img",
             Self::Ins => "ins",

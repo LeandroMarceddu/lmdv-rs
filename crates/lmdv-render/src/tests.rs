@@ -620,6 +620,51 @@ fn html_subset_renders_kbd_sup_br_and_media_placeholders() {
 }
 
 #[test]
+fn html_figure_renders_its_caption_image_and_accessible_name() {
+    let tree = Scene::new(
+        "<figure><img src=\"shot.png\" alt=\"Shot\"><figcaption>Caption <strong>text</strong></figcaption></figure>\n",
+    )
+    .images()
+    .render();
+    let figure = tree.by_key("figure").expect("the figure container");
+    assert_eq!(figure.role, "figure");
+    assert_eq!(figure.label.as_deref(), Some("Caption text"), "the caption names the figure");
+    assert!(tree.has_key("caption"), "the figcaption renders as a caption block");
+    assert!(tree.has_text("Caption text"));
+    assert!(
+        tree.elements.iter().any(|element| element.role == "image" && element.label.as_deref() == Some("Shot")),
+        "the figure keeps its contained picture"
+    );
+}
+
+#[test]
+fn an_inline_figure_keeps_its_image_and_caption_in_the_paragraph() {
+    let tree = Scene::new(
+        "Before <figure><img src=\"shot.png\" alt=\"Inline shot\"><figcaption>Caption</figcaption></figure> after\n",
+    )
+    .images()
+    .render();
+    assert!(tree.has_text("Before"));
+    assert!(tree.has_text("Caption"));
+    assert!(tree.has_text("after"));
+    assert!(
+        tree.elements.iter().any(|element| element.text.as_deref().is_some_and(|text| text.contains('\u{FFFC}'))),
+        "the inline figure picture keeps its placeholder in the paragraph"
+    );
+}
+
+#[test]
+fn a_figure_with_pre_numbers_its_code_like_a_div() {
+    let scene = Scene::new("<figure><figcaption>Cap</figcaption><pre>inside</pre></figure>\n");
+    let texts = scene.doc.code_texts();
+    assert_eq!(texts.len(), 1, "the code block inside a figure is counted");
+    assert_eq!(texts[0], "inside");
+    let tree = scene.render();
+    assert!(tree.has_key("copy-code:0"));
+    assert!(tree.has_text("inside"));
+}
+
+#[test]
 fn no_media_keeps_the_placeholder_card_and_external_chip() {
     let tree = Scene::new("<div><video src=\"./clip.mp4\"></video></div>\n").render();
     assert!(tree.has_text("video: ./clip.mp4"), "the placeholder still names the source");
@@ -699,7 +744,7 @@ fn a_resolved_media_card_is_keyed_from_src_and_keeps_the_open_chip() {
             // `.video(&player, SurfaceFit::Fit)`. This test exercises the same
             // box/key/chip with an identity attach, so it constructs no Player
             // and needs no GStreamer or codecs.
-            renderer.native_media_card("./clip.mp4", "video", "./clip.mp4", "", None, |frame| frame)
+            renderer.native_media_card("./clip.mp4", "video", "./clip.mp4", "", None, &[], |frame| frame)
         },
         (760.0, 400.0),
         rune::Env::new(true, 1.0),
@@ -716,6 +761,120 @@ fn a_resolved_media_card_is_keyed_from_src_and_keeps_the_open_chip() {
         elements.iter().any(|element| element.key.as_deref() == Some("media:./clip.mp4")),
         "the external-open chip survives the success branch"
     );
+}
+
+#[derive(Default)]
+struct FakeMediaHooks {
+    track_calls: std::cell::RefCell<Vec<(String, Vec<crate::SubtitleTrack>)>>,
+    time_calls: std::cell::RefCell<Vec<(String, f64)>>,
+}
+
+struct FakeMediaResolver {
+    hooks: Rc<FakeMediaHooks>,
+    cues: Vec<String>,
+    with_player: bool,
+}
+
+impl crate::MediaResolver for FakeMediaResolver {
+    fn player(&self, _src: &str, kind: crate::MediaKind) -> Option<rune::Player> {
+        if !self.with_player {
+            return None;
+        }
+        match kind {
+            crate::MediaKind::Video => Some(rune::Player::file("clip.mp4")),
+            crate::MediaKind::Audio => Some(rune::Player::audio("clip.mp3")),
+            crate::MediaKind::Image | crate::MediaKind::Diagram => None,
+        }
+    }
+
+    fn set_subtitle_tracks(&self, media_src: &str, tracks: &[crate::SubtitleTrack]) {
+        self.hooks.track_calls.borrow_mut().push((media_src.to_owned(), tracks.to_vec()));
+    }
+
+    fn active_subtitle(&self, media_src: &str, time_secs: f64) -> Vec<String> {
+        self.hooks.time_calls.borrow_mut().push((media_src.to_owned(), time_secs));
+        self.cues.clone()
+    }
+}
+
+struct FakeMediaScene {
+    doc: MdDoc,
+    theme: DocTheme,
+    style: MarkdownStyle,
+    resolver: FakeMediaResolver,
+}
+
+fn render_with_fake_media(source: &str, cues: Vec<String>, with_player: bool) -> (ElTree, Rc<FakeMediaHooks>) {
+    let hooks = Rc::new(FakeMediaHooks::default());
+    let state = FakeMediaScene {
+        doc: lmdv_md::parse(source),
+        theme: DocTheme::neutral(false),
+        style: MarkdownStyle::neutral(false),
+        resolver: FakeMediaResolver { hooks: hooks.clone(), cues, with_player },
+    };
+    let mut runtime = rune::Runtime::new(
+        state,
+        |scene: &FakeMediaScene, _: &mut Cx<FakeMediaScene>| {
+            let opts = RenderOptions::new(760.0, &scene.style, &NoMath, &NoImages).media(&scene.resolver);
+            render(&scene.doc, &scene.theme, &opts)
+        },
+        (760.0, 4000.0),
+        rune::Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    (ElTree { elements: runtime.elements() }, hooks)
+}
+
+#[test]
+fn media_tracks_are_filtered_and_active_cues_render_below_the_player() {
+    let source = "<div><video src=\"./clip.mp4\"><track kind=\"subtitles\" src=\"en.vtt\" srclang=\"en\" label=\"English\" default><track kind=\"metadata\" src=\"meta.vtt\"><track kind=\"captions\" src=\"fr.vtt\" srclang=\"fr\" label=\"Français\"><track src=\"bare.vtt\"></video></div>\n";
+    let (tree, hooks) = render_with_fake_media(source, vec!["Hello".into(), "world".into()], true);
+
+    let calls = hooks.track_calls.borrow();
+    let (media_src, tracks) = calls.last().expect("the media element tells the resolver its tracks");
+    assert_eq!(media_src, "./clip.mp4");
+    assert_eq!(tracks.len(), 3, "metadata tracks are dropped and empty kinds kept");
+    assert_eq!(tracks[0].src, "en.vtt");
+    assert_eq!(tracks[0].kind, "subtitles");
+    assert_eq!(tracks[0].language, "en");
+    assert_eq!(tracks[0].label, "English");
+    assert!(tracks[0].default);
+    assert_eq!(tracks[1].src, "fr.vtt");
+    assert_eq!(tracks[1].kind, "captions");
+    assert_eq!(tracks[1].language, "fr");
+    assert!(!tracks[1].default);
+    assert_eq!(tracks[2].src, "bare.vtt");
+    assert_eq!(tracks[2].kind, "");
+    assert!(!tracks[2].default);
+
+    let times = hooks.time_calls.borrow();
+    let (time_src, time) = times.last().expect("active_subtitle is asked at the player time");
+    assert_eq!(time_src, "./clip.mp4");
+    assert!(time.is_finite() && time.abs() < 0.001, "player time at rest: {time}");
+
+    let cue = tree.by_key("media-subtitle:./clip.mp4").expect("active cues draw below the frame");
+    let text = cue.text.as_deref().unwrap_or_default();
+    assert!(text.contains("Hello") && text.contains("world"), "cues join with a newline: {text:?}");
+    assert!(tree.has_key("media-player:./clip.mp4"));
+    assert!(tree.has_key("media:./clip.mp4"), "the external-open chip stays");
+}
+
+#[test]
+fn absent_media_cues_and_placeholders_draw_no_subtitle_element() {
+    let source = "<div><video src=\"./clip.mp4\"><track kind=\"subtitles\" src=\"en.vtt\" default></video></div>\n";
+
+    let (empty, hooks) = render_with_fake_media(source, Vec::new(), true);
+    assert!(!hooks.time_calls.borrow().is_empty(), "the renderer still asks for cues at the player time");
+    assert!(empty.has_key("media-player:./clip.mp4"));
+    assert!(empty.has_key("media:./clip.mp4"));
+    assert!(!empty.has_key("media-subtitle:./clip.mp4"), "no active cue draws no subtitle element");
+
+    let (placeholder, placeholder_hooks) = render_with_fake_media(source, vec!["hidden".into()], false);
+    assert!(!placeholder_hooks.track_calls.borrow().is_empty(), "tracks are still described to the resolver");
+    assert!(placeholder_hooks.time_calls.borrow().is_empty(), "no player means no cue query");
+    assert!(placeholder.has_key("media:./clip.mp4"), "the placeholder card keeps its external chip");
+    assert!(!placeholder.has_key("media-player:./clip.mp4"));
+    assert!(!placeholder.has_key("media-subtitle:./clip.mp4"));
 }
 
 #[test]
@@ -2177,6 +2336,258 @@ fn svg_shapes_build_fills_strokes_and_group_transforms() {
     let circle = transformed.expect("the translated circle is a filled polygon");
     assert!(circle.iter().all(|[x, y]| *x >= 5.0 && *y >= 7.0), "the group transform moved it: {circle:?}");
     assert!(shape.ops.iter().any(|op| matches!(op, rune::shape::Op::Stroke { .. })), "strokes survive");
+}
+
+#[test]
+fn svg_dasharray_paints_styled_strokes_and_keeps_caps_transforms_and_opacity() {
+    let doc = lmdv_md::parse(concat!(
+        "<div><svg viewBox=\"0 0 100 50\">",
+        "<rect x=\"1\" y=\"2\" width=\"10\" height=\"20\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"2\" ",
+        "stroke-dasharray=\"4 2\" stroke-linecap=\"square\"/>",
+        "<line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"0\" stroke=\"blue\" stroke-dasharray=\"5,5,1\" stroke-linecap=\"butt\"/>",
+        "<path d=\"M0 0 L10 10 L20 0\" fill=\"none\" stroke=\"green\" stroke-dasharray=\"3\"/>",
+        "<circle cx=\"5\" cy=\"5\" r=\"3\" stroke=\"black\" stroke-dasharray=\"none\"/>",
+        "<polyline points=\"0,0 5,5 10,0\" fill=\"none\" stroke=\"black\" stroke-dasharray=\"4,2,1,0\"/>",
+        "<polygon points=\"0,0 5,5 10,0\" fill=\"red\" stroke=\"black\" stroke-dasharray=\"2 0\"/>",
+        "<g transform=\"translate(30,5)\"><circle cx=\"2\" cy=\"2\" r=\"2\" fill=\"none\" ",
+        "stroke=\"#ff0000\" stroke-dasharray=\"2 1\" stroke-linecap=\"round\" opacity=\"0.5\"/></g>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        lmdv_md::Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = find_html_tag(fragment, "svg").expect("the svg node");
+    let shape = crate::html::svg_shape(svg, rune::Color::BLACK);
+    let styled: Vec<&rune::shape::StyledStrokeOp> = shape
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            rune::shape::Op::StrokeStyled(styled) => Some(styled.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(styled.len(), 5, "rect, line, path, polyline and the translated circle: {:?}", shape.ops);
+
+    // Rect: square cap, 4 on 2 off, closed.
+    assert_eq!(styled[0].style.dash_array(), &[4.0, 2.0]);
+    assert_eq!(styled[0].style.cap(), rune::shape::LineCap::Square);
+    assert!(styled[0].closed);
+    assert_eq!(styled[0].width, 2.0);
+
+    // Line: odd lists repeat once; butt cap.
+    assert_eq!(styled[1].style.dash_array(), &[5.0, 5.0, 1.0, 5.0, 5.0, 1.0]);
+    assert_eq!(styled[1].style.cap(), rune::shape::LineCap::Butt);
+
+    // Path: a single value repeats, default round cap.
+    assert_eq!(styled[2].style.dash_array(), &[3.0, 3.0]);
+    assert_eq!(styled[2].style.cap(), rune::shape::LineCap::Round);
+
+    // Polyline: zero gap is valid and stays in the pattern.
+    assert_eq!(styled[3].style.dash_array(), &[4.0, 2.0, 1.0, 0.0]);
+    assert!(!styled[3].closed);
+
+    // Group transform + opacity: translated geometry and half-alpha paint.
+    let circle = &styled[4];
+    assert_eq!(circle.style.dash_array(), &[2.0, 1.0]);
+    assert_eq!(circle.style.cap(), rune::shape::LineCap::Round);
+    assert!(circle.points.iter().all(|[x, y]| *x >= 30.0 && *x <= 34.0 && *y >= 5.0 && *y <= 9.0));
+    assert!((circle.color.a - 0.5).abs() < 0.001, "opacity multiplies stroke alpha: {:?}", circle.color);
+    assert!((circle.color.r - 1.0).abs() < 0.001, "the stroke keeps its colour");
+
+    // `none` and an all-zero-gap list fall back to ordinary solid strokes.
+    let solid = shape.ops.iter().filter(|op| matches!(op, rune::shape::Op::Stroke { .. })).count();
+    assert_eq!(solid, 2, "circle `none` and polygon `2 0` are solid: {:?}", shape.ops);
+    assert!(shape.ops.iter().any(|op| matches!(op, rune::shape::Op::Fill { .. })), "the polygon fill survives");
+}
+
+#[test]
+fn svg_dasharray_invalid_values_fall_back_to_solid() {
+    for value in ["none", "", "10 -2", "2px bad", "0 0", "2 0", "NaN"] {
+        let source = format!(
+            "<div><svg viewBox=\"0 0 10 10\"><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"0\" stroke=\"black\" stroke-dasharray=\"{value}\"/></svg></div>\n"
+        );
+        let doc = lmdv_md::parse(&source);
+        let fragment = match &doc.blocks[0] {
+            lmdv_md::Block::HtmlBlock(node) => node,
+            other => panic!("html block: {other:?}"),
+        };
+        let svg = find_html_tag(fragment, "svg").expect("svg");
+        let shape = crate::html::svg_shape(svg, rune::Color::BLACK);
+        assert!(
+            shape.ops.iter().all(|op| !matches!(op, rune::shape::Op::StrokeStyled(_))),
+            "invalid {value:?} must stay solid: {:?}",
+            shape.ops
+        );
+        assert!(
+            shape.ops.iter().any(|op| matches!(op, rune::shape::Op::Stroke { .. })),
+            "the line still draws for {value:?}"
+        );
+    }
+}
+
+#[test]
+fn svg_defs_gradients_resolve_linear_radial_inheritance_and_fallback() {
+    let text = rune::Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
+    let doc = lmdv_md::parse(concat!(
+        "<div><svg viewBox=\"0 0 100 100\">",
+        "<defs>",
+        "<linearGradient id=\"base\"><stop offset=\"0%\" stop-color=\"#ff0000\"/>",
+        "<stop offset=\"100%\" stop-color=\"#0000ff\" stop-opacity=\"0.5\"/></linearGradient>",
+        "<linearGradient id=\"lg\" href=\"#base\" x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\" ",
+        "gradientUnits=\"userSpaceOnUse\" gradientTransform=\"translate(5 0)\"/>",
+        "<radialGradient id=\"rg\" cx=\"50%\" cy=\"50%\" r=\"50%\">",
+        "<stop offset=\"0\" stop-color=\"white\"/><stop offset=\"1\" stop-color=\"black\"/></radialGradient>",
+        "<linearGradient id=\"empty\"/>",
+        "</defs>",
+        "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"url(#lg)\" stroke=\"url(#rg)\" stroke-width=\"2\"/>",
+        "<circle cx=\"50\" cy=\"50\" r=\"20\" fill=\"url(#rg)\" stroke=\"url(#missing) currentColor\" stroke-width=\"3\"/>",
+        "<rect x=\"0\" y=\"0\" width=\"5\" height=\"5\" fill=\"url(#empty)\"/>",
+        "<rect x=\"0\" y=\"0\" width=\"5\" height=\"5\" fill=\"url(#missing)\"/>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        lmdv_md::Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = find_html_tag(fragment, "svg").expect("the svg node");
+    let shape = crate::html::svg_shape(svg, text);
+
+    let linear = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { rect, gradient, .. } if *rect == [0.0, 0.0, 100.0, 100.0] => {
+                Some(gradient.as_ref())
+            }
+            _ => None,
+        })
+        .expect("the linear-gradient rect fill");
+    assert_eq!(linear.kind(), rune::shape::GradientKind::Linear { start: [5.0, 0.0], end: [105.0, 0.0] });
+    assert_eq!(linear.stops().len(), 2, "stops inherit through href");
+    assert!((linear.stops()[1].1.a - 0.5).abs() < 0.001, "stop-opacity survives: {:?}", linear.stops());
+
+    let radial = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::FillGradient { gradient, .. } => Some(gradient.as_ref()),
+            _ => None,
+        })
+        .expect("the radial-gradient circle fill");
+    match radial.kind() {
+        rune::shape::GradientKind::Radial { center, radius, rotation } => {
+            assert!((center[0] - 50.0).abs() < 0.001 && (center[1] - 50.0).abs() < 0.001);
+            assert!((radius[0] - 20.0).abs() < 0.001 && (radius[1] - 20.0).abs() < 0.001);
+            assert!(rotation.abs() < 0.001);
+        }
+        other => panic!("expected a radial gradient: {other:?}"),
+    }
+    assert_eq!(radial.stops().len(), 2);
+
+    // A gradient stroke is approximated with the gradient's midpoint solid.
+    let stroke_gradient = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::Stroke { width, color, .. } if (*width - 2.0).abs() < 0.001 => Some(*color),
+            _ => None,
+        })
+        .expect("the rect gradient stroke fallback");
+    assert!(stroke_gradient.r > 0.0 && stroke_gradient.a > 0.9, "midpoint sample: {stroke_gradient:?}");
+
+    // A missing gradient with a trailing currentColor falls back to the text colour.
+    let fallback_stroke = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::Stroke { width, color, .. } if (*width - 3.0).abs() < 0.001 => Some(*color),
+            _ => None,
+        })
+        .expect("the missing-gradient stroke fallback");
+    assert_eq!(fallback_stroke, text);
+
+    // Empty and external paint servers fall back to a solid fill, never the network.
+    let fallback_fills: Vec<rune::Color> = shape
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            rune::shape::Op::Rect { rect, color, .. } if *rect == [0.0, 0.0, 5.0, 5.0] => Some(*color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fallback_fills, vec![text, text], "both unsupported gradients use currentColor");
+}
+
+#[test]
+fn svg_gradient_stops_are_capped() {
+    let mut source = String::from("<div><svg viewBox=\"0 0 10 10\"><defs><linearGradient id=\"many\">");
+    for index in 0..100 {
+        source.push_str(&format!("<stop offset=\"{}\" stop-color=\"#ff0000\"/>", index as f32 / 100.0));
+    }
+    source.push_str("</linearGradient></defs><rect width=\"10\" height=\"10\" fill=\"url(#many)\"/></svg></div>\n");
+    let doc = lmdv_md::parse(&source);
+    let fragment = match &doc.blocks[0] {
+        lmdv_md::Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = find_html_tag(fragment, "svg").expect("svg");
+    let shape = crate::html::svg_shape(svg, rune::Color::BLACK);
+    let gradient = shape
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            rune::shape::Op::RectGradient { gradient, .. } => Some(gradient.as_ref()),
+            _ => None,
+        })
+        .expect("the capped gradient fill");
+    assert_eq!(gradient.stops().len(), 64, "stops are capped at Rune's limit");
+}
+
+#[test]
+fn svg_defs_and_use_expand_local_references_with_translation_and_cycle_guard() {
+    let doc = lmdv_md::parse(concat!(
+        "<div><svg viewBox=\"0 0 100 100\">",
+        "<defs>",
+        "<g id=\"icon\" transform=\"translate(1,2)\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"#ff0000\"/></g>",
+        "<rect id=\"unused\" x=\"50\" y=\"50\" width=\"5\" height=\"5\" fill=\"#00ff00\"/>",
+        "<g id=\"a\"><use href=\"#b\"/><rect x=\"0\" y=\"0\" width=\"2\" height=\"2\" fill=\"#0000ff\"/></g>",
+        "<g id=\"b\"><use href=\"#a\"/></g>",
+        "</defs>",
+        "<use href=\"#icon\" x=\"20\" y=\"30\"/>",
+        "<use xlink:href=\"#icon\" x=\"40\" y=\"0\"/>",
+        "<use href=\"#a\" x=\"10\" y=\"10\"/>",
+        "<use href=\"https://evil.test/x\"/>",
+        "<use href=\"#missing\"/>",
+        "</svg></div>\n",
+    ));
+    let fragment = match &doc.blocks[0] {
+        lmdv_md::Block::HtmlBlock(node) => node,
+        other => panic!("html block: {other:?}"),
+    };
+    let svg = find_html_tag(fragment, "svg").expect("the svg node");
+    let shape = crate::html::svg_shape(svg, rune::Color::BLACK);
+    let mut red_boxes = Vec::new();
+    let mut blue_boxes = Vec::new();
+    let mut green = false;
+    for op in &shape.ops {
+        let rune::shape::Op::Fill { points, color, .. } = op else { continue };
+        let left = points.iter().map(|point| point[0]).fold(f32::INFINITY, f32::min);
+        let top = points.iter().map(|point| point[1]).fold(f32::INFINITY, f32::min);
+        if color.r > 0.9 && color.g < 0.1 && color.b < 0.1 {
+            red_boxes.push((left, top));
+        } else if color.b > 0.9 && color.r < 0.1 && color.g < 0.1 {
+            blue_boxes.push((left, top));
+        } else if color.g > 0.9 && color.r < 0.1 {
+            green = true;
+        }
+    }
+    assert_eq!(red_boxes.len(), 2, "two local uses of #icon: {:?}", shape.ops);
+    assert!((red_boxes[0].0 - 21.0).abs() < 0.001 && (red_boxes[0].1 - 32.0).abs() < 0.001);
+    assert!((red_boxes[1].0 - 41.0).abs() < 0.001 && (red_boxes[1].1 - 2.0).abs() < 0.001);
+    assert_eq!(blue_boxes.len(), 1, "the cycle breaks after one draw");
+    assert!((blue_boxes[0].0 - 10.0).abs() < 0.001 && (blue_boxes[0].1 - 10.0).abs() < 0.001);
+    assert!(!green, "an unreferenced definition is never drawn");
 }
 
 #[test]

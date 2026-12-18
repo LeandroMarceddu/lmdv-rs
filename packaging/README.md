@@ -5,11 +5,13 @@ an AppImage builder and a Windows NSIS installer. Nothing here changes the
 application code; the per-user development installer is described where its
 files overlap with these recipes.
 
-**Status:** `.github/workflows/release.yml` builds and publishes the Linux AppImage,
-raw Linux binary, Windows NSIS installer and raw Windows binary on `v*` tags, plus
-a `SHA256SUMS` file and its detached `SHA256SUMS.asc` signature. The AppStream
-component id is `io.github.leandromarceddu.lmdv` (metainfo-only; runtime and data
-root stay `lmdv`/`md.lmdv`). See the end of this file.
+**Status:** `.github/workflows/release.yml` builds and publishes the Linux AppImage
+(with a detached `lmdv-<version>-<arch>.AppImage.asc` GPG signature), raw Linux
+binary, Windows NSIS installer and raw Windows binary (optionally Authenticode-signed),
+and macOS tarballs, plus a `SHA256SUMS` file and its detached `SHA256SUMS.asc`
+signature. The AppStream component id is `io.github.leandromarceddu.lmdv`
+(metainfo-only; runtime and data root stay `lmdv`/`md.lmdv`). See the end of this
+file for signing secrets and remaining limits.
 
 ## Files
 
@@ -19,41 +21,73 @@ root stay `lmdv`/`md.lmdv`). See the end of this file.
 | `lmdv.metainfo.xml` | AppStream metadata, component id `md.lmdv`, launchable `lmdv.desktop`. |
 | `lmdv.xml` | shared-mime-info package: aliases, extensions and glob weights for `text/markdown`. |
 | `../assets/lmdv.svg` | Application icon, consumed by the AppImage and the per-user installer. |
-| `../scripts/package-appimage.sh` | Builds/stages the AppDir and emits `dist/lmdv-<version>-<arch>.AppImage`. |
+| `../scripts/package-appimage.sh` | Builds/stages the AppDir and emits `dist/lmdv-<version>-<arch>.AppImage`; passes `--runtime-file` through to linuxdeploy/appimagetool. |
 | `windows/lmdv.nsi` | NSIS installer: per-user install, Start Menu entry, optional desktop shortcut and default `.md` association. |
-| `../.github/workflows/release.yml` | Tag-driven Linux AppImage + raw binary and Windows NSIS release, with `SHA256SUMS`. |
+| `../.github/workflows/release.yml` | Tag-driven Linux AppImage + raw binary, Windows installer + raw binary, macOS tarballs, AppImage GPG signature, optional Authenticode signing and `SHA256SUMS`. |
 | `test-install-md-handler.sh` | Temp-HOME end-to-end test: template creation/uninstall/re-run, localized names, `$HOME` guard, icon fallback. |
-| `test-release-checksums.sh` | Parses the release workflow and runs its checksum step on a fake `dist/`; asserts exactly `dist/*` is covered. |
+| `test-release-checksums.sh` | Parses the release workflow (AppImage signing, checksum and SHA256SUMS signing ordering) and runs its checksum step on a fake `dist/`; asserts exactly `dist/*`, including `AppImage.asc`, is covered. |
 
 ## GitHub release
 
 Push a `v*` tag. `.github/workflows/release.yml` builds and publishes:
 
-- Linux: `dist/lmdv-<version>-<arch>.AppImage` and the raw `lmdv-<version>-x86_64` binary.
-- Windows: `dist/lmdv-<version>-installer.exe` (NSIS) and the raw `dist/lmdv-<version>-windows-x86_64.exe`, built with `packaging/windows/lmdv.nsi`.
+- Linux: `dist/lmdv-<version>-<arch>.AppImage`, its detached GPG signature
+  `dist/lmdv-<version>-<arch>.AppImage.asc`, and the raw `lmdv-<version>-x86_64` binary.
+- Windows: `dist/lmdv-<version>-installer.exe` (NSIS) and the raw `dist/lmdv-<version>-windows-x86_64.exe`, built with `packaging/windows/lmdv.nsi`. Both are Authenticode-signed when the optional Windows certificate secrets are configured.
+- macOS: `dist/lmdv-<version>-macos-aarch64.tar.gz` and `dist/lmdv-<version>-macos-x86_64.tar.gz` (built on GitHub's macOS runners and compile-checked only in CI, not runtime-tested).
 - Project site: `site/` is published by `.github/workflows/pages.yml` to
   <https://leandromarceddu.github.io/lmdv-rs/>; it is static HTML/CSS and the
   repository's homepage.
 - `dist/SHA256SUMS`: one `sha256sum` row for every other published file, sorted
-  by name (the four assets above plus `lmdv-release-key.asc`; never the staged
-  AppDir, the checksum files themselves or GitHub's generated source archives).
+  by name (AppImage, AppImage.asc, raw binaries, Windows exes, macOS tarballs and
+  `lmdv-release-key.asc`; never the staged AppDir, checksum files themselves or
+  GitHub's generated source archives).
 - `dist/SHA256SUMS.asc`: the detached PGP signature over `SHA256SUMS`.
 - `dist/lmdv-release-key.asc`: the public release key.
 
-The checksum step runs after both artifact uploads are merged into `dist/` and
-before the release is created. It fails the release when its rows and `dist/*`
-disagree. Verify a download with:
+The `Sign Linux AppImage` step runs in the publish job after the artifacts are
+merged into `dist/`, before `Generate SHA256SUMS`, so the AppImage `.asc` is itself
+covered by `SHA256SUMS` and uploaded by the release step. The checksum step
+fails the release when its rows and `dist/*` disagree. Verify a download with:
 
 ```bash
 gpg --import lmdv-release-key.asc
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
+# Linux AppImage detached signature (replace with the downloaded version):
+gpg --verify lmdv-0.16.1-x86_64.AppImage.asc lmdv-0.16.1-x86_64.AppImage
 ```
 
 The release key fingerprint is
 `DD029B151E6A78B4D2357B17FEFE77EDE1F2E862` (Ed25519, sign-only, expires
 2028-11-24). The private key and passphrase live only in the repository's
 GitHub Actions secrets; the public key is committed and published.
+
+### Signing secrets
+
+Configure these in the repository under Settings → Secrets and variables → Actions:
+
+| Secret | Required | Used for |
+|---|---|---|
+| `LMDV_GPG_PRIVATE_KEY` | yes (release fails without it) | Imports the release key in the publish job; detached-signs the Linux AppImage to `<AppImage>.asc` and `SHA256SUMS` to `SHA256SUMS.asc`. |
+| `LMDV_GPG_PASSPHRASE` | yes (release fails without it) | Passphrase for the imported release key. |
+| `WINDOWS_CERT_PFX_BASE64` | no | Base64-encoded PKCS#12/PFX Authenticode code-signing certificate including its private key. |
+| `WINDOWS_CERT_PASSWORD` | no | Password for the PFX. |
+
+The AppImage signature uses the same release key and temporary `GNUPGHOME`
+(mode 700, key/passphrase files mode 600, removed on exit) as `SHA256SUMS.asc`;
+the existing `SHA256SUMS` signing stays in place. For Windows, if either
+`WINDOWS_CERT_PFX_BASE64` or `WINDOWS_CERT_PASSWORD` is absent or empty, the
+`Sign Windows binaries (optional Authenticode)` step logs a skip line and exits
+0. When both are present, it decodes the PFX to a temp file under
+`$RUNNER_TEMP` restricted to the current user, locates `signtool.exe` in the
+Windows SDK, signs both `lmdv-<version>-installer.exe` and
+`lmdv-<version>-windows-x86_64.exe` with SHA-256 (`/fd SHA256`) and the DigiCert
+RFC 3161 timestamp server (`http://timestamp.digicert.com`, `/td SHA256`), runs
+`signtool verify /pa /v`, then deletes the PFX in a `finally` block. Secrets and
+PFX contents are never printed. Signed Windows binaries contain the certificate
+signature and timestamp, so they are intentionally not byte-identical to unsigned
+builds.
 
 Release notes come from `docs/releases/<tag>.md` when that file exists; otherwise
 GitHub generates them. Write the notes with the version bump, before tagging.
@@ -191,7 +225,9 @@ scripts/package-appimage.sh --binary ./target/debug/lmdv --appdir-only \
   AppImage. `appimagetool` works as a fallback (`APPIMAGETOOL=/path/to/appimagetool`),
   but it does not bundle shared libraries.
 * Optional but recommended for a fully offline run: an AppImage runtime file with
-  `--runtime-file` (also `RUNTIME_FILE=...`).
+  `--runtime-file` (also `RUNTIME_FILE=...`; passed to linuxdeploy's appimage plugin
+  as both `RUNTIME_FILE` and `LDAI_RUNTIME_FILE`, and to appimagetool as
+  `--runtime-file`).
 * The desktop file **inside** the image should use `Exec=lmdv %f`; AppImage integration
   tools rewrite it to an absolute path to the `.AppImage` when they install it.
 * AppImage does not auto-integrate. Options: `AppImageLauncher` or `appimaged` moves/copies
@@ -215,8 +251,8 @@ scripts/package-appimage.sh --binary ./target/debug/lmdv --appdir-only \
 Run from the repository root:
 
 ```bash
-bash -n scripts/package-appimage.sh scripts/install-md-handler.sh
-shellcheck scripts/package-appimage.sh scripts/install-md-handler.sh
+bash -n scripts/package-appimage.sh scripts/install-md-handler.sh packaging/test-release-checksums.sh
+shellcheck scripts/package-appimage.sh scripts/install-md-handler.sh packaging/test-release-checksums.sh
 scripts/package-appimage.sh --dry-run
 
 desktop-file-validate packaging/lmdv.desktop
@@ -233,6 +269,17 @@ keeps it for evidence). `test-release-checksums.sh` needs PyYAML
 (`python3 -m pip install --user pyyaml`) and prints `SKIP` without it.
 
 The NSIS installer is compiled by the release workflow on `windows-latest`.
+
+**PDF validation in CI.** The Linux CI job (`.github/workflows/ci.yml`) runs an
+explicit **Validate exported PDFs (qpdf + poppler)** step after the workspace
+gate. It runs `cargo test -p lmdv-export --test pdf_export
+writes_the_two_evidence_pdfs_when_requested` with `LMDV_PDF_EVIDENCE` pointing
+at a temporary directory, then validates both generated PDFs with
+`qpdf --check`, `pdfinfo` (numeric page count, A4 page size, `Tagged: yes`) and
+`pdftotext -layout` (non-empty text plus expected `Test document` / `Display
+math` strings). The existing `pdf_export` tests also invoke qpdf/pdfinfo/
+pdftotext when installed; the named step makes that validation explicit in CI
+instead of relying only on test skips being absent.
 
 Staged-tree check (catches a metainfo launchable that does not resolve):
 
@@ -259,19 +306,18 @@ Unchanged on purpose:
 id to the installed entry. A full runtime rename and a data-root migration remain
 possible later; they are separate changes.
 
-## What remains for a signed, reproducible release
+## What remains for a signed release
 
 1. **Release metadata.** The homepage is published at
    <https://leandromarceddu.github.io/lmdv-rs/> (static `site/`, GitHub Pages).
    Add `<screenshots>` if a channel needs them.
-2. **Signing.** `SHA256SUMS.asc` is produced by the release workflow with the
-   dedicated key; its public half and fingerprint are published. Windows
-   Authenticode and an AppImage signature still need platform tooling/certs.
-3. **First signed release.** Confirm the `Sign SHA256SUMS` step on the next tag
-   and verify the downloaded `.asc` before calling the release signed.
-4. **Reproducibility.** The release build is not bit-reproducible yet: Cargo embeds
-   absolute paths. Set `SOURCE_DATE_EPOCH`, use `--remap-path-prefix`, and pin the
-   AppImage/NSIS tool versions before claiming reproducible builds.
-5. **AppImage build.** Build once with a release binary, check `ldd` coverage with
+2. **Signing.** `SHA256SUMS.asc` and per-AppImage `.asc` are produced by the
+   release workflow with the dedicated key; Windows Authenticode is wired and
+   activates only when the optional certificate secrets are set. Confirm the
+   signing steps on the next tag and verify the downloaded `.asc`/`.exe`
+   signatures before calling the release signed.
+3. **First signed release.** Confirm `Sign Linux AppImage` and `Sign SHA256SUMS`
+   on the next tag and verify the downloaded signatures.
+4. **AppImage build.** Build once with a release binary, check `ldd` coverage with
    `--appimage-extract`, test on a clean VM without Rust/GTK dev packages, and embed
    zsync `--update-info` at release time.

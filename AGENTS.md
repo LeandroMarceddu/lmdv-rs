@@ -4,7 +4,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** v0.16.1 released; P0–P6 implemented and the parity audit current (282 done, 42 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (Authenticode/AppImage signatures, reproducible builds, OI-201 wheel-tick cost, runtime verification of the 0.16 titlebar on Windows/macOS). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.16.1 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost, Windows/macOS runtime verification of the 0.16 titlebar and media, OI-256). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 
@@ -270,7 +270,7 @@ Update OpenChamber Project knowledge too: plan step, notes, phase todos. If the 
 - Task checkboxes are live in viewer mode; ticking writes the file with Undo (the only viewer write).
 - Closing a tab/window with unsaved changes always asks.
 - The app works offline; no telemetry.
-- Linux, Windows and macOS use lmdv's own 32 pt titlebar (ADR-030): Linux asks Rune for its own frame and draws flat Windows-style controls, Windows keeps Rune's custom frame with its caption buttons/Aero Snap/snap layouts, and macOS keeps native traffic lights with a centred document title. `RUNE_LINUX_FRAME=0` still falls back to the native Linux frame.
+- Linux, Windows and macOS use lmdv's own 32 pt titlebar (ADR-030): Linux asks Rune for its own frame and draws flat Windows-style controls (rounded corners need a compositing manager on X11; bare X11 falls back to square corners with no rounded clip), Windows keeps Rune's custom frame with its caption buttons/Aero Snap/snap layouts and feeds the palette ink to the caption glyphs, and macOS keeps native traffic lights with a centred document title. `RUNE_LINUX_FRAME=0` still falls back to the native Linux frame.
 - Wayland has no window positions: tear-out placement/cross-window drop/always-on-top are X11-only or menu substitutes.
 
 ---
@@ -284,5 +284,6 @@ See `docs/RISKS_AND_SPIKES.md`.
 - Whole-document editor performance forces two editor modes.
 - Cross-window tab drag has no clean Wayland path.
 - PDF/DOCX fidelity beyond Rune needs Typst/OOXML; math is 2× PNG with TeX alt (no MathML/OMML).
-- Multi-caret is upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` in the active field; modifier-click not wired); Linux spellcheck uses system Hunspell dictionaries with field-menu suggestions.
+- Multi-caret is upstream Rune `TextEdit` (`Ctrl+D`, `Ctrl+Alt+↑/↓` and Ctrl/Cmd+click in the active field; non-editor fields stay single-caret); spellcheck uses system Hunspell dictionaries or a user-imported `.dic`/`.aff` pair with field-menu suggestions.
+- Media plays inline through Rune's native backends on Linux, Windows and macOS; local `<track>` WebVTT/SRT subtitles are parsed app-side and drawn below the video frame. Windows/macOS playback, subtitle overlay and the 0.16 titlebar (caption ink, Windows 11 DWM rounding) still need manual runtime verification (OI-256); Linux bare X11 uses square corners without a compositing manager, and OI-251/OI-254 remain app-side titlebar workarounds.
 - Rune pre-release: vendor bumps are upstream copies with no local patches; adapt app call sites to upstream APIs and rerun goldens.

@@ -19,7 +19,7 @@ This is the condensed, authoritative implementation design. The long-form design
 | D7 | **No file I/O in handlers or views.** Load, save, stat, watch, probe, export and image decode are jobs. A slow FUSE/NFS path must never freeze the UI. |
 | D8 | **XDG files + one writer thread** with atomic replace. Do not use `rune::prefs::Prefs` for hot paths (it rewrites synchronously). |
 | D9 | **PDF is Typst**; HTML/DOCX/PNG have their own writers over a shared `ExportDoc`. |
-| D10 | **lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030):** flat app-drawn captions on Linux (Rune own frame), Rune caption buttons/Aero Snap on Windows, native traffic lights on macOS; `RUNE_LINUX_FRAME=0` keeps the native Linux frame. |
+| D10 | **lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030):** flat app-drawn captions on Linux (Rune own frame; bare X11 without a compositing manager uses square corners), Rune caption buttons/Aero Snap on Windows with palette caption ink, native traffic lights on macOS; `RUNE_LINUX_FRAME=0` keeps the native Linux frame. |
 | D11 | **One process, one socket we own** for `lmdv` launches, with cwd and activation token. Rune's single instance forwards links but not the sender's cwd. |
 | D12 | **Two editor modes:** one `TextEdit` for documents up to ~64 KiB / 1,500 lines; one `TextEdit` per blank-line block above that. The threshold is measured, not guessed. |
 
@@ -275,6 +275,7 @@ Extensions:
 | Source maps | Every block/inline range maps rendered bytes back to source; used by outline, find, scroll-spy, `--line`, click-to-source, copy-section. |
 | Mermaid | `rune-mermaid` 17 families; unsupported → code block. `render_drawing` for lightboxes. |
 | Images | `ImageCache` (PNG/JPEG/WebP/SVG), relative resolver, `srcset`/`picture`, light/dark variants, missing-image placeholder. |
+| Media | Inline video/audio via Rune `Player` on Linux/Windows/macOS; local `<track>` WebVTT/SRT parsed by `AppMedia` off the UI thread and active cues drawn below the frame. |
 | Code | `rune-highlights` 80 lexers; first 128 KiB / 32k ranges; copy button. |
 
 ## 9. Editor
@@ -292,8 +293,8 @@ Build:
 - Syntax spans from `rune_highlights` (debounced 120 ms; visible window above 128 KiB).
 - Find/replace with literal + optional regex/whole-word/case; paint-only highlights; one undo group for replace-all.
 - Format bar with Insert/Tools menus, `/` menu, line commands, comment toggle (`<!-- -->` or fenced language), go-to-line.
-- Multi-caret via upstream Rune `TextEdit`: `Ctrl+D` selects the word/adds the next occurrence, `Ctrl+Alt+↑/↓` add carets above/below in the active field (active block in block mode); Rune paints carets and applies edits across all of them. Modifier-click multi-caret is not wired.
-- Spellcheck: `lmdv-edit::Spell` worker with `spellbook`, Hunspell dictionaries from the app's data folder, `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` or `/usr/share/myspell`; underline spans in both modes, suggestions appended to Rune's field menu, switch hidden if no dictionary; locale chosen at first scan with English fallback.
+- Multi-caret via upstream Rune `TextEdit`: `Ctrl+D` selects the word/adds the next occurrence, `Ctrl+Alt+↑/↓` add carets above/below and Ctrl/Cmd+click adds a caret in the active field (active block in block mode); Rune paints carets and applies edits across all of them. Fields outside the editor stay single-caret.
+- Spellcheck: `lmdv-edit::Spell` worker with `spellbook`, Hunspell dictionaries from the app's data folder, `$XDG_DATA_HOME/hunspell`, `/usr/share/hunspell` or `/usr/share/myspell`; underline spans in both modes, suggestions appended to Rune's field menu, switch hidden if no dictionary; locale chosen at first scan with English fallback. Settings always offers a dictionary row that imports a user-chosen `.dic`/sibling `.aff` pair through a worker and resets discovery live.
 - Drafts: 1 s after edit, tab switch, close, quit; LF-normalized; 20 / 2 MB; restore/discard/compare; never auto-save to the file.
 - Save: explicit; `expected_meta` conflict check; `Save As` updates key/registry/recents/positions/draft atomically; strip BOM, never re-add; preserve final newline; CRLF only on write.
 - Own-write echo: `(dev, ino, mtime, size)` suppression 1.5 s; watcher events re-read and compare text.
@@ -403,9 +404,9 @@ All earlier design questions are resolved:
 1. Inline math: resolved upstream via Rune #2743; lmdv uses `El::inline_image`/`MathImage` with no local patch.
 2. DOCX: custom OOXML; formulas are the accepted 2× PNG substitute (OI-066).
 3. PDF: in-process Typst.
-4. Linux titlebar: lmdv draws its own 32 pt titlebar on all platforms (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame.
+4. Linux titlebar: lmdv draws its own 32 pt titlebar on all platforms (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame, bare X11 falls back to square corners, and Windows caption glyphs follow the palette.
 5. Cross-window tab drag: X11 implementation with Wayland menu fallback.
-6. Multi-caret: upstream Rune `TextEdit` multi-caret, wired for `Ctrl+D`/`Ctrl+Alt+↑/↓`.
+6. Multi-caret: upstream Rune `TextEdit` multi-caret, wired for `Ctrl+D`/`Ctrl+Alt+↑/↓`/Ctrl/Cmd+click.
 7. Editor threshold: 64 KiB / 1,500 lines, kept after benchmark (OI-064).
 8. Session restore: an extension beyond the specification, on by default.
 

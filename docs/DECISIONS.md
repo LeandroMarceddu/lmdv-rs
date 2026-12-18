@@ -329,7 +329,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Consequences:** The AppStream warning is gone with no migration. A full runtime/data rename is a separate decision. Release checksums now detect tampering as well as transfer corruption; Windows Authenticode and AppImage signatures still need platform tooling. The first signed tag must be observed before calling a release signed.
 
-**Update 2026-12:** Releases since v0.10.0 publish a signed `SHA256SUMS.asc`, and v0.16.0 was verified with a good GPG signature; Authenticode/AppImage signatures and reproducible builds remain pending.
+**Update 2026-12:** Releases since v0.10.0 publish a signed `SHA256SUMS.asc`, and v0.16.0 was verified with a good GPG signature. The release workflow now also publishes a detached GPG signature for the Linux AppImage and Authenticode-signs both Windows binaries when the optional certificate secrets are configured; the first tag carrying those assets/secrets remains to be observed.
 
 
 ---

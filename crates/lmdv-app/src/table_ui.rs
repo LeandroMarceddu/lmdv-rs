@@ -35,7 +35,8 @@ use rune_kit::{
 
 use crate::icons;
 use crate::table_grid::{
-    TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_HSCROLL, TABLE_GRID_MODAL, TABLE_GRID_PANEL, TableGrid, grid_row_id,
+    GridStructureAction, TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_HSCROLL, TABLE_GRID_MODAL, TABLE_GRID_PANEL,
+    TABLE_GRID_STRUCTURE, TABLE_GRID_STRUCTURE_HINT, TableGrid, grid_row_id,
 };
 use crate::tables::{
     CELL_PAD, PREVIEW_MARGIN, PREVIEW_PAD, TABLE_PREVIEW_CLOSE, TABLE_PREVIEW_COPY, TABLE_PREVIEW_FILTER_KEY,
@@ -532,7 +533,7 @@ fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
         .child(text(title).key("table-grid-title").font(kit.ty.ui_medium).color(c.text_base).truncate().grow(1.0))
         .child(done)
         .child(close);
-    let hint = row().key("table-grid-hint-row").w_full().px(16.0).pb(10.0).child(
+    let hint = row().key("table-grid-hint-row").w_full().px(16.0).pb(8.0).child(
         text(lmdv_i18n::t!("table.gridHint"))
             .key("table-grid-hint")
             .font(kit.ty.small)
@@ -540,6 +541,7 @@ fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
             .truncate()
             .grow(1.0),
     );
+    let structure = grid_structure_toolbar(state, kit);
     let grid_el = grid_view(state, kit);
     col()
         .key(TABLE_GRID_PANEL)
@@ -554,10 +556,52 @@ fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
         .shadow(8.0, 32.0, rune::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.28 })
         .child(header)
         .child(hint)
+        .child(structure)
         .child(el().w_full().h(1.0).fill(c.border_muted))
         .child(
             col().key("table-grid-body").w_full().grow(1.0).min_h(0.0).px(PREVIEW_PAD).pb(PREVIEW_PAD).child(grid_el),
         )
+}
+
+/// The grid's compact structure toolbar: row/column insert/delete/move and
+/// active-column alignment controls, driven by the active cell in Rune's
+/// `GridEditState` and disabled when the operation would break the table's
+/// minimum shape or header invariant.
+fn grid_structure_toolbar(state: &WindowState, kit: &Kit) -> El {
+    let Some(grid) = state.table_grid() else { return row().key(TABLE_GRID_STRUCTURE) };
+    let coord = state.tables.grid_edit.active_cell();
+    let hint = lmdv_i18n::t!("table.structureHint").to_owned();
+    let current_align = coord.and_then(|coord| grid.align.get(coord.col).copied());
+    let rows = grid.rows.len();
+    let columns = grid.columns;
+    let mut buttons = row().key("table-grid-structure-actions").gap(4.0).flex_wrap();
+    for action in GridStructureAction::ALL {
+        let label = action.label().to_owned();
+        let enabled = action.enabled(rows, columns, coord);
+        let current = action.alignment().is_some_and(|alignment| current_align == Some(alignment));
+        let button = Button::new(label.clone())
+            .variant(if current { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+            .control_size(ControlSize::Small)
+            .help(label)
+            .aria_disabled(!enabled)
+            .on_press(move |state: &mut WindowState, tx: &mut Tx| {
+                state.apply_grid_structure(action, tx);
+            })
+            .build(kit)
+            .key(action.element_key());
+        buttons = buttons.child(button);
+    }
+    col()
+        .key(TABLE_GRID_STRUCTURE)
+        .role("toolbar")
+        .label(hint.clone())
+        .description(hint.clone())
+        .w_full()
+        .px(16.0)
+        .pb(8.0)
+        .gap(4.0)
+        .child(text(hint).key(TABLE_GRID_STRUCTURE_HINT).font(kit.ty.small).color(kit.c.text_muted).w_full().wrap())
+        .child(buttons)
 }
 
 /// The editable grid: Rune's upstream `EditableGrid` over the app's rows,

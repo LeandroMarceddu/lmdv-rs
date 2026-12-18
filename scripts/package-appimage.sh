@@ -80,6 +80,7 @@ done
 # Resolve paths from the caller's cwd, never from the repo root.
 abs() { realpath -m -- "$1"; }
 OUT_DIR="$(abs "$OUT_DIR")"
+
 [ -n "$APPDIR" ] || APPDIR="$OUT_DIR/AppDir"
 APPDIR="$(abs "$APPDIR")"
 
@@ -146,7 +147,7 @@ have_appimagetool() { [ -n "$APPIMAGETOOL" ] && [ -x "$APPIMAGETOOL" ]; }
 # it rather than assuming, because a distro build can omit plugins.
 linuxdeploy_has_appimage() {
     [ -n "$1" ] || return 1
-    "$1" --list-plugins 2>/dev/null | grep -qE '^appimage:'
+    "$1" --list-plugins 2>/dev/null | grep -E '^appimage:' >/dev/null
 }
 
 # ---------------------------------------------------------------- plan header
@@ -303,13 +304,16 @@ if [ -n "$RUNTIME_FILE" ]; then
 fi
 
 build_image() {
+    local -a cmd
     step "create $OUTPUT"
     run mkdir -p -- "$OUT_DIR"
 
     if [ -n "$LINUXDEPLOY" ] && linuxdeploy_has_appimage "$LINUXDEPLOY"; then
-        local -a cmd=(env "ARCH=$ARCH" "VERSION=$APP_VERSION" "OUTPUT=$OUTPUT")
+        cmd=(env "ARCH=$ARCH" "VERSION=$APP_VERSION" "OUTPUT=$OUTPUT")
         [ -n "$UPDATE_INFO" ] && cmd+=("UPDATE_INFORMATION=$UPDATE_INFO")
-        [ -n "$RUNTIME_FILE" ] && cmd+=("RUNTIME_FILE=$RUNTIME_FILE")
+        # The plugin reads LDAI_RUNTIME_FILE; keep RUNTIME_FILE for older
+        # callers that expect the generic name.
+        [ -n "$RUNTIME_FILE" ] && cmd+=("RUNTIME_FILE=$RUNTIME_FILE" "LDAI_RUNTIME_FILE=$RUNTIME_FILE")
         cmd+=("$LINUXDEPLOY"
             --appdir "$APPDIR"
             --executable "$APPDIR/usr/bin/lmdv"
@@ -321,11 +325,11 @@ build_image() {
         run "${cmd[@]}"
     elif have_appimagetool; then
         say "  building the image with appimagetool (shared libraries are NOT bundled)"
-        if [ -n "$UPDATE_INFO" ]; then
-            run env "ARCH=$ARCH" "$APPIMAGETOOL" -u "$UPDATE_INFO" "$APPDIR" "$OUTPUT"
-        else
-            run env "ARCH=$ARCH" "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
-        fi
+        cmd=(env "ARCH=$ARCH" "$APPIMAGETOOL")
+        [ -n "$UPDATE_INFO" ] && cmd+=(-u "$UPDATE_INFO")
+        [ -n "$RUNTIME_FILE" ] && cmd+=(--runtime-file "$RUNTIME_FILE")
+        cmd+=("$APPDIR" "$OUTPUT")
+        run "${cmd[@]}"
     else
         die "no AppImage tool found. Install linuxdeploy with its appimage plugin (Arch: linuxdeploy-appimage) or appimagetool, or pass APPIMAGETOOL. Re-run with --dry-run to inspect the plan, or with --appdir-only to stage the AppDir without building an image."
     fi

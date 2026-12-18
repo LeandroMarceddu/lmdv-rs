@@ -2,10 +2,10 @@
 //! reset confirmation, the cross-window broadcast, the language picker and the
 //! headless scene.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lmdv_core::{ColumnWidth, LargeFileMode, LineHeight, Prefs, ReaderFont, SideSize, ThemePref};
-use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{ElementInfo, Env, FileDialogKind, Key, KeyEvent, Mods, Runtime, Tx};
 use tempfile::TempDir;
 
 use crate::settings::*;
@@ -54,6 +54,15 @@ fn click(runtime: &mut Runtime<WindowState>, key: &str) {
     runtime.pointer_move(x, y);
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
+}
+
+fn pump_until(runtime: &mut Runtime<WindowState>, what: &str, mut done: impl FnMut(&WindowState) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(&runtime.state) {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        runtime.frame(0.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// One node of the accessibility JSON, by element key.
@@ -323,6 +332,16 @@ fn the_dialog_draws_its_sections_controls_and_modal_scrim() {
 
     assert!(by_key(&elements, SETTINGS_TOOLBAR).inert, "the window behind the modal is inert");
     assert!(by_key(&elements, SETTINGS_SCRIM).rect[2] > panel.rect[2], "the scrim is the window-sized layer");
+
+    let tree = runtime.accessibility_json();
+    let dictionary_row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
+    assert_eq!(
+        dictionary_row.get("description").and_then(|value| value.as_str()),
+        Some(lmdv_i18n::t!("set.spellcheckDetail", "dictionary" => "en_US").as_str())
+    );
+    let choose = a11y(&tree, SETTINGS_SPELL_DICTIONARY_CHOOSE).expect("the choose button");
+    assert_eq!(choose.get("role").and_then(|value| value.as_str()), Some("button"));
+    assert_eq!(choose.get("name").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.dictionaryChoose")));
 }
 
 #[test]
@@ -338,6 +357,14 @@ fn the_spellcheck_row_is_hidden_without_a_dictionary_and_the_reset_starts_disabl
     let tree = runtime.accessibility_json();
     assert!(a11y(&tree, SETTINGS_SPELLCHECK).is_none(), "no dictionary, no switch");
     assert!(a11y(&tree, "settings-row-spellcheck").is_none(), "no dictionary, no row");
+    let dictionary_row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row is always present");
+    assert_eq!(
+        dictionary_row.get("description").and_then(|value| value.as_str()),
+        Some(lmdv_i18n::t!("set.dictionaryMissing"))
+    );
+    let choose = a11y(&tree, SETTINGS_SPELL_DICTIONARY_CHOOSE).expect("the choose button is present");
+    assert_eq!(choose.get("role").and_then(|value| value.as_str()), Some("button"));
+    assert_eq!(choose.get("name").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.dictionaryChoose")));
 
     let reset = a11y(&tree, SETTINGS_RESET).expect("the reset button");
     assert!(states(reset).contains(&"disabled"), "defaults need no reset: {:?}", states(reset));
@@ -413,6 +440,114 @@ fn a_fallback_dictionary_says_it_stands_in_for_the_interface_language() {
         row.get("description").and_then(|value| value.as_str()),
         Some("Using the en_US dictionary because no dictionary matches the interface language.")
     );
+}
+
+#[test]
+fn choosing_a_dictionary_imports_it_and_refreshes_the_settings_live() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.set_language(Some("en".to_owned()));
+    state.shared().seed_spell(None, None);
+    open(&mut state);
+    let mut runtime = runtime(state);
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    runtime.frame(0.0);
+
+    click(&mut runtime, SETTINGS_SPELL_DICTIONARY_CHOOSE);
+    runtime.frame(1.0 / 60.0);
+    let (kind, options) = runtime.file_dialog().expect("the choose dialog is open");
+    assert_eq!(kind, FileDialogKind::Open);
+    assert_eq!(options.title, lmdv_i18n::t!("set.dictionaryTitle"));
+    assert_eq!(options.filters.len(), 1, "one .dic filter");
+    assert_eq!(options.filters[0].0, lmdv_i18n::t!("set.dictionaryTitle"));
+    assert_eq!(options.filters[0].1, vec!["dic".to_owned()]);
+
+    let fixture = spell_fixture("en_US").files;
+    runtime.resolve_file_dialog(Some(fixture.dic.clone())).unwrap();
+    runtime.frame(2.0 / 60.0);
+    pump_until(&mut runtime, "the dictionary import and live discovery", |state| {
+        state.spell_availability().is_some_and(|found| found.language() == "en_US")
+            && state.shared().spell_dictionary().is_some()
+    });
+    runtime.frame(3.0 / 60.0);
+
+    let notice = runtime.state.ui.notice.as_ref().expect("the import notice");
+    assert_eq!(notice.kind, crate::window::NoticeKind::Success);
+    assert_eq!(notice.text, lmdv_i18n::t!("msg.spellDictionaryImported", "name" => "en_US"));
+
+    let installed = runtime.state.shared().dirs().data.join(lmdv_edit::spell::APP_DICTIONARY_DIR);
+    assert_eq!(std::fs::read(installed.join("en_US.dic")).unwrap(), std::fs::read(&fixture.dic).unwrap());
+    assert_eq!(std::fs::read(installed.join("en_US.aff")).unwrap(), std::fs::read(&fixture.aff).unwrap());
+
+    let tree = runtime.accessibility_json();
+    let row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
+    assert_eq!(
+        row.get("description").and_then(|value| value.as_str()),
+        Some(lmdv_i18n::t!("set.spellcheckDetail", "dictionary" => "en_US").as_str())
+    );
+    let switch = a11y(&tree, SETTINGS_SPELLCHECK).expect("the spellcheck switch appears after import");
+    assert_eq!(switch.get("role").and_then(|value| value.as_str()), Some("switch"));
+    assert!(!states(switch).contains(&"disabled"));
+}
+
+#[test]
+fn a_dictionary_without_a_sibling_aff_shows_the_failure_notice_and_changes_nothing() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    let dic = source.join("lonely.dic");
+    std::fs::copy(spell_fixture("en_US").files.dic, &dic).unwrap();
+
+    let mut state = window(&temp);
+    state.set_language(Some("en".to_owned()));
+    state.shared().seed_spell(None, None);
+    open(&mut state);
+    let mut runtime = runtime(state);
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    runtime.frame(0.0);
+
+    click(&mut runtime, SETTINGS_SPELL_DICTIONARY_CHOOSE);
+    runtime.frame(1.0 / 60.0);
+    runtime.resolve_file_dialog(Some(dic)).unwrap();
+    runtime.frame(2.0 / 60.0);
+    pump_until(&mut runtime, "the failed dictionary import notice", |state| {
+        state.ui.notice.as_ref().is_some_and(|notice| notice.kind == crate::window::NoticeKind::Error)
+    });
+
+    let notice = runtime.state.ui.notice.as_ref().expect("the failure notice");
+    assert!(notice.text.contains("aff"), "the reason names the missing sibling: {}", notice.text);
+    let prefix = lmdv_i18n::t!("msg.spellDictionaryFailed", "err" => "");
+    let prefix = prefix.trim_end().trim_end_matches(':').trim_end();
+    assert!(notice.text.starts_with(prefix), "{} starts with {prefix}", notice.text);
+    assert!(!runtime.state.shared().dirs().data.join(lmdv_edit::spell::APP_DICTIONARY_DIR).exists());
+    assert!(runtime.state.spell_availability().is_none());
+
+    runtime.frame(3.0 / 60.0);
+    let tree = runtime.accessibility_json();
+    assert!(a11y(&tree, SETTINGS_SPELLCHECK).is_none(), "still no dictionary, still no switch");
+    let row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
+    assert_eq!(row.get("description").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.dictionaryMissing")));
+}
+
+#[test]
+fn cancelling_the_dictionary_dialog_changes_nothing() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.shared().seed_spell(None, None);
+    open(&mut state);
+    let mut runtime = runtime(state);
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    runtime.frame(0.0);
+
+    click(&mut runtime, SETTINGS_SPELL_DICTIONARY_CHOOSE);
+    runtime.frame(1.0 / 60.0);
+    assert!(runtime.file_dialog().is_some(), "the choose dialog opened");
+    runtime.resolve_file_dialog(None).unwrap();
+    runtime.frame(2.0 / 60.0);
+    assert!(runtime.file_dialog().is_none(), "the dialog closed without a choice");
+    assert!(runtime.state.ui.notice.is_none(), "no notice for a cancel");
+    assert!(!runtime.state.shared().dirs().data.join(lmdv_edit::spell::APP_DICTIONARY_DIR).exists());
+    assert!(runtime.state.spell_availability().is_none());
 }
 
 #[test]

@@ -216,6 +216,8 @@ pub struct SpellState {
     in_flight_tab: Option<TabId>,
     /// The (tab, revision) the debounce was last armed for.
     seen: Option<(TabId, u64)>,
+    /// The shared dictionary generation the cache belongs to.
+    generation: u64,
 }
 
 impl SpellState {
@@ -223,11 +225,14 @@ impl SpellState {
         self.checks.get(&tab)
     }
 
-    /// Forgets the ranges and the timer, for a new or left editor session.
+    /// Forgets the ranges, the timer and any in-flight answer, for a new or
+    /// left editor session or a refreshed dictionary.
     pub(crate) fn reset(&mut self) {
         self.checks.clear();
         self.due = None;
         self.seen = None;
+        self.in_flight = None;
+        self.in_flight_tab = None;
     }
 
     /// Whether a check is running for `tab`.
@@ -1973,6 +1978,29 @@ impl WindowState {
             .collect()
     }
 
+    /// Starts importing a chosen `.dic`/`.aff` pair into the app's data
+    /// folder on a worker. The completion lands in the spell mailbox, where
+    /// success resets discovery so the new dictionary is loaded live.
+    pub(crate) fn start_spell_dictionary_import(&mut self, dic_path: PathBuf) {
+        let mailbox = self.spell_mailbox();
+        let app_data = self.shared.dirs().data.clone();
+        self.shared.jobs().import_spelling(mailbox, app_data, dic_path);
+    }
+
+    /// Test seam: queues one spelling completion on this window's spell mailbox.
+    #[cfg(test)]
+    pub(crate) fn post_spell_completion_for_test(&mut self, message: SpellMsg) {
+        self.spell_mailbox().post(message);
+    }
+
+    /// Forgets the shared dictionary and this window's spelling cache so the
+    /// next poll discovers and loads the imported pair promptly.
+    fn reset_spell_after_import(&mut self) {
+        let generation = self.shared.reset_spell();
+        self.editor.spell.reset();
+        self.editor.spell.generation = generation;
+    }
+
     /// The spellchecker's own worker mailbox, woken like the window's.
     fn spell_mailbox(&mut self) -> Arc<SpellMailbox> {
         let waker = self.window_waker();
@@ -1999,10 +2027,18 @@ impl WindowState {
     /// Discovery, loading and every check run on workers (ADR-008); the frame
     /// only arranges the 300 ms debounce and copies the answer's ranges.
     fn poll_spell(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let changed = self.drain_spell();
-        // One scan per process: the dictionary follows the UI locale chosen at
-        // start and a language change only applies to spelling on the next
-        // start (E-32).
+        let mut changed = false;
+        let generation = self.shared.spell_generation();
+        if self.editor.spell.generation != generation {
+            // Another window imported a dictionary: drop this window's
+            // ranges and stale in-flight answer before draining the mailbox.
+            self.editor.spell.reset();
+            self.editor.spell.generation = generation;
+            changed = true;
+        }
+        changed |= self.drain_spell();
+        // One scan per process until a dictionary import resets discovery;
+        // the dictionary follows the launch's UI locale (E-32).
         if self.shared.spell_discovery() == SpellDiscovery::Unknown
             && let Some(generation) = self.shared.begin_spell_discovery()
         {
@@ -2076,10 +2112,11 @@ impl WindowState {
                     changed |= applied && self.spell_ui_visible();
                 }
                 SpellMsg::Checked { job, tab, revision, window, whole, ranges } => {
-                    if self.editor.spell.in_flight == Some(job) {
-                        self.editor.spell.in_flight = None;
-                        self.editor.spell.in_flight_tab = None;
+                    if self.editor.spell.in_flight != Some(job) {
+                        continue;
                     }
+                    self.editor.spell.in_flight = None;
+                    self.editor.spell.in_flight_tab = None;
                     let current = self
                         .active_tab()
                         .and_then(|tab| tab.view.editor.as_ref().map(|editor| (tab.id, editor.revision())));
@@ -2088,6 +2125,20 @@ impl WindowState {
                         changed = true;
                     }
                 }
+                SpellMsg::DictionaryImported { result } => match result {
+                    Ok(imported) => {
+                        self.notice_kind(
+                            lmdv_i18n::t!("msg.spellDictionaryImported", "name" => imported.language),
+                            NoticeKind::Success,
+                        );
+                        self.reset_spell_after_import();
+                        changed = true;
+                    }
+                    Err(error) => {
+                        self.notice_kind(lmdv_i18n::t!("msg.spellDictionaryFailed", "err" => error), NoticeKind::Error);
+                        changed = true;
+                    }
+                },
             }
         }
         changed

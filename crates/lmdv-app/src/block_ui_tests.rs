@@ -397,6 +397,57 @@ fn the_block_scene_builds_several_rows_and_the_mode_label() {
 }
 
 #[test]
+fn modifier_click_adds_a_second_caret_in_a_block_field() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    set_large_file_mode(&state, LargeFileMode::Block);
+    let source = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau\n\nsecond block\n";
+    state.open_synthetic("Block carets", source);
+    enter_editor(&mut state);
+    let mut runtime = Runtime::new(state, view, (1100.0, 760.0), Env::new(true, 2.0));
+    runtime.set_key_platform(rune::KeyPlatform::Linux);
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    runtime.frame(0.0);
+    runtime.frame(1.0 / 60.0);
+    let key = crate::block_ui::block_field_key(0);
+    let field = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key.as_str()))
+        .expect("the first block field");
+    let click = |runtime: &mut Runtime<WindowState>, fraction: f32, mods: Mods| {
+        let element = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key.as_str()))
+            .expect("the first block field");
+        let rect = element.rect;
+        let inset = element.inset;
+        let left = rect[0] + inset[0];
+        let width = (rect[2] - inset[0] - inset[2]).max(1.0);
+        let (x, y) = (left + width * fraction, rect[1] + inset[1] + 8.0);
+        runtime.physical_input(rune::PhysicalInput::Modifiers(mods));
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
+        runtime.frame(1.0 / 60.0);
+    };
+    assert!(field.rect[2] > 20.0, "the block field is laid out");
+    click(&mut runtime, 0.15, Mods::default());
+    let first = runtime.state.block_editor_mut_for_test(0).carets();
+    assert_eq!(first.len(), 1, "a plain click leaves one caret");
+    let ctrl = Mods { ctrl: true, cmd: true, ..Mods::default() };
+    click(&mut runtime, 0.65, ctrl);
+    let carets = runtime.state.block_editor_mut_for_test(0).carets();
+    assert_eq!(carets.len(), 2, "Ctrl+click adds a caret in block mode: {carets:?}");
+    assert_ne!(carets[0].focus, carets[1].focus);
+    assert!(block_text(&runtime.state, 0).starts_with("alpha beta gamma"));
+    click(&mut runtime, 0.3, Mods::default());
+    assert_eq!(runtime.state.block_editor_mut_for_test(0).carets().len(), 1);
+}
+
+#[test]
 fn the_find_bar_focuses_the_block_it_selected() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);

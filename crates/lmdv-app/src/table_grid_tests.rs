@@ -8,7 +8,11 @@ use rune_kit::CellCoord;
 use tempfile::TempDir;
 
 use crate::table_grid::{
-    TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_HSCROLL, TABLE_GRID_KEY, TABLE_GRID_PANEL, escape_cell,
+    GridStructureAction, TABLE_GRID_ALIGN_CENTER, TABLE_GRID_ALIGN_LEFT, TABLE_GRID_ALIGN_NONE, TABLE_GRID_ALIGN_RIGHT,
+    TABLE_GRID_CLOSE, TABLE_GRID_DELETE_COL, TABLE_GRID_DELETE_ROW, TABLE_GRID_DONE, TABLE_GRID_HSCROLL,
+    TABLE_GRID_INSERT_COL_LEFT, TABLE_GRID_INSERT_COL_RIGHT, TABLE_GRID_INSERT_ROW_ABOVE, TABLE_GRID_INSERT_ROW_BELOW,
+    TABLE_GRID_KEY, TABLE_GRID_MOVE_COL_LEFT, TABLE_GRID_MOVE_COL_RIGHT, TABLE_GRID_MOVE_ROW_DOWN,
+    TABLE_GRID_MOVE_ROW_UP, TABLE_GRID_PANEL, TABLE_GRID_STRUCTURE, TABLE_GRID_STRUCTURE_HINT, escape_cell,
     parse_grid_source, split_row_cells,
 };
 use crate::test_support;
@@ -664,6 +668,24 @@ fn clipboard_handlers_are_wired_into_the_cell_textbox() {
 }
 
 #[test]
+fn grid_source_alignment_serializer_preserves_verbatim_and_regenerates_on_change() {
+    let source = "> | A | B |\n> | :-- | --: |\n> | 1 | 2 |\n";
+    let doc = lmdv_md::parse(source);
+    let table = lmdv_render::table_refs(&doc).into_iter().next().expect("quoted table");
+    let grid = parse_grid_source(source, &table).expect("quoted table reads");
+    assert_eq!(
+        grid.serialize_with_align(&grid.rows, &grid.align),
+        source,
+        "unchanged alignment keeps the original delimiter row, prefix and trailing newline verbatim"
+    );
+    assert_eq!(
+        grid.serialize_with_align(&grid.rows, &[Align::Center, Align::Left]),
+        "> | A | B |\n> | :---: | :--- |\n> | 1 | 2 |\n",
+        "changed alignment regenerates a canonical delimiter row"
+    );
+}
+
+#[test]
 fn the_table_edit_command_opens_the_grid_and_the_bar_offers_it() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
@@ -993,4 +1015,646 @@ fn the_scene_draws_grid_roles_indices_and_the_edited_cell_committed_back() {
     assert_eq!(cell_node.get("columnIndex").and_then(|value| value.as_u64()), Some(2));
     assert!(a11y_states(cell_node).contains(&"selected"), "selected state: {cell_node}");
     assert!(a11y_contains_text(cell_node, "**Edited**"), "committed cell text in the tree: {cell_node}");
+}
+
+// ---- structural editing toolbar (OI-250) ----------------------------------
+
+fn click_key(runtime: &mut rune::Runtime<WindowState>, key: &str) {
+    let target = element_rect(runtime, key);
+    let (x, y) = (target[0] + target[2] * 0.5, target[1] + target[3] * 0.5);
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    settle(runtime);
+}
+
+fn select_grid_cell(runtime: &mut rune::Runtime<WindowState>, coord: CellCoord) {
+    runtime.update(|state: &mut WindowState, _: &mut Tx| {
+        if state.tables.grid_edit.is_editing() {
+            state.tables.grid_edit.cancel_edit(false, None);
+        }
+        state.tables.grid_edit.select_cell(coord);
+    });
+    settle(runtime);
+}
+
+fn grid_doc_text(runtime: &rune::Runtime<WindowState>) -> String {
+    runtime
+        .state
+        .active_tab()
+        .and_then(|tab| tab.document())
+        .map(|document| document.text().text().to_owned())
+        .expect("document")
+}
+
+fn parsed_grid_align(runtime: &rune::Runtime<WindowState>) -> Vec<Align> {
+    let text = grid_doc_text(runtime);
+    let doc = lmdv_md::parse(&text);
+    lmdv_render::table_refs(&doc).into_iter().next().expect("drawn table").align
+}
+
+#[test]
+fn the_grid_toolbar_exposes_every_structure_action_with_labels_help_and_disabled_states() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        runtime.frame(0.0);
+        let hint = lmdv_i18n::t!("table.structureHint");
+        let elements = runtime.elements();
+        let toolbar =
+            elements.iter().find(|element| element.key.as_deref() == Some(TABLE_GRID_STRUCTURE)).expect("toolbar");
+        assert_eq!(toolbar.role, "toolbar");
+        assert_eq!(toolbar.label.as_deref(), Some(hint));
+        let hint_el = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(TABLE_GRID_STRUCTURE_HINT))
+            .expect("structure hint text");
+        assert_eq!(hint_el.text.as_deref(), Some(hint));
+
+        let expected = [
+            (GridStructureAction::InsertRowAbove, TABLE_GRID_INSERT_ROW_ABOVE, "Insert row above", false),
+            (GridStructureAction::InsertRowBelow, TABLE_GRID_INSERT_ROW_BELOW, "Insert row below", false),
+            (GridStructureAction::DeleteRow, TABLE_GRID_DELETE_ROW, "Delete row", false),
+            (GridStructureAction::InsertColumnLeft, TABLE_GRID_INSERT_COL_LEFT, "Insert column left", false),
+            (GridStructureAction::InsertColumnRight, TABLE_GRID_INSERT_COL_RIGHT, "Insert column right", false),
+            (GridStructureAction::DeleteColumn, TABLE_GRID_DELETE_COL, "Delete column", false),
+            (GridStructureAction::MoveRowUp, TABLE_GRID_MOVE_ROW_UP, "Move row up", true),
+            (GridStructureAction::MoveRowDown, TABLE_GRID_MOVE_ROW_DOWN, "Move row down", true),
+            (GridStructureAction::MoveColumnLeft, TABLE_GRID_MOVE_COL_LEFT, "Move column left", true),
+            (GridStructureAction::MoveColumnRight, TABLE_GRID_MOVE_COL_RIGHT, "Move column right", false),
+            (GridStructureAction::AlignLeft, TABLE_GRID_ALIGN_LEFT, "Align left", false),
+            (GridStructureAction::AlignCenter, TABLE_GRID_ALIGN_CENTER, "Align center", false),
+            (GridStructureAction::AlignRight, TABLE_GRID_ALIGN_RIGHT, "Align right", false),
+            (GridStructureAction::AlignNone, TABLE_GRID_ALIGN_NONE, "No alignment", false),
+        ];
+        assert_eq!(expected.len(), GridStructureAction::ALL.len());
+        for (index, action) in GridStructureAction::ALL.into_iter().enumerate() {
+            let (expected_action, key, label, disabled) = expected[index];
+            assert_eq!(action, expected_action);
+            assert_eq!(action.element_key(), key, "stable key for {label}");
+            let button = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing toolbar button {key}"));
+            assert_eq!(button.role, "button", "{key}");
+            assert!(button.focusable, "{key} must stay keyboard-focusable");
+            assert_eq!(button.label.as_deref(), Some(label), "{key} accessible label");
+            assert_eq!(button.disabled, disabled, "{key} disabled at the header cell (0,0)");
+        }
+
+        let tree = runtime.accessibility_json();
+        let toolbar_node = a11y(&tree, TABLE_GRID_STRUCTURE).expect("toolbar in a11y tree");
+        assert_eq!(toolbar_node.get("role").and_then(|value| value.as_str()), Some("toolbar"));
+        assert_eq!(toolbar_node.get("description").and_then(|value| value.as_str()), Some(hint));
+        for (_, key, label, disabled) in expected {
+            let node = a11y(&tree, key).unwrap_or_else(|| panic!("missing a11y node {key}"));
+            assert_eq!(node.get("name").and_then(|value| value.as_str()), Some(label), "{key} ARIA label");
+            assert_eq!(node.get("description").and_then(|value| value.as_str()), Some(label), "{key} help");
+            assert_eq!(a11y_states(node).contains(&"disabled"), disabled, "{key} ARIA disabled state");
+        }
+
+        // At the last row/column the remaining move actions disable in the
+        // other direction while deletes stay available (more than one row/col).
+        select_grid_cell(&mut runtime, CellCoord::new(3, 2));
+        let elements = runtime.elements();
+        let button = |elements: &[ElementInfo], key: &str| {
+            elements.iter().find(|element| element.key.as_deref() == Some(key)).expect("button").disabled
+        };
+        assert!(!button(&elements, TABLE_GRID_MOVE_ROW_UP), "last row can move up");
+        assert!(button(&elements, TABLE_GRID_MOVE_ROW_DOWN), "last row cannot move down");
+        assert!(!button(&elements, TABLE_GRID_MOVE_COL_LEFT), "last column can move left");
+        assert!(button(&elements, TABLE_GRID_MOVE_COL_RIGHT), "last column cannot move right");
+        assert!(!button(&elements, TABLE_GRID_DELETE_ROW));
+        assert!(!button(&elements, TABLE_GRID_DELETE_COL));
+
+        // Row 1 is the first body row: it cannot move up into the header.
+        select_grid_cell(&mut runtime, CellCoord::new(1, 1));
+        let elements = runtime.elements();
+        assert!(button(&elements, TABLE_GRID_MOVE_ROW_UP), "first body row cannot cross the header");
+        assert!(!button(&elements, TABLE_GRID_MOVE_ROW_DOWN), "first body row can move down");
+        assert!(!button(&elements, TABLE_GRID_MOVE_COL_LEFT), "middle column can move left");
+        assert!(!button(&elements, TABLE_GRID_MOVE_COL_RIGHT), "middle column can move right");
+
+        // Without an active cell every action is disabled and still focusable.
+        runtime.update(|state: &mut WindowState, _: &mut Tx| {
+            state.tables.grid_edit.table_mut().cells_mut().clear();
+        });
+        settle(&mut runtime);
+        let elements = runtime.elements();
+        for action in GridStructureAction::ALL {
+            let element = elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(action.element_key()))
+                .unwrap_or_else(|| panic!("missing {}", action.element_key()));
+            assert!(element.disabled, "{} is disabled with no active cell", action.element_key());
+            assert!(element.focusable, "{} stays focusable with no active cell", action.element_key());
+        }
+    });
+}
+
+#[test]
+fn clicking_row_structure_actions_through_the_runtime_updates_the_grid_and_document() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        select_grid_cell(&mut runtime, CellCoord::new(1, 1));
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_ROW_ABOVE);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 5);
+            assert_eq!(grid.rows[1], vec![String::new(), String::new(), String::new()], "new blank row");
+            assert_eq!(grid.rows[2][0], "Alpha", "old active row moved down");
+            assert_eq!(grid.align, [Align::Left, Align::Center, Align::Right], "row edits keep alignments");
+            assert_eq!(grid.journal.len(), 1);
+            assert_eq!(grid.journal[0].before.as_ref().map(|shape| shape.rows.len()), Some(4));
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 1)));
+        }
+        assert!(
+            grid_doc_text(&runtime).contains(
+                "| Name | Role | Notes |\n| :--- | :---: | ---: |\n|  |  |  |\n| Alpha | **Owner** | a \\| b |"
+            )
+        );
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_ROW_BELOW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 6);
+            assert_eq!(grid.rows[2], vec![String::new(), String::new(), String::new()], "row inserted below");
+            assert_eq!(grid.rows[3][0], "Alpha");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(2, 1)));
+            assert_eq!(grid.journal.len(), 2);
+        }
+
+        click_key(&mut runtime, TABLE_GRID_DELETE_ROW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 5, "deleting the inserted row removes it");
+            assert_eq!(grid.rows[2][0], "Alpha");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(2, 1)));
+            assert_eq!(grid.journal.len(), 3);
+        }
+
+        select_grid_cell(&mut runtime, CellCoord::new(1, 1));
+        click_key(&mut runtime, TABLE_GRID_MOVE_ROW_DOWN);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows[1][0], "Alpha", "the first inserted row moved down");
+            assert!(grid.rows[2].iter().all(String::is_empty), "the blank row moved down");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(2, 1)));
+            assert_eq!(grid.journal.len(), 4);
+        }
+        click_key(&mut runtime, TABLE_GRID_MOVE_ROW_UP);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert!(grid.rows[1].iter().all(String::is_empty));
+            assert_eq!(grid.rows[2][0], "Alpha");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 1)));
+            assert_eq!(grid.journal.len(), 5);
+            assert_eq!(grid.widths.len(), 3);
+        }
+    });
+}
+
+#[test]
+fn clicking_column_structure_actions_through_the_runtime_reflows_widths_and_alignments() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        select_grid_cell(&mut runtime, CellCoord::new(1, 1));
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_COL_LEFT);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 4);
+            assert_eq!(grid.align, [Align::Left, Align::None, Align::Center, Align::Right]);
+            assert!(grid.rows.iter().all(|row| row.len() == 4), "every row widens to the new column count");
+            assert_eq!(grid.rows[0], vec!["Name".to_owned(), String::new(), "Role".to_owned(), "Notes".to_owned()]);
+            assert_eq!(grid.widths.len(), 4, "column widths are replanned");
+            assert_eq!(grid.natural.len(), 4);
+            assert_eq!(grid.minimum.len(), 4);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 1)));
+            assert_eq!(grid.journal.len(), 1);
+        }
+        assert!(
+            grid_doc_text(&runtime).contains(
+                "| Name |  | Role | Notes |\n| :--- | --- | :---: | ---: |\n| Alpha |  | **Owner** | a \\| b |"
+            )
+        );
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_COL_RIGHT);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 5);
+            assert_eq!(grid.align, [Align::Left, Align::None, Align::None, Align::Center, Align::Right]);
+            assert_eq!(grid.rows[0][3], "Role");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 2)));
+            assert_eq!(grid.journal.len(), 2);
+        }
+        assert!(grid_doc_text(&runtime).contains("| Name |  |  | Role | Notes |"));
+        assert!(grid_doc_text(&runtime).contains("| :--- | --- | --- | :---: | ---: |"));
+
+        click_key(&mut runtime, TABLE_GRID_DELETE_COL);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 4);
+            assert_eq!(grid.align, [Align::Left, Align::None, Align::Center, Align::Right]);
+            assert_eq!(grid.rows[0], vec!["Name", "", "Role", "Notes"]);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 2)));
+            assert_eq!(grid.widths.len(), 4, "widths replanned after deletion");
+            assert_eq!(grid.journal.len(), 3);
+        }
+
+        click_key(&mut runtime, TABLE_GRID_MOVE_COL_LEFT);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows[0], vec!["Name", "Role", "", "Notes"]);
+            assert_eq!(grid.align, [Align::Left, Align::Center, Align::None, Align::Right]);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 1)));
+            assert_eq!(grid.journal.len(), 4);
+        }
+        assert!(grid_doc_text(&runtime).contains("| Name | Role |  | Notes |"));
+        assert!(grid_doc_text(&runtime).contains("| :--- | :---: | --- | ---: |"));
+
+        click_key(&mut runtime, TABLE_GRID_MOVE_COL_RIGHT);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows[0], vec!["Name", "", "Role", "Notes"]);
+            assert_eq!(grid.align, [Align::Left, Align::None, Align::Center, Align::Right]);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 2)));
+            assert_eq!(grid.journal.len(), 5);
+        }
+    });
+}
+
+#[test]
+fn clicking_alignment_actions_regenerates_the_delimiter_and_reparses_alignment() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        let rows_before = runtime.state.table_grid().expect("grid").rows.clone();
+        select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+
+        click_key(&mut runtime, TABLE_GRID_ALIGN_CENTER);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.align, [Align::Center, Align::Center, Align::Right]);
+            assert_eq!(grid.rows, rows_before, "alignment never changes cell text");
+            assert_eq!(grid.journal.len(), 1);
+            assert!(grid.is_dirty(), "an alignment change is a dirty table edit");
+        }
+        assert!(grid_doc_text(&runtime).contains("| :---: | :---: | ---: |"));
+        assert_eq!(parsed_grid_align(&runtime), [Align::Center, Align::Center, Align::Right]);
+
+        select_grid_cell(&mut runtime, CellCoord::new(1, 1));
+        click_key(&mut runtime, TABLE_GRID_ALIGN_RIGHT);
+        assert!(grid_doc_text(&runtime).contains("| :---: | ---: | ---: |"));
+        assert_eq!(parsed_grid_align(&runtime), [Align::Center, Align::Right, Align::Right]);
+
+        select_grid_cell(&mut runtime, CellCoord::new(1, 2));
+        click_key(&mut runtime, TABLE_GRID_ALIGN_NONE);
+        assert!(grid_doc_text(&runtime).contains("| :---: | ---: | --- |"));
+        assert_eq!(parsed_grid_align(&runtime), [Align::Center, Align::Right, Align::None]);
+
+        select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+        click_key(&mut runtime, TABLE_GRID_ALIGN_LEFT);
+        assert!(grid_doc_text(&runtime).contains("| :--- | ---: | --- |"));
+        assert_eq!(parsed_grid_align(&runtime), [Align::Left, Align::Right, Align::None]);
+        assert_eq!(runtime.state.table_grid().expect("grid").journal.len(), 4);
+
+        // Clicking the alignment the column already has is a handled no-op: no
+        // document write and no journal step.
+        let revision = runtime.state.active_tab().and_then(|tab| tab.document()).map(|doc| doc.revision());
+        click_key(&mut runtime, TABLE_GRID_ALIGN_LEFT);
+        assert_eq!(runtime.state.table_grid().expect("grid").journal.len(), 4);
+        assert_eq!(runtime.state.active_tab().and_then(|tab| tab.document()).map(|doc| doc.revision()), revision);
+        assert_eq!(parsed_grid_align(&runtime), [Align::Left, Align::Right, Align::None]);
+    });
+}
+
+#[test]
+fn header_row_actions_preserve_the_gfm_header_invariant() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        let original_doc = grid_doc_text(&runtime);
+        select_grid_cell(&mut runtime, CellCoord::new(0, 0));
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_ROW_ABOVE);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 5);
+            assert!(grid.rows[0].iter().all(String::is_empty), "row 0 is the newly inserted header");
+            assert_eq!(grid.rows[1][0], "Name", "the old header becomes the first body row");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(0, 0)));
+            assert_eq!(grid.journal.len(), 1);
+        }
+        assert!(
+            grid_doc_text(&runtime).contains(
+                "|  |  |  |\n| :--- | :---: | ---: |\n| Name | Role | Notes |\n| Alpha | **Owner** | a \\| b |"
+            )
+        );
+
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        assert_eq!(grid_doc_text(&runtime), original_doc, "undo restores the original header");
+        assert!(!runtime.state.table_grid().expect("grid").is_dirty());
+
+        select_grid_cell(&mut runtime, CellCoord::new(0, 0));
+        click_key(&mut runtime, TABLE_GRID_DELETE_ROW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 3);
+            assert_eq!(grid.rows[0][0], "Alpha", "deleting the header promotes the first body row");
+            assert_eq!(grid.rows[1][0], "Beta");
+            assert_eq!(grid.align, [Align::Left, Align::Center, Align::Right], "alignment survives header deletion");
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(0, 0)));
+            assert_eq!(grid.journal.len(), 1, "undo removed the insert step before deleting the header");
+        }
+        assert!(
+            grid_doc_text(&runtime).contains(
+                "| Alpha | **Owner** | a \\| b |\n| :--- | :---: | ---: |\n| Beta | Member | `code \\| pipe` |"
+            )
+        );
+
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        assert_eq!(grid_doc_text(&runtime), original_doc, "undo restores the deleted header");
+        assert_eq!(runtime.state.table_grid().expect("grid").rows[0][0], "Name");
+    });
+}
+
+#[test]
+fn deleting_the_last_row_or_column_is_disabled_and_refused() {
+    let temp = TempDir::new().unwrap();
+    let single_column = "| Only |\n| :---: |\n| One |\n| Two |\n";
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, single_column);
+        select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+        let elements = runtime.elements();
+        let disabled = |elements: &[ElementInfo], key: &str| {
+            elements.iter().find(|element| element.key.as_deref() == Some(key)).expect("button").disabled
+        };
+        assert!(disabled(&elements, TABLE_GRID_DELETE_COL), "the only column cannot be deleted");
+        assert!(!disabled(&elements, TABLE_GRID_DELETE_ROW), "a body row can still be deleted");
+
+        click_key(&mut runtime, TABLE_GRID_DELETE_ROW);
+        assert_eq!(runtime.state.table_grid().expect("grid").rows.len(), 2);
+        click_key(&mut runtime, TABLE_GRID_DELETE_ROW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 1, "only the header row remains");
+            assert_eq!(grid.rows[0][0], "Only");
+            assert_eq!(grid.journal.len(), 2);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(0, 0)));
+        }
+        settle(&mut runtime);
+        let elements = runtime.elements();
+        assert!(disabled(&elements, TABLE_GRID_DELETE_ROW), "the last remaining row cannot be deleted");
+        assert!(disabled(&elements, TABLE_GRID_DELETE_COL), "the last remaining column cannot be deleted");
+        let delete_row =
+            elements.iter().find(|element| element.key.as_deref() == Some(TABLE_GRID_DELETE_ROW)).expect("delete row");
+        assert!(delete_row.focusable, "disabled toolbar buttons stay focusable");
+
+        let doc_before = grid_doc_text(&runtime);
+        runtime.update(|state: &mut WindowState, tx: &mut Tx| {
+            assert!(!state.apply_grid_structure(GridStructureAction::DeleteRow, tx));
+            assert!(!state.apply_grid_structure(GridStructureAction::DeleteColumn, tx));
+        });
+        assert_eq!(grid_doc_text(&runtime), doc_before, "refused actions never write the document");
+        assert_eq!(runtime.state.table_grid().expect("grid").journal.len(), 2, "refused actions add no step");
+    });
+}
+
+#[test]
+fn undo_redo_restores_rows_alignments_and_delimiters_as_single_steps() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+
+        click_key(&mut runtime, TABLE_GRID_ALIGN_RIGHT);
+        assert_eq!(runtime.state.table_grid().expect("grid").align, [Align::Right, Align::Center, Align::Right]);
+        assert!(grid_doc_text(&runtime).contains("| ---: | :---: | ---: |"));
+        assert_eq!(runtime.state.table_grid().expect("grid").journal.len(), 1);
+
+        click_key(&mut runtime, TABLE_GRID_INSERT_COL_RIGHT);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 4);
+            assert_eq!(grid.align, [Align::Right, Align::None, Align::Center, Align::Right]);
+            assert_eq!(grid.journal.len(), 2);
+        }
+        assert!(grid_doc_text(&runtime).contains("| Name |  | Role | Notes |"));
+        assert!(grid_doc_text(&runtime).contains("| ---: | --- | :---: | ---: |"));
+        assert_eq!(parsed_grid_align(&runtime), [Align::Right, Align::None, Align::Center, Align::Right]);
+
+        // Undo the column insertion (step 2): rows, alignment and delimiter
+        // return together and the alignment step remains.
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 3);
+            assert!(grid.rows.iter().all(|row| row.len() == 3));
+            assert_eq!(grid.rows[0], vec!["Name", "Role", "Notes"]);
+            assert_eq!(grid.align, [Align::Right, Align::Center, Align::Right]);
+            assert_eq!(grid.delimiter, "| ---: | :---: | ---: |");
+            assert_eq!(grid.journal.len(), 1);
+            assert_eq!(grid.redo.len(), 1);
+            assert_eq!(grid.widths.len(), 3);
+        }
+        assert_eq!(parsed_grid_align(&runtime), [Align::Right, Align::Center, Align::Right]);
+
+        // Undo the alignment step (step 1): the original delimiter and align
+        // return, and the table is clean again.
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.align, [Align::Left, Align::Center, Align::Right]);
+            assert_eq!(grid.delimiter, "| :--- | :---: | ---: |");
+            assert_eq!(grid.journal.len(), 0);
+            assert_eq!(grid.redo.len(), 2);
+            assert!(!grid.is_dirty());
+        }
+        assert_eq!(parsed_grid_align(&runtime), [Align::Left, Align::Center, Align::Right]);
+        assert!(grid_doc_text(&runtime).contains("| Name | Role | Notes |\n| :--- | :---: | ---: |"));
+
+        // Redo both in order: alignment first, then the inserted column.
+        runtime.key(command('z', true));
+        settle(&mut runtime);
+        assert_eq!(runtime.state.table_grid().expect("grid").align, [Align::Right, Align::Center, Align::Right]);
+        assert!(grid_doc_text(&runtime).contains("| ---: | :---: | ---: |"));
+        runtime.key(command('z', true));
+        settle(&mut runtime);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 4);
+            assert_eq!(grid.align, [Align::Right, Align::None, Align::Center, Align::Right]);
+            assert_eq!(grid.rows[0], vec!["Name", "", "Role", "Notes"]);
+            assert_eq!(grid.journal.len(), 2);
+            assert_eq!(grid.redo.len(), 0);
+            assert!(grid.is_dirty());
+        }
+        assert!(grid_doc_text(&runtime).contains("| ---: | --- | :---: | ---: |"));
+    });
+}
+
+#[test]
+fn structure_actions_commit_an_open_draft_then_clamp_selection_and_replan() {
+    let temp = TempDir::new().unwrap();
+    lmdv_i18n::with_locale("en", || {
+        let mut runtime = open_in_runtime(&temp, TABLE);
+        // The grid opens editing (0,0) with "Name". Type a draft and click a
+        // structure action without committing it first.
+        runtime.update(|state: &mut WindowState, _: &mut Tx| {
+            let editor = state.tables.grid_edit.editor_mut();
+            editor.replace_text("Title".to_owned());
+            editor.set_caret(editor.text.len());
+            editor.focused = true;
+        });
+        settle(&mut runtime);
+        click_key(&mut runtime, TABLE_GRID_INSERT_ROW_BELOW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows[0][0], "Title", "the open draft was committed by the structure action");
+            assert_eq!(grid.rows.len(), 5);
+            assert_eq!(grid.rows[1], vec![String::new(), String::new(), String::new()]);
+            assert_eq!(grid.journal.len(), 2, "draft commit and structural change are separate single steps");
+            assert!(grid.journal[0].before.is_none(), "the draft is a cell change step");
+            assert!(grid.journal[1].before.is_some(), "the row insertion is one shape step");
+            assert!(!runtime.state.tables.grid_edit.is_editing());
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(1, 0)));
+        }
+        assert!(grid_doc_text(&runtime).contains(
+            "| Title | Role | Notes |\n| :--- | :---: | ---: |\n|  |  |  |\n| Alpha | **Owner** | a \\| b |"
+        ));
+
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 4, "first undo removes only the inserted row");
+            assert_eq!(grid.rows[0][0], "Title");
+            assert_eq!(grid.journal.len(), 1);
+        }
+        runtime.key(command('z', false));
+        settle(&mut runtime);
+        assert_eq!(runtime.state.table_grid().expect("grid").rows[0][0], "Name");
+        assert_eq!(runtime.state.table_grid().expect("grid").journal.len(), 0);
+
+        // Undo/redo of the draft + structure pair returns to the inserted row.
+        runtime.key(command('z', true));
+        settle(&mut runtime);
+        runtime.key(command('z', true));
+        settle(&mut runtime);
+        assert_eq!(runtime.state.table_grid().expect("grid").rows.len(), 5);
+        assert_eq!(runtime.state.table_grid().expect("grid").rows[0][0], "Title");
+
+        // Selection clamping: a 2D range reaching the last row/column shrinks
+        // into the new bounds after deleting the active last column and row.
+        select_grid_cell(&mut runtime, CellCoord::new(3, 2));
+        runtime.update(|state: &mut WindowState, _: &mut Tx| {
+            state.tables.grid_edit.select_cell(CellCoord::new(2, 1));
+            state.tables.grid_edit.table_mut().cells_mut().extend_to(CellCoord::new(3, 2));
+        });
+        settle(&mut runtime);
+        click_key(&mut runtime, TABLE_GRID_DELETE_COL);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.columns, 2);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(3, 1)));
+            assert_eq!(
+                runtime.state.tables.grid_edit.selection_range(),
+                Some((CellCoord::new(2, 1), CellCoord::new(3, 1))),
+                "the selected range clamps to the new column count"
+            );
+            assert_eq!(grid.widths.len(), 2);
+        }
+        click_key(&mut runtime, TABLE_GRID_DELETE_ROW);
+        {
+            let grid = runtime.state.table_grid().expect("grid");
+            assert_eq!(grid.rows.len(), 4);
+            assert_eq!(runtime.state.tables.grid_edit.active_cell(), Some(CellCoord::new(3, 1)));
+        }
+    });
+}
+
+#[test]
+fn structure_writes_preserve_quote_prefix_and_trailing_newline_choice() {
+    let temp = TempDir::new().unwrap();
+    let quoted = "> | A | B |\n> | --- | ---: |\n> | 1 | 2 |\n";
+    let mut runtime = open_in_runtime(&temp, quoted);
+    select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+    click_key(&mut runtime, TABLE_GRID_ALIGN_CENTER);
+    assert_eq!(
+        grid_doc_text(&runtime),
+        "> | A | B |\n> | :---: | ---: |\n> | 1 | 2 |\n",
+        "the quote prefix and trailing newline survive the regenerated delimiter"
+    );
+    assert_eq!(parsed_grid_align(&runtime), [Align::Center, Align::Right]);
+
+    let temp2 = TempDir::new().unwrap();
+    let no_newline = "  | A | B |\n  | --- | --- |\n  | 1 | 2 |";
+    let mut runtime = open_in_runtime(&temp2, no_newline);
+    select_grid_cell(&mut runtime, CellCoord::new(1, 0));
+    click_key(&mut runtime, TABLE_GRID_INSERT_COL_RIGHT);
+    assert_eq!(
+        grid_doc_text(&runtime),
+        "  | A |  | B |\n  | --- | --- | --- |\n  | 1 |  | 2 |",
+        "two-space indentation is kept on every new row and no trailing newline is added"
+    );
+    assert!(!grid_doc_text(&runtime).ends_with('\n'));
+}
+
+#[test]
+fn structure_writes_refresh_the_viewer_and_editor_paths_and_respect_the_revision_guard() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.shared.set_headless();
+    let mut tx = open_grid(&mut state, TABLE);
+    let doc = state.active_tab().and_then(|tab| tab.document()).cloned().expect("document");
+    let before_revision = doc.revision();
+    state.tables.grid_edit.cancel_edit(false, None);
+    state.tables.grid_edit.select_cell(CellCoord::new(1, 2));
+    assert!(state.apply_grid_structure(GridStructureAction::AlignCenter, &mut tx));
+    assert_ne!(doc.revision(), before_revision, "the structural write advances the document revision");
+    assert!(doc.text().text().contains("| :--- | :---: | :---: |"));
+    assert!(state.active_tab().is_some_and(|tab| tab.view.dirty));
+    let model = state.active_tab().and_then(|tab| tab.view.reader.clone()).expect("reparsed viewer model");
+    let table = lmdv_render::table_refs(&model).into_iter().next().expect("table");
+    assert_eq!(table.align, [Align::Left, Align::Center, Align::Center]);
+    assert_eq!(state.table_grid().expect("grid").journal.len(), 1);
+
+    // An external document edit changes the revision under the open grid; the
+    // next structure action is refused and leaves the document untouched.
+    doc.apply(0..0, "X");
+    let text_before = doc.text().text().to_owned();
+    state.tables.grid_edit.select_cell(CellCoord::new(2, 0));
+    assert!(!state.apply_grid_structure(GridStructureAction::InsertColumnLeft, &mut tx));
+    assert_eq!(doc.text().text(), text_before, "a stale structure action never overwrites the document");
+    assert_eq!(state.table_grid().expect("grid").journal.len(), 1, "a refused action adds no journal step");
+    assert!(state.ui.notice.as_ref().is_some_and(|notice| notice.text.contains("changed")));
+
+    // Editor mode: the same structural path goes through the editor session,
+    // staying unsaved and mirroring the buffer into the editor.
+    let temp2 = TempDir::new().unwrap();
+    let mut state = window(&temp2);
+    let mut tx = Tx::default();
+    let table = first_table(&mut state, TABLE);
+    state.select_table(table);
+    assert!(state.enter_editor(None, &mut tx));
+    state.open_table_grid(&mut tx);
+    let doc = state.active_tab().and_then(|tab| tab.document()).cloned().expect("editor document");
+    state.tables.grid_edit.cancel_edit(false, None);
+    state.tables.grid_edit.select_cell(CellCoord::new(1, 0));
+    assert!(state.apply_grid_structure(GridStructureAction::InsertRowAbove, &mut tx));
+    assert!(doc.text().text().contains("| Name | Role | Notes |\n| :--- | :---: | ---: |\n|  |  |  |\n| Alpha |"));
+    let tab = state.active_tab().expect("tab");
+    assert!(tab.view.dirty);
+    assert!(tab.view.preview_pending);
+    let editor = tab.view.editor.as_ref().expect("editor");
+    assert_eq!(editor.text(), doc.text().text(), "the editor buffer holds the structural rewrite");
+    assert!(!state.editor.after_save.contains_key(&doc.id), "editor saves stay explicit");
 }

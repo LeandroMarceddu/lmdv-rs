@@ -19,8 +19,10 @@
 
 use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::{Color, Span};
 
@@ -214,6 +216,155 @@ fn pick(index: &[(String, DictionaryFiles)], tag: &str) -> Option<DictionaryFile
     }
     let prefix = format!("{tag}_");
     index.iter().find(|(stem, _)| stem.starts_with(&prefix)).map(|(_, files)| files.clone())
+}
+
+/// A Hunspell pair imported into the app's own `dictionaries` folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedDictionary {
+    /// The dictionary file stem, e.g. `en_US`.
+    pub language: String,
+    /// The installed `.aff` file.
+    pub aff: PathBuf,
+    /// The installed `.dic` file.
+    pub dic: PathBuf,
+}
+
+/// Copies the Hunspell pair chosen by `dic_path` into
+/// `app_data/dictionaries`, replacing a pair with the same stem.
+///
+/// The chosen file must have a `.dic` extension (case-insensitive) and a
+/// sibling `.aff` with the same stem (its extension matched
+/// case-insensitively). Both must be regular files, and the pair is parsed
+/// before anything is written so an invalid dictionary leaves the app folder
+/// untouched. The installed files use lowercase extensions and are written
+/// atomically; this is worker-only file I/O, never called from a handler.
+pub fn import_dictionary(dic_path: &Path, app_data: &Path) -> Result<ImportedDictionary, String> {
+    let is_dic = dic_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("dic"));
+    if !is_dic {
+        return Err(format!("{} is not a .dic file", dic_path.display()));
+    }
+    let Some(language) = dic_path.file_stem().and_then(|stem| stem.to_str()).filter(|stem| !stem.is_empty()) else {
+        return Err(format!("{} has no dictionary name", dic_path.display()));
+    };
+    let dic_meta = fs::metadata(dic_path).map_err(|error| format!("{}: {error}", dic_path.display()))?;
+    if !dic_meta.is_file() {
+        return Err(format!("{} is not a regular file", dic_path.display()));
+    }
+    let Some(aff_path) = find_aff_sibling(dic_path) else {
+        return Err(format!(
+            "missing sibling .aff file for {} (expected {})",
+            dic_path.display(),
+            dic_path.with_extension("aff").display()
+        ));
+    };
+    let aff_meta = fs::metadata(&aff_path).map_err(|error| format!("{}: {error}", aff_path.display()))?;
+    if !aff_meta.is_file() {
+        return Err(format!("{} is not a regular file", aff_path.display()));
+    }
+    let aff_text = fs::read_to_string(&aff_path).map_err(|error| format!("{}: {error}", aff_path.display()))?;
+    let dic_text = fs::read_to_string(dic_path).map_err(|error| format!("{}: {error}", dic_path.display()))?;
+    Spell::new(&aff_text, &dic_text, language).map_err(|error| format!("{}: {error}", dic_path.display()))?;
+
+    let folder = app_data.join(APP_DICTIONARY_DIR);
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let aff = folder.join(format!("{language}.aff"));
+    let dic = folder.join(format!("{language}.dic"));
+    write_atomic_file(&aff, aff_text.as_bytes())?;
+    write_atomic_file(&dic, dic_text.as_bytes())?;
+    Ok(ImportedDictionary { language: language.to_owned(), aff, dic })
+}
+
+/// Finds the `.aff` beside `dic_path` with the same stem, matching the
+/// extension case-insensitively. An exact-stem/lowercase-extension match wins
+/// over case variants so the choice is deterministic on case-sensitive disks.
+fn find_aff_sibling(dic_path: &Path) -> Option<PathBuf> {
+    let stem = dic_path.file_stem()?;
+    let expected = dic_path.with_extension("aff");
+    if fs::metadata(&expected).is_ok_and(|metadata| metadata.is_file()) {
+        return Some(expected);
+    }
+    let parent = dic_path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut exact = None;
+    let mut caseless = None;
+    for entry in fs::read_dir(parent).ok()?.flatten() {
+        let path = entry.path();
+        let extension = path.extension().and_then(|ext| ext.to_str());
+        if !extension.is_some_and(|ext| ext.eq_ignore_ascii_case("aff")) {
+            continue;
+        }
+        let Some(candidate) = path.file_stem() else { continue };
+        if candidate == stem {
+            if extension == Some("aff") {
+                return Some(path);
+            }
+            exact.get_or_insert(path);
+        } else if cfg!(any(windows, target_os = "macos"))
+            && candidate.to_string_lossy().eq_ignore_ascii_case(&stem.to_string_lossy())
+        {
+            caseless.get_or_insert(path);
+        }
+    }
+    exact.or(caseless)
+}
+
+/// Atomically replaces `path` with `bytes` (temp file in the same folder,
+/// sync, rename, folder sync). A symlink target is refused, like lmdv-io's
+/// atomic writer; no temporary survives a failure.
+fn write_atomic_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let Some(name) = path.file_name() else {
+        return Err(format!("{} has no file name", path.display()));
+    };
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        if metadata.file_type().is_symlink() {
+            return Err(format!("refusing to replace symlink {}", path.display()));
+        }
+        if metadata.is_dir() {
+            return Err(format!("{} is a folder", path.display()));
+        }
+    }
+    let mut attempt = 0u32;
+    let (temp_path, mut file) = loop {
+        let candidate = parent.join(format!(
+            ".{}.{}.{}.tmp",
+            name.to_string_lossy(),
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(file) => break (candidate, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempt < 16 => attempt += 1,
+            Err(error) => return Err(format!("{}: {error}", candidate.display())),
+        }
+    };
+    let mut cleanup = TempCleanup { path: temp_path.clone(), armed: true };
+    file.write_all(bytes).map_err(|error| format!("{}: {error}", temp_path.display()))?;
+    file.sync_all().map_err(|error| format!("{}: {error}", temp_path.display()))?;
+    drop(file);
+    fs::rename(&temp_path, path).map_err(|error| format!("{}: {error}", path.display()))?;
+    cleanup.armed = false;
+    #[cfg(unix)]
+    fs::File::open(parent)
+        .and_then(|folder| folder.sync_all())
+        .map_err(|error| format!("{}: {error}", parent.display()))?;
+    Ok(())
+}
+
+struct TempCleanup {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl Drop for TempCleanup {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// One loaded Hunspell dictionary.
@@ -753,5 +904,151 @@ mod tests {
         assert_eq!(compose_underlines(spans.clone(), &[], Color::WHITE), spans);
         let empty: Vec<Span> = Vec::new();
         assert_eq!(compose_underlines(empty, &marks(&[(2, 4)]), Color::WHITE).len(), 1);
+    }
+
+    fn scratch(name: &str) -> TempScratch {
+        TempScratch::new(name)
+    }
+
+    #[test]
+    fn importing_a_dictionary_copies_the_pair_into_the_app_folder() {
+        let temp = scratch("copy");
+        let app_data = temp.path().join("data");
+        let source = fixture("system");
+        let imported = import_dictionary(&source.join("en_US.dic"), &app_data).expect("the fixture pair imports");
+        assert_eq!(imported.language, "en_US");
+        let installed = app_data.join(APP_DICTIONARY_DIR);
+        assert_eq!(imported.aff, installed.join("en_US.aff"));
+        assert_eq!(imported.dic, installed.join("en_US.dic"));
+        assert_eq!(fs::read(&imported.aff).unwrap(), fs::read(source.join("en_US.aff")).unwrap());
+        assert_eq!(fs::read(&imported.dic).unwrap(), fs::read(source.join("en_US.dic")).unwrap());
+        let found = discover(&[installed], &["en".to_owned()]).expect("the imported pair is discovered");
+        assert_eq!(found.language(), "en_US");
+        let spell = Spell::open(&found.files).expect("the imported pair parses");
+        assert!(spell.is_correct("hello"));
+    }
+
+    #[test]
+    fn importing_a_dictionary_handles_uppercase_extensions_and_installs_lowercase_names() {
+        let temp = scratch("case");
+        let app_data = temp.path().join("data");
+        let source = temp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        let fixture_dir = fixture("system");
+        fs::copy(fixture_dir.join("it_IT.aff"), source.join("it_IT.AFF")).unwrap();
+        fs::copy(fixture_dir.join("it_IT.dic"), source.join("it_IT.DIC")).unwrap();
+        let imported =
+            import_dictionary(&source.join("it_IT.DIC"), &app_data).expect("uppercase extensions are accepted");
+        assert_eq!(imported.language, "it_IT");
+        assert!(imported.aff.is_file() && imported.dic.is_file());
+        assert_eq!(imported.aff.file_name().unwrap(), "it_IT.aff");
+        assert_eq!(imported.dic.file_name().unwrap(), "it_IT.dic");
+        let found = discover(&[app_data.join(APP_DICTIONARY_DIR)], &["it".to_owned()]).expect("Italian is found");
+        assert_eq!(found.language(), "it_IT");
+        assert!(Spell::open(&found.files).is_ok());
+    }
+
+    #[test]
+    fn importing_a_dictionary_without_its_aff_sibling_fails_and_writes_nothing() {
+        let temp = scratch("missing-aff");
+        let app_data = temp.path().join("data");
+        let source = temp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        let dic = source.join("lonely.dic");
+        fs::copy(fixture("system/en_US.dic"), &dic).unwrap();
+        let error = import_dictionary(&dic, &app_data).expect_err("a missing .aff is refused");
+        assert!(error.contains("aff"), "the failure names the sibling: {error}");
+        assert!(!app_data.join(APP_DICTIONARY_DIR).exists(), "a failed import creates nothing");
+
+        let directory_pair = source.join("dir_aff");
+        fs::create_dir_all(directory_pair.with_extension("aff")).unwrap();
+        fs::copy(fixture("system/en_US.dic"), directory_pair.with_extension("dic")).unwrap();
+        let error = import_dictionary(&directory_pair.with_extension("dic"), &app_data)
+            .expect_err("an .aff folder is not a regular file");
+        assert!(error.contains("regular file"), "{error}");
+        assert!(!app_data.join(APP_DICTIONARY_DIR).exists());
+    }
+
+    #[test]
+    fn importing_an_invalid_or_non_dic_pair_fails_and_writes_nothing() {
+        let temp = scratch("invalid");
+        let app_data = temp.path().join("data");
+        let source = temp.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("broken.aff"), "not a hunspell affix file\n").unwrap();
+        fs::write(source.join("broken.dic"), "not a word list\n").unwrap();
+        let error =
+            import_dictionary(&source.join("broken.dic"), &app_data).expect_err("an unparseable pair is refused");
+        assert!(!error.is_empty());
+        assert!(!app_data.join(APP_DICTIONARY_DIR).exists(), "an invalid pair creates nothing");
+
+        fs::write(source.join("notes.txt"), "hello\n").unwrap();
+        let error = import_dictionary(&source.join("notes.txt"), &app_data).expect_err("only .dic is accepted");
+        assert!(error.contains(".dic"), "{error}");
+        assert!(!app_data.join(APP_DICTIONARY_DIR).exists());
+    }
+
+    #[test]
+    fn importing_a_dictionary_overwrites_a_same_stem_pair_without_leaving_temporaries() {
+        let temp = scratch("overwrite");
+        let app_data = temp.path().join("data");
+        let first = import_dictionary(&fixture("system/en_US.dic"), &app_data).expect("the first import");
+        assert!(
+            Spell::open(&DictionaryFiles {
+                language: "en_US".to_owned(),
+                aff: first.aff.clone(),
+                dic: first.dic.clone(),
+            })
+            .expect("the first pair parses")
+            .is_correct("hello")
+        );
+
+        let second = import_dictionary(&fixture("app/dictionaries/en_US.dic"), &app_data).expect("the overwrite");
+        assert_eq!(second.aff, first.aff);
+        assert_eq!(second.dic, first.dic);
+        assert_eq!(fs::read(&second.aff).unwrap(), fs::read(fixture("app/dictionaries/en_US.aff")).unwrap());
+        assert_eq!(fs::read(&second.dic).unwrap(), fs::read(fixture("app/dictionaries/en_US.dic")).unwrap());
+        let spell = Spell::open(&DictionaryFiles {
+            language: "en_US".to_owned(),
+            aff: second.aff.clone(),
+            dic: second.dic.clone(),
+        })
+        .expect("the replaced pair parses");
+        assert!(spell.is_correct("appword"));
+        assert!(!spell.is_correct("hello"), "the new file replaced the old word list");
+
+        let names: Vec<_> = fs::read_dir(app_data.join(APP_DICTIONARY_DIR))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        let mut names = names;
+        names.sort();
+        assert_eq!(names, ["en_US.aff", "en_US.dic"], "no temporary file remains");
+    }
+
+    struct TempScratch(PathBuf);
+
+    impl TempScratch {
+        fn new(name: &str) -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "lmdv-spell-{name}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempScratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 }
