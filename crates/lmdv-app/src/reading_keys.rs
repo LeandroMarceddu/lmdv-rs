@@ -15,7 +15,8 @@
 //!   window (R-09).
 //!
 //! Every request is a Rune scroll request (`Tx::scroll_to`, `scroll_to_bottom`,
-//! `scroll_page`), so it glides on Rune's spring and jumps under reduced motion
+//! `scroll_page`, and a notched wheel's `Tx::forward_wheel_with` on Rune's
+//! notch curve), so it glides on Rune's spring and jumps under reduced motion
 //! (A-15). Restores are not reading motion and keep their instant requests:
 //! `--line`, a remembered position, Back/Forward and a new document.
 //!
@@ -371,23 +372,29 @@ impl WindowState {
         }
     }
 
-    /// A notched mouse wheel over the article, smoothed onto the key glide.
+    /// A notched mouse wheel over the article, glided natively by Rune.
     ///
-    /// Rune applies a notched wheel instantly and a trackpad's precise deltas
-    /// point by point. This takes only a plain vertical notch (`precise` false,
-    /// no modifiers, no horizontal part) on an active reading surface: it
-    /// accumulates from the previous wheel target within
-    /// [`WHEEL_ACCUMULATE_SECONDS`], clamps to the document and glides there
-    /// through `Tx::scroll_to_with`, which reduced motion turns into a jump
-    /// (A-15). The spring is Rune's own glide for a single notch and stiffens
-    /// with a burst's speed, so a fast wheel does not trail hundreds of points
-    /// behind the hand; a slow wheel keeps the smooth glide.
-    /// `dy` points content down, so a notch down (negative) moves the offset up.
+    /// Rune eases whole notches of a mouse wheel and applies a trackpad's
+    /// precise deltas point by point. This takes only a plain vertical notch
+    /// (`precise` false, no modifiers, no horizontal part) on an active reading
+    /// surface: it keeps the app's target bookkeeping accumulating from the
+    /// previous wheel target within [`WHEEL_ACCUMULATE_SECONDS`] and forwards
+    /// the notch to Rune through `Tx::forward_wheel_with` with a spring curve,
+    /// so Rune owns the glide, clamping, velocity-retaining retargeting and
+    /// scroll chaining; reduced motion turns the forwarded notch into a jump
+    /// (A-15). The event is normalized to `notch(true)` so script and headless
+    /// wheels that only set `precise(false)` take that notch path too. The
+    /// spring is Rune's own glide for a single notch and stiffens with a
+    /// burst's speed, so a fast wheel does not trail hundreds of points behind
+    /// the hand; a slow wheel keeps the smooth glide. `dy` points content down,
+    /// so a notch down (negative) moves the offset up.
     ///
-    /// The first notch of a gesture releases the O-04 heading pin and forgets
-    /// the key target: the wheel takes over, and the glide's own reports are not
-    /// the reader's hand (Rune's `by_hand` never sees a taken wheel).
-    /// Everything else returns false, so Rune scrolls it natively.
+    /// The first notch of a gesture releases the O-04 heading pin, forgets the
+    /// key target and cancels a landing: the wheel takes over. Ordinary
+    /// notches change nothing the view reads, so the handler returns true with
+    /// `Tx::live_only`; a fresh notch that actually released a pin or cancelled
+    /// a landing returns true without it so the view redraws. Everything else
+    /// returns false, so Rune scrolls it natively.
     pub(crate) fn article_wheel(&mut self, event: &rune::WheelEvent, tx: &mut Tx) -> bool {
         if event.precise || event.dx != 0.0 || event.dy == 0.0 || !event.dy.is_finite() {
             return false;
@@ -405,16 +412,28 @@ impl WindowState {
         // `ReadingKeys::wheel_spring`); it also records this notch as the
         // gesture's last, so it runs after `fresh` reads the one before.
         let spring = self.reading_keys.wheel_spring(now, event.dy);
+        let mut redraw = false;
         if fresh {
-            self.reading_keys.release_pin();
+            redraw |= self.reading_keys.release_pin();
             self.reading_keys.target = None;
+            let landing = self.reading.landing.is_some();
             self.cancel_landing(now, tx);
+            redraw |= landing;
         }
         let scroll = self.reading.scroll.get();
         let from = self.reading_keys.scroll_from_within(now, scroll.offset, WHEEL_ACCUMULATE_SECONDS);
         let target = (from - event.dy).clamp(0.0, scroll.max.max(0.0));
         self.reading_keys.note_scroll(target, now);
-        tx.scroll_to_with(ARTICLE_SCROLL_KEY, 0.0, target, spring);
+        tx.forward_wheel_with(
+            ARTICLE_SCROLL_KEY,
+            rune::WheelForward::new()
+                .curve(rune::WheelCurve::Spring(spring))
+                .keep_handler(true)
+                .event((*event).notch(true)),
+        );
+        if !redraw {
+            tx.live_only();
+        }
         true
     }
 

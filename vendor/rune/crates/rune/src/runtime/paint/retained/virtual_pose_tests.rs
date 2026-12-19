@@ -3,6 +3,8 @@
 //! multi-frame budgeted fill settlement, `on_visible_rows` boundary preservation, and fail-closed
 //! rejection of unsupported virtualized configurations.
 
+#[allow(unused_imports)]
+use rune_runtime_paint::paint_ext::*;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -342,9 +344,14 @@ fn large_jump_defers_rearm_across_multi_frame_budgeted_fill_until_settled() {
         still_filling,
         "15-viewport jump must require multi-frame budgeted overscan fill"
     );
-    assert!(
-        rt.present_layer_content(RetainedLayerId(1)).is_none(),
-        "intermediate budgeted-fill frame must take zero-penalty pass-through instead of capturing Eligible"
+    // `OverscanFill::Deferred` certifies currently mounted rows with `edge_pt == 0.0`.
+    let partial = rt
+        .present_layer_content(RetainedLayerId(1))
+        .expect("intermediate budgeted-fill frame must certify currently mounted rows");
+    assert_eq!(
+        partial.virtual_window.as_ref().expect("virtual_window certificate").edge_pt,
+        0.0,
+        "Deferred partial-overscan certificate must certify up to mounted bounds"
     );
     {
         let bridge = rt.core().paint.present.as_deref().unwrap();
@@ -352,10 +359,7 @@ fn large_jump_defers_rearm_across_multi_frame_budgeted_fill_until_settled() {
             bridge.wants_lazy_pose_arm(),
             "bounded same-gesture re-arm request must survive intermediate fill frames"
         );
-        assert_eq!(
-            bridge.plan_arm_single_layer(&bridge.latest_frame().unwrap(), [260, 220], 1, 1),
-            Err(PoseRejectReason::UnsupportedSubtree)
-        );
+        assert!(bridge.plan_arm_single_layer(&bridge.latest_frame().unwrap(), [260, 220], 1, 1).is_ok());
     }
 
     let mut fill_frames = 1usize;
@@ -814,6 +818,11 @@ fn fail_closed_rejects_multiple_nested_2d_eager_pinned_rebased_focused_and_mutat
         Env::new(true, 1.0),
     );
     settle_initial(&mut rt_rebased);
+    // Trailing `tail_omitted` alone keeps offset 0 eligible; scroll past 131,072 pt so
+    // leading `layout_origin > 0` triggers fail-closed rejection.
+    assert!(rt_rebased.present_layer_content(RetainedLayerId(17)).is_some());
+    rt_rebased.update(|_, tx| tx.scroll_to_instant_f64("sc-huge", 0.0, 156_000.0));
+    settle_initial(&mut rt_rebased);
     assert_blocks_arm(
         &rt_rebased,
         RetainedLayerId(17),
@@ -963,23 +972,23 @@ fn scrollport_scoped_virtual_window_cert_survives_sibling_commit_and_catches_chi
 
     // 2. Equal-sized mounted child row edit (same height & row count) MUST invalidate!
     let armed1 = rt.core().paint.present.as_deref().unwrap().armed_pose_layer().expect("armed1").clone();
-    rt.update(|s, _| s.row0_alt = true);
+    rt.update(|s, tx| { s.row0_alt = true; tx.instant(); });
     let _ = rt.frame(1.0 / 60.0);
     assert_eq!(rt.core().verify_armed_virtual_window_live(&armed1, None), Err(PoseRejectReason::GenerationMismatch));
 
     // 3. Ancestor opacity/clip change wrapping the scrollport MUST invalidate!
     arm_bridge_direct(&mut rt, [240, 210]);
     let armed2 = rt.core().paint.present.as_deref().unwrap().armed_pose_layer().expect("armed2").clone();
-    rt.update(|s, _| s.wrap_opacity = 0.85);
+    rt.update(|s, tx| { s.wrap_opacity = 0.85; tx.instant(); });
     let _ = rt.frame(1.0 / 60.0);
     assert_eq!(rt.core().verify_armed_virtual_window_live(&armed2, None), Err(PoseRejectReason::GenerationMismatch));
 
     // 4. Real virtual-list row count mutation MUST invalidate!
-    rt.update(|s, _| s.wrap_opacity = 1.0);
+    rt.update(|s, tx| { s.wrap_opacity = 1.0; tx.instant(); });
     let _ = rt.frame(1.0 / 60.0);
     arm_bridge_direct(&mut rt, [240, 210]);
     let armed3 = rt.core().paint.present.as_deref().unwrap().armed_pose_layer().expect("armed3").clone();
-    rt.update(|s, _| s.rows += 20);
+    rt.update(|s, tx| { s.rows += 20; tx.instant(); });
     let _ = rt.frame(1.0 / 60.0);
     assert_eq!(rt.core().verify_armed_virtual_window_live(&armed3, None), Err(PoseRejectReason::GenerationMismatch));
 }

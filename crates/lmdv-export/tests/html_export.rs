@@ -59,6 +59,22 @@ fn first_png(html: &str) -> Vec<u8> {
     base64::engine::general_purpose::STANDARD.decode(&html[start..end]).expect("valid base64")
 }
 
+/// Text inside an HTML fragment without its tags, so syntax-highlight token
+/// spans do not hide the source a fallback keeps.
+fn visible_text(fragment: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in fragment.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    text
+}
+
 #[test]
 fn fixture_is_self_contained_semantic_and_deterministic() {
     let source = fixture("test-features.md");
@@ -442,7 +458,12 @@ fn diagrams_fall_back_to_their_source() {
     let html = exported.to_html().unwrap();
     assert!(html.contains("<figure class=\"diagram diagram-source\">"));
     assert!(html.contains("<pre><code class=\"language-mermaid\">"));
-    assert!(html.contains("flowchart LR"));
+    let fallback = html
+        .split("<figure class=\"diagram diagram-source\">")
+        .nth(1)
+        .and_then(|rest| rest.split("</figure>").next())
+        .expect("a diagram source fallback");
+    assert!(visible_text(fallback).contains("flowchart LR"));
     assert!(exported.warnings.iter().any(|warning| warning.kind == ExportWarningKind::DiagramFallback));
 }
 

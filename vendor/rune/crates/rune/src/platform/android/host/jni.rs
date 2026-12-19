@@ -10,7 +10,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 
-use jni_sys::{
+use rune_core::android_ffi::{
     JNI_ERR, JNI_FALSE, JNI_OK, JNI_TRUE, JNI_VERSION_1_6, JNIEnv, JavaVM, jboolean, jclass,
     jfloat, jint, jintArray, jlong, jobject, jstring,
 };
@@ -65,6 +65,7 @@ pub unsafe fn jni_on_load(vm: *mut c_void, entry: fn()) -> i32 {
             jni_method(c"nativeTextScale", c"(F)V", native_text_scale as *const () as *mut c_void),
             jni_method(c"nativeSetLocales", c"(Ljava/lang/String;)V", native_set_locales as *const () as *mut c_void),
             jni_method(c"nativeNetworkStatus", c"(ZZZI)V", super::emit::native_network_status as *const () as *mut c_void),
+            jni_method(c"nativeNetworkPathChanged", c"()V", super::emit::native_network_path_changed as *const () as *mut c_void),
             jni_method(c"nativeSetHourCycle", c"(Z)V", native_set_hour_cycle as *const () as *mut c_void),
             jni_method(c"nativeStart", c"()V", native_start as *const () as *mut c_void),
             jni_method(c"nativeResume", c"()V", native_resume as *const () as *mut c_void),
@@ -226,14 +227,14 @@ unsafe extern "system" fn native_init(
         });
         if let Some(entry) = APP_ENTRY.get() { entry(); }
         crate::app::saved_state::clear_pending();
-        let (pending_exclude_from_capture, pending_translucent, pending_back_intercept, should_settle) = HOST.with(|slot| {
+        let (pending_exclude_from_capture, pending_translucent, pending_back_intercept, pending_color_scheme, should_settle) = HOST.with(|slot| {
             let mut borrow = slot.borrow_mut();
             let Some(host) = borrow.as_mut() else {
-                return (None, None, None, false);
+                return (None, None, None, None, false);
             };
             host.stack.pump();
             super::inspect::maybe_bind_host(host);
-            (host.take_exclude_from_capture_sync(env), host.take_surface_translucent_sync(env), host.take_back_gesture_intercept_sync(env), host.has_initial)
+            (host.take_exclude_from_capture_sync(env), host.take_surface_translucent_sync(env), host.take_back_gesture_intercept_sync(env), host.take_color_scheme_sync(env), host.has_initial)
         });
         if should_settle {
             crate::open_url::incoming::settle();
@@ -246,6 +247,7 @@ unsafe extern "system" fn native_init(
         unsafe {
             super::apply_bool_sync(env, pending_translucent);
             super::apply_bool_sync(env, pending_back_intercept);
+            super::apply_int_sync(env, pending_color_scheme);
         }
     })
 }
@@ -256,7 +258,7 @@ unsafe extern "system" fn native_surface_created(
     jni_guard(JNI_FALSE, || {
         if surface.is_null() { return JNI_FALSE; }
         // SAFETY: `env` and `surface` are valid JNI handles for `android.view.Surface`.
-        let win = unsafe { ndk_sys::ANativeWindow_fromSurface(env, surface) };
+        let win = unsafe { rune_core::android_ffi::ANativeWindow_fromSurface(env, surface) };
         if win.is_null() {
             let msg = "ANativeWindow_fromSurface returned null";
             eprintln!("rune: {msg}");
@@ -348,7 +350,7 @@ unsafe extern "system" fn native_display_features(
                     let count = (len as usize).min(MAX_PACKED_INTS);
                     let mut buf = vec![0i32; count];
                     if let Some(get_region) = (**env).GetIntArrayRegion {
-                        get_region(env, packed, 0, count as jni_sys::jsize, buf.as_mut_ptr());
+                        get_region(env, packed, 0, count as rune_core::android_ffi::jsize, buf.as_mut_ptr());
                         if jni_clear_exception(env) {
                             return;
                         }
@@ -657,6 +659,7 @@ unsafe extern "system" fn native_reattach(
         let mut pending_exclude_from_capture = None;
         let mut pending_translucent = None;
         let mut pending_back_intercept = None;
+        let mut pending_color_scheme = None;
         let reattached = HOST.with(|slot| {
             let mut borrow = slot.borrow_mut();
             let Some(host) = borrow.as_mut() else {
@@ -671,10 +674,7 @@ unsafe extern "system" fn native_reattach(
             let Some(bound) = incoming.take() else {
                 return false;
             };
-            host.surface_translucent = false;
-            host.exclude_from_capture = false;
-            host.pointer_icon = crate::platform::android::touch::POINTER_ICON_ARROW;
-            host.back_gesture_intercept = false;
+            host.reset_view_state_for_reattach();
             {
                 let mut guard = host.bridge.lock().unwrap_or_else(|e| e.into_inner());
                 stale_bridge = guard.replace(bound);
@@ -690,6 +690,7 @@ unsafe extern "system" fn native_reattach(
             pending_exclude_from_capture = host.take_exclude_from_capture_sync(env);
             pending_translucent = host.take_surface_translucent_sync(env);
             pending_back_intercept = host.take_back_gesture_intercept_sync(env);
+            pending_color_scheme = host.take_color_scheme_sync(env);
             true
         });
         if let Some(unused) = incoming {
@@ -712,6 +713,7 @@ unsafe extern "system" fn native_reattach(
         unsafe {
             super::apply_bool_sync(env, pending_translucent);
             super::apply_bool_sync(env, pending_back_intercept);
+            super::apply_int_sync(env, pending_color_scheme);
         }
         if reattached { JNI_TRUE } else { JNI_FALSE }
     })

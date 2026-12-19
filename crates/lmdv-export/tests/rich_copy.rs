@@ -54,6 +54,22 @@ fn rich(markdown: &str, opts: &ExportOptions, rich_opts: &RichOptions, assets: &
     export_rich_html(&doc, rich_opts)
 }
 
+/// Text inside an HTML fragment without its tags, so syntax-highlight spans do
+/// not hide the source a fallback keeps.
+fn visible_text(fragment: &str) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in fragment.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    text
+}
+
 #[test]
 fn the_fixture_is_one_inline_styled_fragment() {
     let source = fixture("test-features.md");
@@ -218,9 +234,9 @@ fn images_are_embedded_and_mermaid_falls_back_to_its_source() {
 
     let source = rich(markdown, &ExportOptions::default(), &RichOptions::default(), &NoAssets);
     assert!(source.contains(">mermaid</td>"), "the diagram source keeps its language label");
-    if !source.contains("graph TD") || !source.contains("A --&gt; B") {
-        panic!("{source}");
-    }
+    let visible = visible_text(&source);
+    assert!(visible.contains("graph TD"), "{source}");
+    assert!(visible.contains("A --&gt; B"), "{source}");
     assert!(!source.contains("<img"), "no picture and no SVG");
 }
 

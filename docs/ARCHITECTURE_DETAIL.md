@@ -7,7 +7,7 @@ summary is in `PLAN.md`; the subagent contract is in `AGENTS.md`; the risk regis
 
 **Implementation drift (v0.16.0):** where this file disagrees with the current checkout, `ARCHITECTURE.md`,
 `DECISIONS.md`, `FEATURE_PARITY.md`, `STATUS.md` and the code win. Since this snapshot: local Rune patches
-are retired (pin `f968704`); inline math uses upstream `InlineImage`; multi-caret is upstream `TextEdit`;
+are retired (pin `efca0b55`); inline math uses upstream `InlineImage`; multi-caret is upstream `TextEdit`;
 Linux spellcheck shipped with field-menu suggestions; and lmdv draws its own 32 pt titlebar on Linux,
 Windows and macOS (ADR-030; `RUNE_LINUX_FRAME=0` keeps the native Linux frame). Earlier sections describe
 the original design plan; §6.6, §6.7 and Appendix B are updated below to the current behavior.
@@ -90,6 +90,10 @@ These are facts from the pinned source, not README claims.
 
 ### 1.1 The Rune patch set
 
+**Implementation drift:** all local patches are retired (see the top of this file and `DECISIONS.md`);
+`vendor/rune/patches/` is empty and `scripts/apply-rune-patches.sh --check` is a clean no-op. The table
+below is the original plan snapshot.
+
 Keep patches in `vendor/rune/patches/` as numbered `.patch` files plus `UPSTREAM.md`. Re-apply with
 `scripts/vendor-rune.sh` and `scripts/apply-rune-patches.sh`.
 
@@ -100,16 +104,10 @@ Keep patches in `vendor/rune/patches/` as numbered `.patch` files plus `UPSTREAM
 | `0004-window-theme.patch` (optional) | `WindowHandle::set_theme(Theme)` to match the app theme on the native frame where winit supports it. | Native frame follows light/dark choice; not a release gate. |
 | `0005-linux-frame.patch` (deferred) | Interactive edge resize and optional client-side frame. | Only if the native frame is judged unacceptable; never blocks parity. |
 
-The root workspace must repeat Rune's `[patch.crates-io]` entries; a dependency's patches do not apply
-to the dependent workspace:
-
-```toml
-[patch.crates-io]
-wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
-winit = { path = "vendor/rune/vendor/winit" }
-parley_engine = { path = "vendor/rune/vendor/parley_engine" }
-accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
-```
+At the current pin (`efca0b55`) Rune retired its forked `vendor/` tree; the root workspace has **no
+`[patch.crates-io]`** and `scripts/check-vendor.sh` verifies the pin and that no `vendor/rune/vendor/`
+reference returns. The original plan repeated Rune's vendor entries because a dependency's patches did
+not apply to the dependent workspace, but that tree is gone.
 
 ---
 
@@ -117,7 +115,7 @@ accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
 
 ```
 lmdv-rs/
-  Cargo.toml                     # workspace; lints; [patch.crates-io]; no members from vendor/
+  Cargo.toml                     # workspace; lints; no [patch.crates-io]; no members from vendor/
   rust-toolchain.toml            # 1.99.1
   rustfmt.toml
   clippy.toml
@@ -1096,11 +1094,14 @@ draw the broken-image glyph + alt exactly like Rune's Markdown. `picture` choose
   rendered range; map it through the block's `SourceMap`; set `TextEdit` caret/selection and switch to edit
   mode if the tab is already editing. If Rune does not deliver the double-click selection reliably, add the
   `0003-text-hit.patch`.
-- Scroll spy: each heading wrapper gets `on_layout` writing its y into `TabView`/window scratch; the article
-  viewport's `on_scroll_offset` computes the active heading at the activation line (90 pt, sliding to the
-  bottom over the last viewport). If the active heading changes, mutate state (one rebuild); otherwise
-  `tx.live_only()`. Cache y values in a `Vec<f32>` keyed by heading index; do not read all `Cx::layout`
-  every frame.
+- Scroll spy: the reader measures unscrolled heading, table and footnote rects once per view build with
+  `Cx::layout` and stores them in document space relative to the article viewport. `WindowState::poll` runs
+  `refresh_reader_derived` every frame to subtract the scroll offset for heading tops, the viewport anchor,
+  the section line and the progress hairline's `Live<f32>` width, so scrolling re-runs no view. The active
+  heading at the activation line (90 pt, sliding to the bottom over the last viewport) is derived from those
+  tops; a discrete active-heading change still requests a rebuild for the outline reveal and section line.
+  The focus-ring check uses `Cx::window_layout_with`'s bool projection; the reading block refreshes once
+  after the scroll idle.
 - Anchors: `Heading.id` is the source of truth. `#id` links resolve through a `HashMap<String, usize>` in
   `MdDoc`. A link to a heading calls `scroll_key_to("h{i}", 0)` and flashes the heading via a short
   `TextHighlight`/live color.
@@ -1794,7 +1795,7 @@ Do not touch: shared files, other crates, vendor/rune except the assigned patch,
 vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev `f968704`; no webview; Linux primary; Windows compile-checked with core runtime user-confirmed; macOS compile-checked only; no CARGO_TARGET_DIR.
+- Rune pinned rev `efca0b55`; no webview; Linux primary; Windows compile-checked with core runtime user-confirmed; macOS compile-checked only; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.
 - Keep the public API exactly as frozen; if it must change, stop and report.

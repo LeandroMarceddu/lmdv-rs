@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::window_hit_regions;
 use crate::overlay::{Overlay, OverlayOptions, OverlaySpec, Presence};
-use crate::tooling::AppSpec;
+use crate::app::AppSpec;
 use crate::{Cx, El, OverlayInput};
 
 #[derive(Clone, Copy, Default)]
@@ -252,7 +252,7 @@ fn zoomed_window_hit_regions_round_outward_for_wayland_and_x11_surfaces() {
         ],
     );
 
-    #[cfg(x11)]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")), feature = "x11"))]
     {
         let x11_1x: Vec<(i16, i16, u16, u16)> = z125
             .iter()
@@ -288,6 +288,10 @@ impl<T: 'static> crate::overlay::OverlayApp for TestOverlayApp<'_, T> {
     fn run_setup(&mut self, _waker: crate::runtime::Waker) {}
     fn notify_availability(&mut self, _availability: crate::overlay::Availability) -> bool { false }
     fn notify_outside_press(&mut self, _button: crate::PointerButton) -> bool { false }
+    fn has_on_displays(&self) -> bool { false }
+    fn notify_displays(&mut self, _event: &crate::DisplayEvent, _displays: &[crate::Display]) -> bool { false }
+    fn has_on_active_space(&self) -> bool { false }
+    fn notify_active_space(&mut self) -> bool { false }
     fn drain_updates(&mut self) -> (bool, bool) { (false, false) }
     fn close_updates(&mut self) {}
     fn take_after_hidden(&mut self) -> bool { false }
@@ -301,7 +305,7 @@ impl<T: 'static> crate::overlay::OverlayApp for TestOverlayApp<'_, T> {
     fn deliver_after_committed(&mut self, _id: u64, _outcome: crate::CommittedOutcome) -> bool { false }
     fn cancel_all_after_committed(&mut self) -> bool { false }
     fn has_compositor(&self) -> bool { false }
-    fn compositor_features(&self) -> wgpu::Features { wgpu::Features::empty() }
+    fn compositor_features(&self) -> rune_gpu::Features { rune_gpu::Features::empty() }
     fn compositor_animating(&self) -> bool { false }
     fn render_compositor(&mut self, _args: crate::overlay::frame::OverlayRenderArgs<'_>) -> bool { false }
     fn release_compositor_gpu(&mut self) {}
@@ -309,10 +313,7 @@ impl<T: 'static> crate::overlay::OverlayApp for TestOverlayApp<'_, T> {
     fn apply_scene(&mut self, name: &str) -> Result<(), String> { Err(format!("no scene {name:?}; scenes: ")) }
     fn has_updates(&self) -> bool { false }
     fn has_pending_callbacks(&self) -> bool { false }
-    fn compositor_summary(&mut self, _device: &wgpu::Device) -> Option<String> { None }
-    fn new_gate(&mut self, hz: f64) -> crate::motion_gate::Sampler { crate::motion_gate::Sampler::new(&mut *self.0, hz) }
-    fn gate_before(&mut self, gate: &mut crate::motion_gate::Sampler) { gate.before(&mut *self.0); }
-    fn gate_frame(&mut self, gate: &mut crate::motion_gate::Sampler, awake: bool) { gate.frame(&mut *self.0, awake); }
+    fn compositor_summary(&mut self, _device: &rune_gpu::Device) -> Option<String> { None }
 }
 
 fn assert_point_near(actual: Option<(f32, f32)>, expected: (f32, f32), label: &str) {
@@ -746,7 +747,7 @@ fn overlay_whole_window_modal_preserves_native_input_regions_while_normal_overla
                 .filter_map(crate::platform::layer_shell::wayland_input_rect)
                 .collect();
             assert_eq!(wayland, vec![[0, 0, 400, 300]]);
-            #[cfg(x11)]
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")), feature = "x11"))]
             {
                 let x11: Vec<(i16, i16, u16, u16)> = while_open
                     .iter()

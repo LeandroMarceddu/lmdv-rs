@@ -378,7 +378,7 @@ fn editor_width_sweep_reversal_and_insert_transfer_owned_paragraphs_in_place() {
         assert_eq!(
             std::rc::Rc::as_ptr(&pl.paragraphs[0].layout),
             row0_ptr,
-            "width {w} must transfer row 0 Rc<Layout<Ink>> in place"
+            "width {w} must transfer row 0 Rc<BrokenParagraph> in place"
         );
         if w == 320.0 {
             assert!(pl.paragraphs[0].layout.len() > lines_760, "row 0 must wrap at 320pt");
@@ -397,7 +397,7 @@ fn editor_width_sweep_reversal_and_insert_transfer_owned_paragraphs_in_place() {
     let crate::text::TextLayout::Paragraphs(pl) = n.text_layout().expect("editor layout") else {
         panic!("expected ParagraphLayout");
     };
-    assert_eq!(pl.paragraphs[0].end as usize, lines[0].len() + 1, "insert(\"q\") must extend row 0");
+    assert_eq!(pl.paragraph(0).unwrap().end as usize, lines[0].len() + 1, "insert(\"q\") must extend row 0");
     assert_eq!(
         std::rc::Rc::as_ptr(&pl.paragraphs[1].layout),
         row1_ptr,
@@ -696,9 +696,9 @@ fn live_size_probe_at_unchanged_final_width_restores_exact_width_and_alignment()
         assert_eq!(rt.paint_keep_mismatches(), 0);
         let expected_w = Some(320.0 + crate::runtime::commit::text_layout::FIT_SLACK);
         for (key, expected_align) in [
-            ("live_center", parley::Alignment::Center),
-            ("live_end", parley::Alignment::End),
-            ("live_grid_center", parley::Alignment::Center),
+            ("live_center", crate::text::Alignment::Center),
+            ("live_end", crate::text::Alignment::End),
+            ("live_grid_center", crate::text::Alignment::Center),
         ] {
             let n = rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap();
             assert_eq!(n.local.w, 320.0, "{key}: final width must stay 320pt at side_w={sw}");
@@ -740,4 +740,93 @@ fn live_size_probe_at_unchanged_final_width_restores_exact_width_and_alignment()
             .unwrap();
         assert!(e_off > c_off, "Align::End offset ({e_off}) must exceed Align::Center offset ({c_off})");
     }
+}
+
+#[test]
+fn flex_row_min_content_probe_typing_skips_rebreak_and_preserves_auto_min_size() {
+    const INTER: &[u8] = include_bytes!("../../../../assets/Inter-Regular.ttf");
+    struct App {
+        edit: crate::TextEdit,
+        narrow: crate::TextEdit,
+    }
+    fn view(s: &App, _: &mut Cx<App>) -> El {
+        let st = TextStyle::new(14.0, 400.0).lh(20.0);
+        crate::col()
+            .w_full()
+            .child(
+                crate::row().w_full().child(
+                    crate::text_input(&s.edit, st)
+                        .key("editor")
+                        .grow(1.0)
+                        .on_edit(|s: &mut App| &mut s.edit),
+                ),
+            )
+            .child(
+                crate::row().w(120.0).child(
+                    crate::text_input(&s.narrow, st)
+                        .key("narrow")
+                        .grow(1.0)
+                        .on_edit(|s: &mut App| &mut s.narrow),
+                ),
+            )
+    }
+    let seed =
+        "In the morning everyone went to the park to watch a game and have some tea. ".repeat(360);
+    let mut edit = crate::TextEdit::new(seed.clone());
+    edit.focused = true;
+    edit.set_caret(seed.len());
+    let long_word = format!("{} tail", "W".repeat(320));
+    let narrow = crate::TextEdit::new(long_word.clone());
+    let mut rt = Runtime::with_text(
+        App { edit, narrow },
+        view,
+        (440.0, 956.0),
+        Env::new(true, 1.0),
+        crate::text::TextSystem::new(&[INTER], ("Inter", "Inter")),
+    );
+    rt.frame(0.0);
+    rt.update(|s, _| s.edit.insert("a"));
+    rt.frame(1.0 / 60.0);
+    let rebroken0 = rt.core().text.rebroken;
+    for (step, ch) in ["b", "c", "d", "e", " ", "f", "g", "h"]
+        .into_iter()
+        .enumerate()
+    {
+        rt.update(|s, _| s.edit.insert(ch));
+        rt.frame((step + 2) as f64 / 60.0);
+    }
+    assert_eq!(
+        rt.core().text.rebroken,
+        rebroken0,
+        "warm flex-row edits must reuse the predicted definite layout with 0 width-0 rebreaks",
+    );
+    let final_text = format!("{seed}abcde fgh");
+    let mut cold = Runtime::with_text(
+        App {
+            edit: crate::TextEdit::new(final_text),
+            narrow: crate::TextEdit::new(long_word),
+        },
+        view,
+        (440.0, 956.0),
+        Env::new(true, 1.0),
+        crate::text::TextSystem::new(&[INTER], ("Inter", "Inter")),
+    );
+    cold.frame(0.0);
+    let find_rect = |r: &Runtime<App>, k: &str| {
+        let n = r
+            .core()
+            .tree
+            .nodes
+            .iter()
+            .find(|n| n.key.as_deref() == Some(k))
+            .unwrap();
+        (n.local.w, n.local.h)
+    };
+    assert_eq!(find_rect(&rt, "editor"), find_rect(&cold, "editor"));
+    let narrow_rect = find_rect(&rt, "narrow");
+    assert_eq!(narrow_rect, find_rect(&cold, "narrow"));
+    assert!(
+        narrow_rect.0 > 120.0,
+        "automatic min-content width must still expand for long unbroken word"
+    );
 }

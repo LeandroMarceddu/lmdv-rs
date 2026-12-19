@@ -1401,7 +1401,7 @@ fn tree_a11y(state: WindowState) -> serde_json::Value {
     let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(false, 2.0));
     runtime.frame(0.0);
     runtime.frame(1.0 / 60.0);
-    runtime.accessibility_json()
+    crate::test_support::a11y_json(&runtime)
 }
 
 #[test]

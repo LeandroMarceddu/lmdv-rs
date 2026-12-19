@@ -26,7 +26,7 @@ fn has_child<S: 'static>(rt: &rune::Runtime<S>, parent_key: &str, child_key: &st
     rt.elements().into_iter().any(|e| e.key.as_deref() == Some(child_key) && e.path.contains(&needle))
 }
 
-fn find_a11y<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_a11y<'a>(v: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
     if v["key"] == key {
         return Some(v);
     }
@@ -426,7 +426,7 @@ fn shrink_then_scroll_intrinsic_widths_lazy_over_band_past_does_not_double_shrin
         let _ = s.tick;
         let k = Kit::neutral(true);
         let slots: Vec<TabSlot<'static>> = (0..COUNT)
-            .map(|i| TabSlot { id: format!("t{i}").into(), pinned: false, two_line: false, keep: false })
+            .map(|i| TabSlot::new(format!("t{i}")))
             .collect();
         let strip = TabStrip::new("lazy-strip", TabOrientation::Horizontal)
             .overflow(TabOverflow::ShrinkThenScroll {

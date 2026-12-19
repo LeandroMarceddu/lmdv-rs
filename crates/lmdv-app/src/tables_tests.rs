@@ -3,7 +3,7 @@
 
 use lmdv_core::DocumentId;
 use lmdv_render::{TableCell, TableRef};
-use rune::{ElementInfo, Tx};
+use rune::{ElementInfo, Tx, WheelEvent};
 use rune_kit::SortDir;
 use tempfile::TempDir;
 
@@ -903,7 +903,7 @@ fn the_preview_announces_its_region_keys_filter_and_sort_state() {
     crate::table_ui::scene_table_preview(&mut state);
     let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 2.0));
     runtime.frame(0.0);
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
 
     // A-13: the region label is the full key list, read once.
     let region = a11y(&tree, "table-preview-scroll").expect("the scroll region");
@@ -1009,7 +1009,7 @@ fn the_preview_scroll_bars_stay_pinned_while_the_grid_scrolls() {
     assert_ne!(find_after("table-preview-head-7").rect, column_before, "the grid moved behind the pinned bars");
 
     // The bars are chrome: they never enter the accessibility tree.
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     assert!(a11y(&tree, "scroll-bar-x").is_none(), "the scroll bar track is a11y-hidden");
 }
 
@@ -1093,14 +1093,25 @@ fn scroll_2000_blocks_bench() {
 /// `docs/TESTING.md`. Here the tree is warmed first and every sample is timed
 /// on `CLOCK_THREAD_CPUTIME_ID` (Rune's `thread_cpu_mark`/`thread_cpu_since`,
 /// the clock `thread_cpu_ms` uses under `frame-profile`, which lmdv does not
-/// enable). `Runtime::stats.commits` proves whether the view rebuilt:
+/// enable). `Runtime::stats.commits` counts view commits honestly:
 ///
-/// * the wheel-tick frame runs `article_wheel`, which mutates reading state
-///   (`note_scroll`) and starts a glide, so Rune re-runs the view; it is a
-///   state-changing frame, not the incremental path;
+/// * the reader measures its unscrolled document layout once per view build
+///   with `Cx::layout`; `WindowState::poll` runs `refresh_reader_derived` every
+///   frame to subtract the current scroll offset from those measurements for
+///   headings, tables, footnotes, the reading anchor, section line and the
+///   live progress hairline. Ordinary scrolling therefore asks for no view
+///   rebuild on either the wheel-tick or glide frames;
+/// * the wheel-tick frame runs `article_wheel`, which keeps its target
+///   bookkeeping and forwards the notch through Rune's native path
+///   (`Tx::forward_wheel_with`, `keep_handler(true)`). An ordinary notch
+///   returns `true` with `Tx::live_only()` unless it released a heading pin or
+///   cancelled a landing; the one expected commit in this phase is the
+///   hairline mounting as the page first leaves the top (R-03's rare show);
 /// * the glide-only frame follows a wheel with no further input. The scroll
-///   offset moves as a runtime live value, so no app state changes and the
-///   view is not rebuilt — this is the incremental scroll frame.
+///   offset moves as a runtime live value, so the handler requests no commit
+///   and no scroll frame rebuilds the view. The panes are closed so the
+///   outline's scroll-spy reveal (O-03, a discrete per-heading commit when it
+///   is open) is not part of the reader's scroll cost.
 ///
 /// Headless timing excludes GPU upload and presentation from both.
 #[test]
@@ -1114,7 +1125,13 @@ fn scroll_incremental_2000_blocks_bench() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
     state.open_synthetic("2k blocks", &source);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
     let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 2.0));
+    runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
 
     // Build the retained tree, hover the article, then settle timers/animations
     // so no first-frame work lands in a sample. Release check_live_only so a
@@ -1129,25 +1146,34 @@ fn scroll_incremental_2000_blocks_bench() {
 
     println!(
         "scroll methodology: thread CPU per frame (CLOCK_THREAD_CPUTIME_ID via \
-         rune::thread_cpu_mark/since), view rebuilds counted via Runtime::stats.commits; \
-         headless, so GPU upload and presentation are excluded"
+         rune::thread_cpu_mark/since); wheel notches go through article_wheel and Rune's \
+         native forwarded notch path (ordinary notches ask for Tx::live_only); \
+         Runtime::stats.commits counts view commits while the reader's unscrolled layout \
+         is derived in poll without rebuilding the view; panes closed, headless, so GPU \
+         upload and presentation are excluded"
     );
 
-    // Phase A: a wheel notch per frame. The handler mutates reading state, so
-    // these frames re-run the view — they are the state-changing upper bound.
+    // Phase A: a wheel notch per frame through the article's on_wheel handler.
+    // The handler forwards each notch natively and asks for live-only on
+    // ordinary notches; the scroll-invariant reader should commit no view
+    // build, apart from at most the one rare hairline-show frame as the first
+    // notch leaves the top.
     const FRAMES: usize = 120;
     let mut wheel_samples = Vec::with_capacity(FRAMES);
-    let mut wheel_rebuilds = 0usize;
+    let mut wheel_commit_frames = 0usize;
+    let mut wheel_commits = 0u64;
     let mut max_offset = start_offset;
     for index in 0..FRAMES {
         let dy = if index < FRAMES / 2 { -120.0 } else { 120.0 };
         let commits = runtime.stats.commits;
         let mark = rune::thread_cpu_mark().expect("a thread CPU clock on Linux");
-        runtime.wheel(320.0, 400.0, dy);
+        runtime.wheel_event(WheelEvent::new(0.0, dy).at(320.0, 400.0).notch(true));
         runtime.frame(1.0 / 60.0);
         let cpu = rune::thread_cpu_since(mark).expect("a thread CPU clock on Linux") / 1e6;
-        if runtime.stats.commits != commits {
-            wheel_rebuilds += 1;
+        let delta = runtime.stats.commits - commits;
+        if delta > 0 {
+            wheel_commit_frames += 1;
+            wheel_commits += delta;
         }
         wheel_samples.push(cpu);
         max_offset = max_offset.max(runtime.state.reading.scroll.get().offset);
@@ -1157,30 +1183,55 @@ fn scroll_incremental_2000_blocks_bench() {
         "the wheel actually scrolled the article: {start_offset} -> {max_offset}"
     );
     report_bench("wheel tick + frame, 2k blocks (thread CPU)", &mut wheel_samples, 8.0);
-    println!("wheel-tick frames that rebuilt the view: {wheel_rebuilds}/{FRAMES}");
+    println!(
+        "wheel-tick frames with a view commit (Runtime::stats.commits): {wheel_commit_frames}/{FRAMES} \
+         (total commits: {wheel_commits})"
+    );
+    assert!(
+        wheel_commit_frames <= 1,
+        "wheel ticks must not rebuild the reader view; {wheel_commit_frames}/{FRAMES} committed \
+         ({wheel_commits} commits; only the hairline's first show from the top is expected)"
+    );
 
-    // Phase B: one wheel, then frames with no further app state change. The
-    // glide's scroll offset is a runtime live value, so these are the true
-    // incremental scroll frames. Alternate direction so the glide never parks
-    // at an edge; only frames after the handler are timed.
+    // Phase B: one wheel, then frames with no further input. The glide's scroll
+    // offset is a runtime live value, so the handler requests no commit and the
+    // scroll-invariant reader refreshes its derived state without a view
+    // rebuild: 0 commits expected on every glide frame. Alternate direction so
+    // the glide never parks at an edge; only frames after the handler are
+    // timed.
     const GLIDE: usize = 16;
     const CYCLES: usize = 8;
     let mut glide_samples = Vec::with_capacity(GLIDE * CYCLES);
-    let mut glide_rebuilds = 0usize;
+    let mut glide_commit_frames = 0usize;
+    let mut glide_commits = 0u64;
     for cycle in 0..CYCLES {
-        runtime.wheel(320.0, 400.0, if cycle % 2 == 0 { -120.0 } else { 120.0 });
+        let dy = if cycle % 2 == 0 { -120.0 } else { 120.0 };
+        runtime.wheel_event(WheelEvent::new(0.0, dy).at(320.0, 400.0).notch(true));
         runtime.frame(1.0 / 60.0); // dispatch the handler; not measured
         for _ in 0..GLIDE {
             let commits = runtime.stats.commits;
             let mark = rune::thread_cpu_mark().expect("a thread CPU clock on Linux");
             runtime.frame(1.0 / 60.0);
             let cpu = rune::thread_cpu_since(mark).expect("a thread CPU clock on Linux") / 1e6;
-            if runtime.stats.commits != commits {
-                glide_rebuilds += 1;
+            let delta = runtime.stats.commits - commits;
+            if delta > 0 {
+                glide_commit_frames += 1;
+                glide_commits += delta;
             }
             glide_samples.push(cpu);
         }
     }
     report_bench("glide-only scroll frame, 2k blocks (thread CPU)", &mut glide_samples, 8.0);
-    println!("glide-only frames that rebuilt the view: {glide_rebuilds}/{}", glide_samples.len());
+    println!(
+        "glide-only frames with a view commit (Runtime::stats.commits): {glide_commit_frames}/{} \
+         (total commits: {glide_commits})",
+        glide_samples.len()
+    );
+    assert_eq!(
+        glide_commit_frames,
+        0,
+        "glide frames must not rebuild the reader view ({} commits on {} frames)",
+        glide_commits,
+        glide_samples.len()
+    );
 }

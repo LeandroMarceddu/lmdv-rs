@@ -6,24 +6,38 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use objc2::{
-    MainThreadMarker,
-    msg_send,
-    rc::Retained,
-    runtime::{AnyClass, AnyObject, Bool},
-};
+use rune_objc::Retained;
+use rune_objc::quartz_core::CAMetalLayer;
 
 use super::LayerHost;
 use crate::render::KeptDraw;
-use crate::tooling::AppSpec;
+use crate::testing::MainThreadMarker;
+use crate::app::AppSpec;
 use crate::{Color, Cx, El, col};
 
-/// Polls Metal work to completion before and after presenting so tight test loops retire frames cleanly.
+/// Polls Metal work to completion before and after presenting inside an autorelease pool, and
+/// switches detached test layers to `PresentMode::AutoNoVsync` (`displaySyncEnabled = NO`) so tight
+/// off-screen loops retire drawables without stalling on an unattached display's vblank.
 fn draw_frame<S: 'static>(host: &mut LayerHost<S>) -> super::EmbedFrame {
-    let _ = host.core.gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    let frame = host.frame();
-    let _ = host.core.gpu.device.poll(wgpu::PollType::wait_indefinitely());
-    frame
+    rune_objc::autoreleasepool(|| {
+        let _ = host.core.gpu.device.poll(rune_gpu::PollType::wait_indefinitely());
+        if !host.core.gpu.is_lost() {
+            if let Some(attached) = &mut host.core.surface {
+                if attached.config.width > 0
+                    && attached.config.height > 0
+                    && attached.config.present_mode != rune_gpu::PresentMode::AutoNoVsync
+                {
+                    attached.config.present_mode = rune_gpu::PresentMode::AutoNoVsync;
+                    // Configure directly so `window::surface_generation` (and partial-redraw
+                    // priming state across GPU-loss recovery) stays intact.
+                    attached.surface.configure(&host.core.gpu.device, &attached.config);
+                }
+            }
+        }
+        let frame = host.frame();
+        let _ = host.core.gpu.device.poll(rune_gpu::PollType::wait_indefinitely());
+        frame
+    })
 }
 
 #[test]
@@ -34,13 +48,8 @@ fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur()
 fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur_on_main(
     _mtm: MainThreadMarker,
 ) {
-    // SAFETY: `CAMetalLayer` is a QuartzCore class whose `+new` returns a retained instance.
-    let layer: Retained<AnyObject> = unsafe { msg_send![AnyClass::get(c"CAMetalLayer").expect("QuartzCore"), new] };
-    let framebuffer_only = || -> bool {
-        // SAFETY: `layer` is a live `CAMetalLayer`; `framebufferOnly` returns `BOOL`.
-        let on: Bool = unsafe { msg_send![&*layer, framebufferOnly] };
-        on.as_bool()
-    };
+    let layer = CAMetalLayer::new();
+    let framebuffer_only = || -> bool { layer.framebuffer_only() };
     let view = |blur: &bool, _: &mut Cx<bool>| -> El {
         let root = col().size(120.0, 80.0);
         if *blur {
@@ -68,7 +77,7 @@ fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur_o
     assert!(framebuffer_only(), "initial LayerHost surface should keep framebufferOnly = YES");
     assert_eq!(
         host.core.surface.as_ref().expect("attached").config.usage,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
+        rune_gpu::TextureUsages::RENDER_ATTACHMENT,
     );
     assert!(draw_frame(&mut host).drew);
     assert!(framebuffer_only(), "plain frame should keep framebufferOnly = YES");
@@ -80,9 +89,9 @@ fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur_o
     let caps_usages = attached.surface.get_capabilities(&host.core.gpu.adapter).usages;
     assert_eq!(
         attached.config.usage,
-        wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | (caps_usages & wgpu::TextureUsages::TEXTURE_BINDING),
+        rune_gpu::TextureUsages::RENDER_ATTACHMENT
+            | rune_gpu::TextureUsages::COPY_SRC
+            | (caps_usages & rune_gpu::TextureUsages::TEXTURE_BINDING),
     );
     assert!(!framebuffer_only(), "backdrop_blur frame requires framebufferOnly = NO");
 
@@ -95,7 +104,7 @@ fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur_o
     assert!(draw_frame(&mut host).drew);
     assert_eq!(
         host.core.surface.as_ref().expect("attached").config.usage,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
+        rune_gpu::TextureUsages::RENDER_ATTACHMENT,
     );
     assert!(framebuffer_only(), "LayerHost should restore framebufferOnly = YES after idle cooldown");
 
@@ -117,15 +126,8 @@ fn layer_host_partial_redraw_preserves_framebuffer_only_and_resets_on_lifecycle_
         blur: bool,
     }
 
-    let make_layer = || -> Retained<AnyObject> {
-        // SAFETY: `CAMetalLayer` is a QuartzCore class whose `+new` returns a retained instance.
-        unsafe { msg_send![AnyClass::get(c"CAMetalLayer").expect("QuartzCore"), new] }
-    };
-    let fb_only = |layer: &AnyObject| -> bool {
-        // SAFETY: `layer` is a live `CAMetalLayer`; `framebufferOnly` returns `BOOL`.
-        let on: Bool = unsafe { msg_send![layer, framebufferOnly] };
-        on.as_bool()
-    };
+    let make_layer = CAMetalLayer::new;
+    let fb_only = |layer: &CAMetalLayer| -> bool { layer.framebuffer_only() };
     let view = |s: &Scene, _: &mut Cx<Scene>| -> El {
         let bg = Color { r: 0.08, g: 0.08, b: 0.1, a: 1.0 };
         let caret = crate::el()
@@ -251,13 +253,8 @@ fn layer_host_recovers_from_simulated_gpu_loss_across_resize_and_partial_redraw(
 fn layer_host_recovers_from_simulated_gpu_loss_across_resize_and_partial_redraw_on_main(
     _mtm: MainThreadMarker,
 ) {
-    // SAFETY: `CAMetalLayer` is a QuartzCore class whose `+new` returns a retained instance.
-    let layer: Retained<AnyObject> = unsafe { msg_send![AnyClass::get(c"CAMetalLayer").expect("QuartzCore"), new] };
-    let fb_only = || -> bool {
-        // SAFETY: `layer` is a live `CAMetalLayer`; `framebufferOnly` returns `BOOL`.
-        let on: Bool = unsafe { msg_send![&*layer, framebufferOnly] };
-        on.as_bool()
-    };
+    let layer = CAMetalLayer::new();
+    let fb_only = || -> bool { layer.framebuffer_only() };
     let view = |caret_on: &bool, _: &mut Cx<bool>| -> El {
         let bg = Color { r: 0.08, g: 0.08, b: 0.1, a: 1.0 };
         let caret = crate::el()
@@ -293,7 +290,7 @@ fn layer_host_recovers_from_simulated_gpu_loss_across_resize_and_partial_redraw_
     // 1. Live candidate-configure refusal must keep attached.config at its last live size while
     // recording the pending resize for subsequent recovery.
     let prev_format = host.core.surface.as_ref().expect("attached").config.format;
-    host.core.surface.as_mut().expect("attached").config.format = wgpu::TextureFormat::Bc1RgbaUnorm;
+    host.core.surface.as_mut().expect("attached").config.format = rune_gpu::TextureFormat::Bc1RgbaUnorm;
     host.resize((300.0, 240.0), 1.0);
     host.core.surface.as_mut().expect("attached").config.format = prev_format;
     assert!(!host.core.gpu.is_lost(), "validation refusal must exercise candidate-configure path without losing GPU");

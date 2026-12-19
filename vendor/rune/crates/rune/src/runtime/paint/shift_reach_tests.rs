@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::runtime::paint::PaintSlotExt as _;
 use super::*;
 
 fn quad(kind: f32, p0: f32, p2: f32) -> Instance {
@@ -43,6 +45,7 @@ fn a_shifted_copy_moves_every_point_and_only_inner_clips() {
         group_rect_moved: false, outer_fade_origin: crate::render::NO_CLIP, outer_paint_fade_origin: crate::render::NO_CLIP, fade_origin_changed: false,
         inh_base: 0, inh_full: 0, flags, contain: 0, contain_x_shifted: false,
         outer_snap_steady_x: 0.0, outer_snap_contain_x: 0.0, snap_layer: 0, edge_clipped: false,
+        origin_rebase_y: 0.0, snap_shift_int_delta: 0, outer_growth_bottom: None, growth_bottom_changed: false, growth_bottom_base_xor: 0,
     };
     let shifted = |q: Instance, flags: u16| { let mut q = q; layers::shift_instance_at_depth(&mut q, &plan(flags), &mut 0); q };
     let wrapped = Instance { border: [12.0, 34.0, 50.0, 60.0], params: [0.0, KIND_IMAGE, 1.0, 3.0], ..quad(KIND_IMAGE, 0.0, 1.0) };
@@ -204,7 +207,7 @@ fn scroll_paint_keep_fractional_scales_zero_mismatches() {
     let mut results = Vec::new();
     for scale in [1.0f32, 1.1, 1.25, 1.5, 1.75, 2.0, 2.25] {
         let mut rt = Runtime::new(S, view, (400.0, 1400.0), Env::new(true, scale));
-        rt.core_mut().paint.keep.allow_check_mismatch = true;
+        rt.core_mut().paint.keep.or_insert().allow_check_mismatch = true;
         rt.set_paint_keep_strict(false);
         rt.frame(0.0);
         rt.frame(0.016);

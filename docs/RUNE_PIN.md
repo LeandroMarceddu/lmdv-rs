@@ -1,17 +1,19 @@
 # Rune pin
 
 - Repository: https://github.com/anomalyco/rune
-- Snapshot commit: `f968704c7b090a72d2f222aec126313176602ca1`
+- Snapshot commit: `efca0b55e6cfc5648b3b2636cff1b684ee6ebbcd`
 - Branch: `dev`
-- Snapshot date: 2026-12-15
-- The pin is the merge commit of #7579 (reusable `EditableGrid`,
-  `GridEditState`, 2D TSV codec, `TextInput::on_key_preview`, always-on 1-based
-  table ARIA coordinates). Upstream head at the time was `1cea1088`.
-- Since `6ddd9948` the tree also carries #7558 (retired vendored
-  `sctk-adwaita` for Rune's GPU Wayland CSD frame; `wayland-csd-frame` /
-  `wayland-csd-title` stay as no-op compatibility features) and #7559 (retired
-  `tiny-skia-path`). The root workspace therefore patches only `wgpu`,
-  `wgpu-hal`, `naga`, `winit` and `parley_engine`.
+- Snapshot date: 2026-12-19
+- The pin is the merge commit of #10071 (`El::modal_exempt` and
+  `SplitView`/`Page`/`Toolbar` `window_drag`), which also carries #10044
+  (`WheelForward` and `Tx::forward_wheel_with`). Upstream head at the time was
+  `17be09df`.
+- Since `f968704` Rune split its runtime into the `rune-el`, `rune-runtime`,
+  `rune-runtime-a11y`, `rune-runtime-paint`, `rune-render-core`,
+  `rune-render-fx`, `rune-host`, `rune-shell`, `rune-layout`, `rune-shape` and
+  related crates, and retired the forked `vendor/` tree (`wgpu`, `wgpu-hal`,
+  `naga`, `winit`, `parley_engine` now come from Rune's normal crate
+  dependencies). The root workspace therefore has no `[patch.crates-io]`.
 - License: MIT
 - Toolchain pinned by upstream: Rust `1.99.1` (`rust-toolchain.toml`)
 

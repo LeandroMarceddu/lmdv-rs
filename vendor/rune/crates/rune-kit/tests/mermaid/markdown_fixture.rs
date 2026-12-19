@@ -187,8 +187,7 @@ fn json_str(s: &str) -> String {
 }
 
 fn check(name: &str, actual: String) {
-    serde_json::from_str::<serde_json::Value>(&actual)
-        .unwrap_or_else(|e| panic!("golden {name} is not valid JSON: {e}"));
+    rune::rune_json::parse(&actual).unwrap_or_else(|e| panic!("golden {name} is not valid JSON: {e}"));
     check_ext(name, "json", actual);
 }
 
@@ -224,7 +223,8 @@ fn json_str_escapes_valid_json() {
     let sample = "a\"b\\c'd\0\x08\x0c\n\r\t\x1f\x7f•\u{202f}\u{2066}hi\u{2069}\u{e0001}";
     let encoded = json_str(sample);
     assert_eq!(encoded, r#""a\"b\\c'd\u0000\b\f\n\r\t\u001f\u007f•\u202f\u2066hi\u2069\udb40\udc01""#,);
-    let decoded: String = serde_json::from_str(&encoded).expect("valid JSON string");
+    let decoded =
+        rune::rune_json::parse(&encoded).expect("valid JSON string").root().as_str().expect("string").to_owned();
     assert_eq!(decoded, sample);
 }
 

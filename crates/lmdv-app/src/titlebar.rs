@@ -17,10 +17,10 @@
 //! process (Wayland and headless keep rounded corners; X11 probes
 //! `_NET_WM_CM_S{screen}` on the default screen), cached in a `OnceLock`, and
 //! bare X11 falls back to a square surface with no rounded clip (the floating
-//! hairline border is kept). OI-251 (internal caption element keys for modal
-//! isolation) and OI-254 (titlebar-only drag suppression) remain app-side
-//! workarounds until Rune exposes public options; there are no local Rune
-//! patches.
+//! hairline border is kept). The title row opts into Rune's public
+//! `El::modal_exempt(true)` so the row and its caption controls stay live above
+//! modal scrims; the kit shell disables its own titlebar bands and window
+//! dragging so only this row moves the window. There are no local Rune patches.
 
 #[cfg(target_os = "linux")]
 use x11rb::protocol::xproto::ConnectionExt;
@@ -360,9 +360,12 @@ pub(crate) fn window_titlebar(state: &WindowState, cx: &mut Cx<WindowState>, kit
         .key("window-titlebar")
         // The view adds this row as the last kit-root layer element; positioning
         // it at the window's top-left keeps it over full-window modal scrims.
+        // Rune's public modal exemption keeps this row, its caption controls and
+        // its window drag live while a modal is open.
         .absolute(0.0, 0.0)
         .w_full()
         .h(TITLEBAR_HEIGHT)
+        .modal_exempt(true)
         .window_drag()
         .fill(kit.c.bg_deep)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_muted)
@@ -438,19 +441,18 @@ enum CaptionAction {
     Close,
 }
 
-/// The Linux caption cluster. The group carries Rune's own caption keys
-/// (`rune-caption` under a `rune-frame` wrapper) so Rune's whole-window modal
-/// isolation keeps the window buttons live while a modal is open.
+/// The Linux caption cluster. The cluster and each button carry
+/// `no_window_drag()` so presses never move the window; the enclosing title row's
+/// `modal_exempt(true)` keeps them live while a modal is open.
 fn app_captions(minimize: bool, maximize: bool, close: bool, maximized: bool, kit: &Kit) -> El {
-    row().key("rune-frame").h_full().items_center().no_window_drag().child(
-        row()
-            .key("rune-caption")
-            .h_full()
-            .items_center()
-            .child(caption_button(CaptionAction::Minimize, minimize, maximized, kit))
-            .child(caption_button(CaptionAction::Maximize, maximize, maximized, kit))
-            .child(caption_button(CaptionAction::Close, close, maximized, kit)),
-    )
+    row()
+        .key("window-captions")
+        .h_full()
+        .items_center()
+        .no_window_drag()
+        .child(caption_button(CaptionAction::Minimize, minimize, maximized, kit))
+        .child(caption_button(CaptionAction::Maximize, maximize, maximized, kit))
+        .child(caption_button(CaptionAction::Close, close, maximized, kit))
 }
 
 fn caption_button(action: CaptionAction, enabled: bool, maximized: bool, kit: &Kit) -> El {

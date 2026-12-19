@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use rune_runtime_paint::paint_ext::*;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -943,7 +945,7 @@ fn steady_state_virtual_relayout_reuses_anchor_buffer_and_marks_quiet_rows() {
             .size(400.0, 240.0)
             .scroll(crate::ScrollSpec::default())
             .child(
-                col().key("list").w_full().virtual_rows(
+                col().key("list").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
                     200,
                     24.0,
                     |_: &(), i| std::borrow::Cow::Owned(format!("r{i:03}")),

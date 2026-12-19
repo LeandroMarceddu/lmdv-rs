@@ -10,9 +10,13 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.widget.TextView
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
@@ -38,6 +42,7 @@ open class RuneActivity : Activity() {
         val hostToken: Long,
         val pendingPickRequestId: Long?,
         val pendingCredentialId: Long?,
+        val colorScheme: Int,
     )
 
     private var lastDark: Boolean = false
@@ -45,6 +50,7 @@ open class RuneActivity : Activity() {
     private var lastLocaleTags: String = ""
     private var retainedHostToken: Long = 0L
     private var backCallback: Any? = null
+    private var renderErrorView: TextView? = null
     private var backGestureInterceptEnabled: Boolean = false
     private var pendingPickRequestId: Long? = null
     private lateinit var userPresence: RuneUserPresence
@@ -60,6 +66,22 @@ open class RuneActivity : Activity() {
         @Suppress("DEPRECATION")
         val info = packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA)
         return info.metaData?.getString(META_LIB_NAME) ?: DEFAULT_LIB_NAME
+    }
+
+    /**
+     * Optional splash overlay displayed above [runeView] until [RuneView.onFirstFrame] fires.
+     *
+     * Returns `null` by default unless activity manifest meta-data `dev.rune.splash` is set to
+     * `"banner"` or a `@drawable/...` resource ID. Override to supply a custom [View].
+     */
+    protected open fun createSplashView(): View? {
+        return try {
+            @Suppress("DEPRECATION")
+            val info = packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA)
+            RuneSplash.createFromMetaData(this, info.metaData)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
     }
 
     private fun isDark(config: Configuration): Boolean {
@@ -113,7 +135,20 @@ open class RuneActivity : Activity() {
         runeView.onUserPresence = { requestId, reason, cancelLabel, allowDeviceCredential ->
             launchUserPresence(requestId, reason, cancelLabel, allowDeviceCredential)
         }
-        setContentView(runeView)
+        val splashView = createSplashView()
+        if (splashView == null) {
+            setContentView(runeView)
+        } else {
+            setContentView(RuneSplash.wrapWithSplash(this, runeView, splashView))
+        }
+        // Apply system bar appearance after setContentView so PhoneWindow.mDecor is installed on
+        // API 30+, keeping any explicit scheme already synced during RuneView initialization.
+        val initialColorScheme = if (runeView.colorScheme != RuneView.COLOR_SCHEME_SYSTEM) {
+            runeView.colorScheme
+        } else {
+            retained?.colorScheme ?: RuneView.COLOR_SCHEME_SYSTEM
+        }
+        RuneView.applySystemBarAppearance(window, initialColorScheme, lastDark)
         runeView.requestFocus()
         actionBar?.hide()
         if (savedInstanceState == null) {
@@ -124,6 +159,12 @@ open class RuneActivity : Activity() {
 
         runeView.onBackGestureInterceptChanged = { enabled ->
             setBackGestureInterceptEnabled(enabled)
+        }
+        runeView.onRenderErrorInternal = { message ->
+            showDefaultRenderError(message)
+        }
+        runeView.onRenderErrorClearedInternal = {
+            clearDefaultRenderError()
         }
     }
 
@@ -373,6 +414,44 @@ open class RuneActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    private fun showDefaultRenderError(message: String) {
+        if (isDestroyed || isFinishing) return
+        if (::runeView.isInitialized && runeView.onRenderError != null) return
+        val content = window.findViewById<ViewGroup>(Window.ID_ANDROID_CONTENT) ?: return
+        val dark = isDark(resources.configuration)
+        val padPx = (ERROR_PADDING_DP * resources.displayMetrics.density).toInt()
+        val textView = renderErrorView ?: TextView(this).also { tv ->
+            tv.gravity = Gravity.CENTER
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, ERROR_TEXT_SIZE_SP)
+            tv.setPadding(padPx, padPx, padPx, padPx)
+            tv.isClickable = true
+            tv.isFocusable = true
+            tv.setTextIsSelectable(true)
+            content.addView(
+                tv,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            renderErrorView = tv
+        }
+        textView.setBackgroundColor(if (dark) ERROR_DARK_BG_COLOR else ERROR_LIGHT_BG_COLOR)
+        textView.setTextColor(if (dark) ERROR_DARK_TEXT_COLOR else ERROR_LIGHT_TEXT_COLOR)
+        val detail = message.trim()
+        textView.text = if (detail.isEmpty()) {
+            "Unable to start graphics rendering."
+        } else {
+            "Unable to start graphics rendering.\n\n$detail"
+        }
+    }
+
+    private fun clearDefaultRenderError() {
+        val tv = renderErrorView ?: return
+        renderErrorView = null
+        (tv.parent as? ViewGroup)?.removeView(tv)
+    }
+
     /**
      * Called when Rune did not consume a Back press.
      *
@@ -398,6 +477,11 @@ open class RuneActivity : Activity() {
     @Suppress("DEPRECATION")
     @Deprecated("Deprecated in Android framework; used to keep dev.rune free of AndroidX dependencies.")
     override fun onRetainNonConfigurationInstance(): Any? {
+        val retainedScheme = if (::runeView.isInitialized) {
+            runeView.colorScheme
+        } else {
+            RuneView.COLOR_SCHEME_SYSTEM
+        }
         val hostToken = if (::runeView.isInitialized) {
             runeView.detachForConfigChange()
         } else {
@@ -418,6 +502,7 @@ open class RuneActivity : Activity() {
             hostToken = hostToken,
             pendingPickRequestId = pickId,
             pendingCredentialId = credId,
+            colorScheme = retainedScheme,
         )
     }
 
@@ -435,6 +520,12 @@ open class RuneActivity : Activity() {
                 runeView.onDocumentPick = null
                 runeView.onUserPresence = null
                 runeView.onBackGestureInterceptChanged = null
+                runeView.onFirstFrameInternal = null
+                runeView.onFirstFrame = null
+                runeView.onRenderErrorInternal = null
+                runeView.onRenderErrorClearedInternal = null
+                runeView.onRenderError = null
+                renderErrorView = null
                 runeView.detachForConfigChange()
             }
         } else {
@@ -450,6 +541,12 @@ open class RuneActivity : Activity() {
                 runeView.onDocumentPick = null
                 runeView.onUserPresence = null
                 runeView.onBackGestureInterceptChanged = null
+                runeView.onFirstFrameInternal = null
+                runeView.onFirstFrame = null
+                runeView.onRenderErrorInternal = null
+                runeView.onRenderErrorClearedInternal = null
+                runeView.onRenderError = null
+                renderErrorView = null
                 runeView.onDestroy()
             }
         }
@@ -488,11 +585,18 @@ open class RuneActivity : Activity() {
 
     companion object {
         const val META_LIB_NAME: String = "dev.rune.lib_name"
+        const val META_SPLASH: String = "dev.rune.splash"
         const val DEFAULT_LIB_NAME: String = "rune_app"
         const val KEY_SAVED_STATE: String = "dev.rune.saved_state"
         const val EXTRA_INSPECT_SOCKET: String = "dev.rune.INSPECT_SOCKET"
         private const val TAG: String = "RuneActivity"
         private const val REQUEST_CODE_DOCUMENT_PICK: Int = 0x5255
         private const val REQUEST_CODE_USER_PRESENCE: Int = 0x5256
+        private const val ERROR_DARK_BG_COLOR: Int = 0xFF121212.toInt()
+        private const val ERROR_LIGHT_BG_COLOR: Int = 0xFFFFFFFF.toInt()
+        private const val ERROR_DARK_TEXT_COLOR: Int = 0xFFEAEAEA.toInt()
+        private const val ERROR_LIGHT_TEXT_COLOR: Int = 0xFF1A1A1A.toInt()
+        private const val ERROR_PADDING_DP: Float = 24f
+        private const val ERROR_TEXT_SIZE_SP: Float = 15f
     }
 }

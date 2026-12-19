@@ -195,7 +195,7 @@ fn image_shelf_growth_copies_existing_rows_on_non_apple_and_omits_copy_src_on_ap
     let (device, queue) = (&gpu.device, &gpu.queue);
     let sample_tex = Renderer::image_texture(device, 64, 64);
     assert_eq!(
-        sample_tex.usage().contains(wgpu::TextureUsages::COPY_SRC),
+        sample_tex.usage().contains(rune_gpu::TextureUsages::COPY_SRC),
         !rune_gpu::uses_shared_textures(device),
         "image_texture COPY_SRC must match !rune_gpu::uses_shared_textures(device)",
     );
@@ -684,7 +684,7 @@ fn streaming_pixels_ring_rotates_with_zero_gpu_waits_and_zero_steady_allocations
         if in_flight.len() >= 3 {
             let oldest = in_flight.pop_front().unwrap();
             while !oldest.load(std::sync::atomic::Ordering::Acquire) {
-                device.poll(wgpu::PollType::Poll).ok();
+                device.poll(rune_gpu::PollType::Poll).ok();
                 std::thread::yield_now();
             }
         }
@@ -708,9 +708,9 @@ fn streaming_pixels_ring_rotates_with_zero_gpu_waits_and_zero_steady_allocations
             clip: NO_CLIP,
             fade: [0; 4],
         };
-        let _reset = rune_render::take_image_upload_thread_counters();
+        let _reset = rune_render_core::take_image_upload_thread_counters();
         renderer.upload_images(device, queue, &mut images);
-        let counters = rune_render::take_image_upload_thread_counters();
+        let counters = rune_render_core::take_image_upload_thread_counters();
         if frame >= 4 {
             steady_textures_created += counters.textures_created;
             steady_catchup_bytes += counters.ring_catchup_bytes;
@@ -760,7 +760,7 @@ fn streaming_pixels_ring_rotates_with_zero_gpu_waits_and_zero_steady_allocations
     }
 
     // Once idle, prune_images drops all spare ring textures down to the 1 active page texture.
-    device.poll(wgpu::PollType::wait_indefinitely()).ok();
+    device.poll(rune_gpu::PollType::wait_indefinitely()).ok();
     renderer.prune_images(&images);
     assert_eq!(
         renderer.image_texture_count(),

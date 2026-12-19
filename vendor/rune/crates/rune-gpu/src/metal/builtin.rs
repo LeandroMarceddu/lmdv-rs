@@ -26,8 +26,8 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use objc2::rc::autoreleasepool;
-use objc2_metal::MTLLibrary;
+use rune_objc::autoreleasepool;
+use rune_objc::metal::MTLLibrary;
 use rune_core::sync::RwLock;
 
 use crate::BuiltinMetalFunction;
@@ -40,17 +40,27 @@ use super::{Obj, Shared};
 
 include!("builtin_table.rs");
 
+#[cfg(any(feature = "effects-shaders", test))]
 #[path = "effects_table.rs"]
 mod effects_table;
 
 #[cfg(target_os = "macos")]
-const LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native.metallib");
+static LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native.metallib");
 #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
-const LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native_ios.metallib");
+static LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native_ios.metallib");
 #[cfg(all(target_os = "ios", target_abi = "sim"))]
-const LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native_ios_sim.metallib");
+static LIBRARY: &[u8] = include_bytes!("../shaders/builtin_native_ios_sim.metallib");
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-const LIBRARY: &[u8] = &[];
+static LIBRARY: &[u8] = &[];
+
+#[cfg(all(target_os = "macos", any(feature = "effects-shaders", test)))]
+static EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native.metallib");
+#[cfg(all(target_os = "ios", not(target_abi = "sim"), any(feature = "effects-shaders", test)))]
+static EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native_ios.metallib");
+#[cfg(all(target_os = "ios", target_abi = "sim", any(feature = "effects-shaders", test)))]
+static EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native_ios_sim.metallib");
+#[cfg(all(not(any(target_os = "macos", target_os = "ios")), any(feature = "effects-shaders", test)))]
+static EFFECTS_LIBRARY: &[u8] = &[];
 
 #[derive(Clone, Copy)]
 struct RegisteredLibrary {
@@ -80,9 +90,8 @@ pub fn register_builtin_library(
     }
     let mut libs = EXTRA_LIBRARIES.write();
     if libs.iter().any(|existing| {
-        std::ptr::eq(existing.metallib, metallib)
-            && std::ptr::eq(existing.sources, sources)
-            && std::ptr::eq(existing.functions, functions)
+        (std::ptr::eq(existing.sources, sources) || existing.sources == sources)
+            && (std::ptr::eq(existing.functions, functions) || existing.functions == functions)
     }) {
         return;
     }
@@ -99,25 +108,21 @@ pub fn register_builtin_library(
 ///
 /// Kept behind a dedicated `OnceLock` so flat-frame binaries that never touch offscreen layers,
 /// backdrop blur, or mipmaps never reference `effects_native*.metallib` or `effects_table` and
-/// Thin LTO dead-strips both completely from `__TEXT,__const`. Idempotent.
+/// Thin LTO dead-strips both completely from `__TEXT,__const`. Idempotent; no-op when the
+/// `effects-shaders` feature is disabled outside tests.
+#[inline]
 pub fn register_effects_metallib() {
-    #[cfg(target_os = "macos")]
-    const EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native.metallib");
-    #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
-    const EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native_ios.metallib");
-    #[cfg(all(target_os = "ios", target_abi = "sim"))]
-    const EFFECTS_LIBRARY: &[u8] = include_bytes!("../shaders/effects_native_ios_sim.metallib");
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    const EFFECTS_LIBRARY: &[u8] = &[];
-
-    static REGISTERED: OnceLock<()> = OnceLock::new();
-    REGISTERED.get_or_init(|| {
-        register_builtin_library(
-            EFFECTS_LIBRARY,
-            effects_table::SOURCES,
-            effects_table::FUNCTIONS,
-        );
-    });
+    #[cfg(any(feature = "effects-shaders", test))]
+    {
+        static REGISTERED: OnceLock<()> = OnceLock::new();
+        REGISTERED.get_or_init(|| {
+            register_builtin_library(
+                EFFECTS_LIBRARY,
+                effects_table::SOURCES,
+                effects_table::FUNCTIONS,
+            );
+        });
+    }
 }
 
 /// How many pipelines compiled at runtime because the precompiled library lacked them.
@@ -129,10 +134,16 @@ pub fn builtin_misses() -> usize {
 /// Releases the cached precompiled `builtin_native.metallib` `MTLLibrary` on `device` when it
 /// belongs to Rune's native Metal backend (`Loaded -> Cold`), dropping the Metal object outside
 /// the mutex inside an autoreleasepool. Returns `true` if a loaded library was released.
-pub fn drop_builtin_shader_library(device: &wgpu::Device) -> bool {
-    device
-        .as_custom::<super::MetalDevice>()
-        .is_some_and(super::MetalDevice::drop_builtin_shader_library)
+pub fn drop_builtin_shader_library(device: &crate::Device) -> bool {
+    #[cfg(not(feature = "test-gpu-noop"))]
+    {
+        device.0.drop_builtin_shader_library()
+    }
+    #[cfg(feature = "test-gpu-noop")]
+    {
+        let _ = device;
+        false
+    }
 }
 
 fn capture_dir() -> Option<&'static std::path::Path> {
@@ -214,22 +225,7 @@ pub(super) fn library_bytes() -> &'static [u8] {
 
 #[cfg(test)]
 pub(super) fn effects_library_bytes() -> &'static [u8] {
-    #[cfg(target_os = "macos")]
-    {
-        include_bytes!("../shaders/effects_native.metallib")
-    }
-    #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
-    {
-        include_bytes!("../shaders/effects_native_ios.metallib")
-    }
-    #[cfg(all(target_os = "ios", target_abi = "sim"))]
-    {
-        include_bytes!("../shaders/effects_native_ios_sim.metallib")
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    {
-        &[]
-    }
+    EFFECTS_LIBRARY
 }
 
 #[cfg(test)]
@@ -268,7 +264,7 @@ pub(super) fn registered_occurrences_for_sources(sources: &'static [&'static str
     EXTRA_LIBRARIES
         .read()
         .iter()
-        .filter(|existing| std::ptr::eq(existing.sources, sources))
+        .filter(|existing| std::ptr::eq(existing.sources, sources) || existing.sources == sources)
         .count()
 }
 
@@ -305,6 +301,11 @@ pub(super) fn key(
     format!("k{}", short(&hasher.finalize()))
 }
 
+#[cfg(test)]
+pub(super) fn has_function_key(key: &str) -> bool {
+    lookup_entry(key).is_some()
+}
+
 fn lookup_entry(key: &str) -> Option<(usize, &'static [u8], BuiltinMetalFunction)> {
     if let Ok(at) = FUNCTIONS.binary_search_by(|f| f.0.cmp(key)) {
         return Some((0, LIBRARY, FUNCTIONS[at]));
@@ -328,7 +329,7 @@ fn lookup_entry(key: &str) -> Option<(usize, &'static [u8], BuiltinMetalFunction
 /// while this thread was loading, so lean Metal-only builds do not fall back to an absent WGSL
 /// compiler on a transient rest/park race. Returns `None` immediately on permanent `Failed` or
 /// `disable_all()`.
-fn load_or_get(shared: &Shared, slot: usize, bytes: &'static [u8]) -> Option<Obj<dyn MTLLibrary>> {
+fn load_or_get(shared: &Shared, slot: usize, bytes: &'static [u8]) -> Option<Obj<MTLLibrary>> {
     const MAX_GENERATION_RETRIES: usize = 4;
     for _ in 0..MAX_GENERATION_RETRIES {
         let load_gen = {
@@ -361,7 +362,7 @@ fn load_or_get(shared: &Shared, slot: usize, bytes: &'static [u8]) -> Option<Obj
             (outcome, retry_cold)
         };
         if let Some(extra) = outcome.drop_outside_lock {
-            autoreleasepool(|_| drop(extra));
+            autoreleasepool(|| drop(extra));
         }
         if outcome.library.is_some() || !retry_cold {
             return outcome.library;
@@ -381,7 +382,7 @@ pub(super) fn drop_library(shared: &Shared) -> bool {
     };
     let released = !dropped.is_empty();
     if released {
-        autoreleasepool(|_| drop(dropped));
+        autoreleasepool(|| drop(dropped));
     }
     released
 }
@@ -394,7 +395,7 @@ pub(super) fn disable_library(shared: &Shared) {
         state.disable_all()
     };
     if !dropped.is_empty() {
-        autoreleasepool(|_| drop(dropped));
+        autoreleasepool(|| drop(dropped));
     }
 }
 

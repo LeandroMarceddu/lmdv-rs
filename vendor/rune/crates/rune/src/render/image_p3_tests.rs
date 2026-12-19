@@ -25,11 +25,7 @@ fn push_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
 
 /// Encodes straight-alpha RGBA8 pixels as a PNG3 tagged with Display P3 `cICP` (`[12, 13, 0, 1]`).
 fn encode_display_p3_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    use image::ImageEncoder;
-    let mut plain = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut plain)
-        .write_image(rgba, w, h, image::ExtendedColorType::Rgba8)
-        .unwrap();
+    let plain = rune_codecs::png::encode_rgba8(w, h, rgba).unwrap();
     let ihdr_len = u32::from_be_bytes(plain[8..12].try_into().unwrap()) as usize;
     let split = 8 + 12 + ihdr_len;
     let mut out = Vec::with_capacity(plain.len() + 16);
@@ -102,7 +98,7 @@ fn display_p3_image_renders_unclamped_on_rgba16float_matching_color_p3() {
         sc::IMAGE_FLAG_PREMULTIPLIED | sc::IMAGE_FLAG_DISPLAY_P3 | sc::IMAGE_FLAG_OPAQUE,
     );
 
-    let format = wgpu::TextureFormat::Rgba16Float;
+    let format = rune_gpu::TextureFormat::Rgba16Float;
     let mut renderer = Renderer::new(&gpu.device, format);
     assert!(!renderer.srgb_blend(), "Rgba16Float defaults to linear blending");
     let target = Offscreen::with_format(&gpu.device, w, h, format);
@@ -111,10 +107,10 @@ fn display_p3_image_renders_unclamped_on_rgba16float_matching_color_p3() {
     let sample = |x: u32, y: u32| -> [f32; 4] {
         let at = ((y * w + x) * 8) as usize;
         [
-            half::f16::from_le_bytes([bytes[at], bytes[at + 1]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 2], bytes[at + 3]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 4], bytes[at + 5]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 6], bytes[at + 7]]).to_f32(),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 2], bytes[at + 3]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 4], bytes[at + 5]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 6], bytes[at + 7]])),
         ]
     };
 
@@ -225,7 +221,7 @@ fn display_p3_image_srgb_blend_converts_in_linear_light_and_matches_cpu_boot() {
     rt.frame(0.0);
 
     // 1. Render on GPU (`Bgra8Unorm`, `srgb_blend = true`, matching `cpu_boot::Target`'s BGRA bytes).
-    let format = wgpu::TextureFormat::Bgra8Unorm;
+    let format = rune_gpu::TextureFormat::Bgra8Unorm;
     let mut renderer = Renderer::new(&gpu.device, format);
     renderer.set_srgb_blend(true);
     let target = Offscreen::with_format(&gpu.device, w, h, format);
@@ -392,7 +388,7 @@ fn display_p3_pixels_set_shared_and_set_gamut_render_matching_color_p3_and_png()
     );
     assert_eq!(imgs[3].params[2] as u32, sc::IMAGE_FLAG_NEAREST);
 
-    let format = wgpu::TextureFormat::Rgba16Float;
+    let format = rune_gpu::TextureFormat::Rgba16Float;
     let mut renderer = Renderer::new(&gpu.device, format);
     let target = Offscreen::with_format(&gpu.device, w, h, format);
     renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
@@ -400,10 +396,10 @@ fn display_p3_pixels_set_shared_and_set_gamut_render_matching_color_p3_and_png()
     let sample = |x: u32, y: u32| -> [f32; 4] {
         let at = ((y * w + x) * 8) as usize;
         [
-            half::f16::from_le_bytes([bytes[at], bytes[at + 1]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 2], bytes[at + 3]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 4], bytes[at + 5]]).to_f32(),
-            half::f16::from_le_bytes([bytes[at + 6], bytes[at + 7]]).to_f32(),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 2], bytes[at + 3]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 4], bytes[at + 5]])),
+            rune_paint::f16_bits_to_f32(u16::from_le_bytes([bytes[at + 6], bytes[at + 7]])),
         ]
     };
 
@@ -460,7 +456,7 @@ fn display_p3_pixels_set_shared_and_set_gamut_render_matching_color_p3_and_png()
     rt_srgb.set_srgb_blend(true);
     rt_srgb.frame(0.0);
 
-    let bgra_fmt = wgpu::TextureFormat::Bgra8Unorm;
+    let bgra_fmt = rune_gpu::TextureFormat::Bgra8Unorm;
     let mut renderer_srgb = Renderer::new(&gpu.device, bgra_fmt);
     renderer_srgb.set_srgb_blend(true);
     let target_srgb = Offscreen::with_format(&gpu.device, sw, sh, bgra_fmt);

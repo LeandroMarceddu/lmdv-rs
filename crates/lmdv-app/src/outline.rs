@@ -10,7 +10,7 @@ use rune::{Cx, El, Tx, text};
 use rune_kit::shell::{Sidebar, SidebarHeader, SidebarRow};
 use rune_kit::{Kit, TextInput};
 
-use crate::reader::{active_heading, has_toc_headings, toc_headings};
+use crate::reader::{has_toc_headings, toc_headings};
 use crate::window::WindowState;
 
 /// The outline filter appears from this many headings on (O-05).
@@ -486,12 +486,12 @@ impl WindowState {
     }
 }
 
-/// The scroll spy's active heading from the tops the reading view measured (O-03).
+/// The scroll spy's active heading from the tops the reading refresh measured (O-03).
 ///
-/// [`crate::reader::active_heading`] reads the same layout through `Cx` in the
-/// view. `poll` has no `Cx`, so this copy works from the tops and viewport the
-/// view published: the same activation line, including its slide through the
-/// last viewport so the trailing headings can still become active.
+/// `poll` and the outline pane have no `Cx`; the reading refresh derives the
+/// relative tops from the stored unscrolled layout minus the scroll offset:
+/// the same activation line, including its slide through the last viewport so
+/// the trailing headings can still become active.
 pub(crate) fn spy_heading(
     doc: &lmdv_md::MdDoc,
     tops: &[crate::section::MeasuredHeading],
@@ -499,13 +499,17 @@ pub(crate) fn spy_heading(
 ) -> Option<usize> {
     let activation = crate::reader::activation_line(scroll.viewport, scroll);
     let mut active = None;
+    let mut measured = tops.iter().peekable();
     for (index, heading) in doc.headings.iter().enumerate() {
         // A footnote definition's heading is not a document block (OI-028).
         if !heading.in_toc || heading.block == usize::MAX {
             continue;
         }
-        let Some(measured) = tops.iter().find(|measured| measured.index == index) else { continue };
-        if measured.top > activation {
+        while measured.peek().is_some_and(|top| top.index < index) {
+            measured.next();
+        }
+        let Some(top) = measured.peek().copied().filter(|top| top.index == index) else { continue };
+        if top.top > activation {
             break;
         }
         active = Some(index);
@@ -535,7 +539,7 @@ fn cursor_eligible(filter: &str, doc: &lmdv_md::MdDoc) -> bool {
 }
 
 /// The inspector's content for the active tab.
-pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
+pub(crate) fn pane(state: &WindowState, _cx: &Cx<WindowState>, kit: &Kit) -> El {
     // The closed pane is still built (then clipped), so skip the layout reads
     // the scroll-spy needs until the user actually opens it.
     if !state.right.is_open() {
@@ -550,8 +554,11 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
     // O-04: while a jump lands, its heading owns the highlight, so the scroll
     // spy cannot flick through the headings the page passes on the way. OI-017:
     // the activation line slides through the last viewport, so the active row
-    // reaches the trailing headings too.
-    let active = state.pinned_heading(&doc).or_else(|| active_heading(cx, &doc, state.scroll_snapshot()));
+    // reaches the trailing headings too. The refresh keeps `heading_tops` in
+    // step with the scroll without re-running this view per frame.
+    let active = state.pinned_heading(&doc).or_else(|| {
+        spy_heading(&doc, &state.reading.heading_tops.borrow(), state.scroll_snapshot()).map(lmdv_render::heading_key)
+    });
     let rows: Vec<Row> = toc_headings(&doc)
         .map(|(index, heading)| Row {
             key: lmdv_render::heading_key(index),

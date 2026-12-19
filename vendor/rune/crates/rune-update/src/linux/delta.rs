@@ -12,6 +12,7 @@ use std::ffi::OsStr;
 use std::fs::DirBuilder;
 use std::fs::{self, File, Permissions};
 use std::io::{Read as _, Write as _};
+use std::os::fd::AsFd as _;
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(feature = "delta")]
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
@@ -22,9 +23,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use rustix::fs::{FileType, Mode, OFlags};
-use rustix::io::retry_on_intr;
-use sha2::{Digest as _, Sha256};
+use rune_sha::Sha256;
 
 use crate::engine::UpdateEngine;
 use crate::feed::FeedCandidate;
@@ -52,18 +51,16 @@ const HASH_BUF_BYTES: usize = 64 * 1024;
 /// Computes `(size, lowercase_sha256)` of a regular non-symlink file opened strictly with
 /// `O_RDONLY | O_NOFOLLOW | O_CLOEXEC`.
 pub fn sha256_regular_file(path: &Path) -> Result<(u64, String), String> {
-    let fd = retry_on_intr(|| {
-        rustix::fs::open(
-            path,
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-    })
+    let fd = crate::tx::sys::open(
+        path,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        0,
+    )
     .map_err(|e| format!("could not open {} for SHA-256: {e}", path.display()))?;
     let mut file = File::from(fd);
-    let st =
-        rustix::fs::fstat(&file).map_err(|e| format!("could not stat {}: {e}", path.display()))?;
-    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile {
+    let st = crate::tx::sys::fstat(file.as_fd())
+        .map_err(|e| format!("could not stat {}: {e}", path.display()))?;
+    if !crate::tx::sys::is_regular(st.st_mode) {
         return Err(format!("{} is not a regular file", path.display()));
     }
     let mut hasher = Sha256::new();
@@ -177,6 +174,7 @@ fn find_single_appimage_output(out_dir: &Path) -> Result<PathBuf, String> {
 /// with zero temporary patch file on disk, verifies exact output byte size and SHA-256 against
 /// `payload.checksum`, applies `target_mode`, and flushes via `sync_file_range` + `fdatasync`.
 #[cfg(feature = "delta")]
+#[allow(clippy::too_many_arguments)]
 pub fn apply_appimage_delta(
     engine: &UpdateEngine,
     transport: &dyn Transport,
@@ -189,6 +187,39 @@ pub fn apply_appimage_delta(
     target_mode: u32,
     report: Report<'_>,
 ) -> Result<(crate::delta::ApplyStats, bool), String> {
+    apply_appimage_delta_with_cancel(
+        engine,
+        transport,
+        cand,
+        patch,
+        payload,
+        base_appimage,
+        stage_dir,
+        staged_path,
+        target_mode,
+        engine.cancellation_generation(),
+        report,
+    )
+}
+
+#[cfg(feature = "delta")]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_appimage_delta_with_cancel(
+    engine: &UpdateEngine,
+    transport: &dyn Transport,
+    cand: &FeedCandidate,
+    patch: &DeltaPatch,
+    payload: &Payload,
+    base_appimage: &Path,
+    stage_dir: &Path,
+    staged_path: &Path,
+    target_mode: u32,
+    cancel_gen: u64,
+    report: Report<'_>,
+) -> Result<(crate::delta::ApplyStats, bool), String> {
+    engine
+        .check_cancelled(cancel_gen)
+        .map_err(|e| e.to_string())?;
     engine
         .verify_delta(cand, patch)
         .map_err(|e| e.to_string())?;
@@ -213,6 +244,9 @@ pub fn apply_appimage_delta(
     let resp = transport
         .get(&engine.download_request(&patch.url))
         .map_err(|e| format!("AppImage delta download failed: {e}"))?;
+    engine
+        .check_cancelled(cancel_gen)
+        .map_err(|e| e.to_string())?;
     if resp.status != 200 {
         return Err(format!(
             "AppImage delta download returned HTTP {}",
@@ -221,8 +255,9 @@ pub fn apply_appimage_delta(
     }
 
     let download_done = AtomicBool::new(false);
+    let body = engine.wrap_cancellable(resp.body, cancel_gen);
     let mut verified_reader =
-        VerifiedBodyReader::with_progress(resp.body, patch.size, patch.checksum, |done, tot| {
+        VerifiedBodyReader::with_progress(body, patch.size, patch.checksum, |done, tot| {
             report(StageStep::Downloading { delta: true }, done, tot);
             if tot > 0 && done >= tot {
                 download_done.store(true, Ordering::Release);
@@ -302,8 +337,10 @@ pub(super) fn stage_appimage_attempt(
     cand: &FeedCandidate,
     payload: &Payload,
     delta: Option<(&DeltaPatch, &Path)>,
+    cancel_gen: u64,
     report: Report<'_>,
 ) -> Result<Staged, UpdateError> {
+    engine.check_cancelled(cancel_gen)?;
     let target_sha = payload.checksum.to_hex();
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let stage_dir =
@@ -320,7 +357,7 @@ pub(super) fn stage_appimage_attempt(
         if let Some((patch, base_appimage)) = delta {
             #[cfg(feature = "delta")]
             {
-                let (stats, ficlone_disabled) = apply_appimage_delta(
+                let (stats, ficlone_disabled) = apply_appimage_delta_with_cancel(
                     engine,
                     transport,
                     cand,
@@ -330,9 +367,17 @@ pub(super) fn stage_appimage_attempt(
                     &stage_dir,
                     &staged_path,
                     target_mode,
+                    cancel_gen,
                     report,
                 )
-                .map_err(UpdateError::io)?;
+                .map_err(|e| {
+                    if engine.is_cancelled(cancel_gen) {
+                        UpdateError::cancelled("update operation cancelled")
+                    } else {
+                        UpdateError::io(e)
+                    }
+                })?;
+                engine.check_cancelled(cancel_gen)?;
                 stage_vdir.sync().ok();
                 receipt::append_stage_log(
                     updates,
@@ -370,18 +415,26 @@ pub(super) fn stage_appimage_attempt(
             let resp = transport
                 .get(&engine.download_request(&payload.url))
                 .map_err(|e| UpdateError::io(format!("AppImage download failed: {e}")))?;
+            engine.check_cancelled(cancel_gen)?;
             if resp.status != 200 {
                 return Err(UpdateError::io(format!(
                     "AppImage download returned HTTP {}",
                     resp.status
                 )));
             }
-            let mut reader = VerifiedBodyReader::new(resp.body, payload.size, payload.checksum);
+            let body = engine.wrap_cancellable(resp.body, cancel_gen);
+            let mut reader = VerifiedBodyReader::new(body, payload.size, payload.checksum);
             let mut buf = vec![0u8; 64 * 1024];
             let mut written: u64 = 0;
             let mut last_flushed: u64 = 0;
             loop {
-                let n = reader.read(&mut buf).map_err(map_verified_io_err)?;
+                let n = match reader.read(&mut buf) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        engine.check_cancelled(cancel_gen)?;
+                        return Err(map_verified_io_err(e));
+                    }
+                };
                 if n == 0 {
                     break;
                 }
@@ -398,6 +451,7 @@ pub(super) fn stage_appimage_attempt(
                     last_flushed = written;
                 }
             }
+            engine.check_cancelled(cancel_gen)?;
             reader.finish().map_err(map_verified_io_err)?;
             if written > last_flushed {
                 appimage::sync_file_range_write(&file, last_flushed, written - last_flushed);
@@ -426,6 +480,7 @@ pub(super) fn stage_appimage_attempt(
         )
         .map_err(UpdateError::verification)?;
 
+        engine.check_cancelled(cancel_gen)?;
         if fs::symlink_metadata(&ready_dir).is_ok() {
             return Err(UpdateError::io(format!(
                 "could not promote staged AppImage: {} exists",
@@ -441,6 +496,11 @@ pub(super) fn stage_appimage_attempt(
         let root = (stage_root != updates)
             .then(|| stage_root.to_str().map(str::to_owned))
             .flatten();
+        let stage_channel = if cand.channel.trim().is_empty() {
+            engine.feed_channel()
+        } else {
+            cand.channel.clone()
+        };
         receipt::write_staged_receipt(
             updates,
             &StagedLinux {
@@ -450,6 +510,7 @@ pub(super) fn stage_appimage_attempt(
                 dir: ready_name.clone(),
                 payload: PAYLOAD_NAME.to_owned(),
                 root,
+                channel: Some(stage_channel.clone()),
                 dev: meta.dev,
                 ino: meta.ino,
                 size: meta.size,
@@ -466,6 +527,7 @@ pub(super) fn stage_appimage_attempt(
             sha256: target_sha,
             meta,
             needs_extract_and_run: needs_extract,
+            channel: Some(stage_channel),
         })
     })();
     if attempt.is_err() {
@@ -509,6 +571,8 @@ pub(super) fn stage_unpacked_attempt(
     delta_opt: Option<(&DeltaPatch, &Path)>,
     report: Report<'_>,
 ) -> Result<Staged, UpdateError> {
+    let cancel_gen = engine.cancellation_generation();
+    engine.check_cancelled(cancel_gen)?;
     let target_sha = payload.checksum.to_hex();
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let stage_dir =
@@ -626,6 +690,7 @@ pub(super) fn stage_unpacked_attempt(
             }
         }
 
+        engine.check_cancelled(cancel_gen)?;
         if fs::symlink_metadata(&ready_dir).is_ok() {
             return Err(UpdateError::io(format!(
                 "could not promote staged update: {} exists",
@@ -645,6 +710,11 @@ pub(super) fn stage_unpacked_attempt(
         let root_opt = (stage_root != updates)
             .then(|| stage_root.to_str().map(str::to_owned))
             .flatten();
+        let stage_channel = if cand.channel.trim().is_empty() {
+            engine.feed_channel()
+        } else {
+            cand.channel.clone()
+        };
         receipt::write_staged_receipt(
             updates,
             &StagedLinux {
@@ -654,6 +724,7 @@ pub(super) fn stage_unpacked_attempt(
                 dir: ready_name.clone(),
                 payload: unpacked::UNPACKED_SUBDIR.to_owned(),
                 root: root_opt,
+                channel: Some(stage_channel.clone()),
                 dev: meta.dev,
                 ino: meta.ino,
                 size: meta.size,
@@ -670,6 +741,7 @@ pub(super) fn stage_unpacked_attempt(
             sha256: target_sha,
             meta,
             needs_extract_and_run: false,
+            channel: Some(stage_channel),
         })
     })();
     if attempt.is_err() {

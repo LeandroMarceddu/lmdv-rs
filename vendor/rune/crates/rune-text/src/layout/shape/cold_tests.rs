@@ -1,7 +1,7 @@
 //! Bit-exact parity tests for the plain-ASCII single-line cold-shaping fast path.
 
 use super::ascii::take_plain_ascii_fast_hits;
-use crate::{Color, GlyphQuad, Ink, Layout, Span, TextStyle, TextSystem};
+use crate::{Color, GlyphQuad, BrokenParagraph, Span, TextStyle, TextSystem};
 
 #[derive(Debug, PartialEq, Eq)]
 struct LayoutSig {
@@ -16,7 +16,7 @@ struct LayoutSig {
     glyphs: Vec<(u32, u32, u32, u32)>,
 }
 
-fn layout_sig(layout: &Layout<Ink>) -> LayoutSig {
+fn layout_sig(layout: &BrokenParagraph) -> LayoutSig {
     let mut line_metrics = Vec::new();
     let mut runs = Vec::new();
     let mut clusters = Vec::new();
@@ -38,7 +38,7 @@ fn layout_sig(layout: &Layout<Ink>) -> LayoutSig {
             let f = run.font();
             let rtr = run.text_range();
             runs.push((
-                f.data.id(),
+                f.blob.id(),
                 f.index,
                 run.font_size().to_bits(),
                 rtr.start,
@@ -221,7 +221,7 @@ fn plain_ascii_single_line_fast_path_matches_full_path_bit_for_bit() {
 
 #[test]
 fn plain_ascii_plan_cache_reuses_matches_cold_invalidates_and_tracks_heap_bytes() {
-    use parley::Alignment;
+    use crate::Alignment;
     use rune_core::tok::Family;
 
     let mut ts = TextSystem::with_config(
@@ -357,6 +357,8 @@ fn plain_ascii_plan_cache_reuses_matches_cold_invalidates_and_tracks_heap_bytes(
     assert_eq!(ts.family_stacks.heap_bytes(), 0);
     assert_eq!(ts.family_stacks.gauge_bytes(), 0);
 
+    // Desktop `ActiveSoft` keeps `incremental_edit` warm; clear it so the next layout repopulates `plain_ascii_plan`.
+    ts.incremental_edit.clear();
     drop(ts.layout_rich("before rest", &[], sans, 1.0, None));
     assert!(ts.family_stacks.plain_ascii_plan_bytes() > 0);
     ts.rest();
@@ -457,7 +459,7 @@ fn inject_sfnt_tables(base: &[u8], extra: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
 
 #[test]
 fn plain_ascii_plan_cache_marks_trak_font_ineligible_and_preserves_parity() {
-    use crate::fonts::system_fonts::tests::make_test_font;
+    use crate::fonts_tests::system_fonts::tests::make_test_font;
 
     let chars: Vec<char> = (' '..='~').collect();
     let base = make_test_font("TrackedTestSans", &chars, false);
@@ -532,14 +534,14 @@ fn plain_ascii_plan_cache_invalidates_across_sibling_shared_collection_weight_re
     let before_blob = layout_sig(&before).runs[0].0;
     assert_eq!(ts_b.family_stacks.plain_ascii_plan.builds, 1);
 
-    let families_before = ts_b.font_cx.collection.family_ids().count();
+    let families_before = ts_b.font_state.fonts.family_count();
     let epoch_before = ts_b.shaped_epoch;
 
     // Sibling A registers Inter-SemiBold into the EXISTING shared "Inter" family.
     let added = ts_a.add_static_font_bytes(INTER_SEMIBOLD);
     assert!(added.iter().any(|n| n.eq_ignore_ascii_case("Inter")));
     assert_eq!(
-        ts_b.font_cx.collection.family_ids().count(),
+        ts_b.font_state.fonts.family_count(),
         families_before,
         "adding a new weight to an existing family must not change family count",
     );
@@ -585,7 +587,7 @@ fn plain_ascii_plan_cache_invalidates_across_sibling_shared_collection_weight_re
 
 #[test]
 fn plain_ascii_plan_cache_accounts_evicted_named_stacks_and_caps_element_features() {
-    use parley::Alignment;
+    use crate::Alignment;
     use rune_core::tok::Family;
 
     let mut ts = TextSystem::with_config(
@@ -698,4 +700,40 @@ fn plain_ascii_plan_cache_accounts_evicted_named_stacks_and_caps_element_feature
     assert_eq!(ts.family_stacks.plain_ascii_plan_bytes(), 0);
     assert_eq!(ts.family_stacks.heap_bytes(), 0);
     assert_eq!(ts.family_stacks.gauge_bytes(), 0);
+}
+
+#[test]
+fn captured_family_stack_primary_len_survives_later_symbol_registry_growth() {
+    use super::compose::resolve_family_stack_split;
+    use crate::Family;
+    use crate::fonts_tests::system_fonts::tests::{make_test_font, register_test_font};
+    const INTER: &[u8] = include_bytes!("../../../../rune/assets/Inter-Regular.ttf");
+
+    let mut ts = TextSystem::new_local(&[INTER], ("Inter", "ui-monospace"));
+    ts.font_state.symbol_families.clear();
+    register_test_font(&mut ts, make_test_font("Mock Sym Initial", &['？'], false));
+    register_test_font(&mut ts, make_test_font("Explicit Extra", &['A'], false));
+    ts.font_state.push_symbol_family_for_test("Mock Sym Initial", false);
+
+    let (sans_stack, _) = ts.resolve_base_family_stacks(Family::Sans, false);
+    let (named_stack, _) = ts.resolve_base_family_stacks(Family::Named("Explicit Extra"), false);
+    assert_eq!(sans_stack.primary_len(), 1);
+    assert_eq!(sans_stack.tail_len(), 1);
+    assert_eq!(named_stack.primary_len(), 2);
+    assert_eq!(named_stack.tail_len(), 1);
+
+    // Mutate the symbol registry after stack construction; previously captured split boundaries
+    // must remain fixed so explicit families are never reclassified as fallback entries.
+    for extra in ["Mock Sym Late A", "Mock Sym Late B", "Mock Sym Late C"] {
+        register_test_font(&mut ts, make_test_font(extra, &['？'], false));
+        ts.font_state.push_symbol_family_for_test(extra, false);
+    }
+    let resolved_sans = resolve_family_stack_split(
+        &ts.font_state.fonts, &ts.font_state.family_aliases, sans_stack.as_slice(), sans_stack.primary_len(),
+    );
+    let resolved_named = resolve_family_stack_split(
+        &ts.font_state.fonts, &ts.font_state.family_aliases, named_stack.as_slice(), named_stack.primary_len(),
+    );
+    assert_eq!(resolved_sans.explicit_len(), 1);
+    assert_eq!(resolved_named.explicit_len(), 2);
 }

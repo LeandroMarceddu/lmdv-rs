@@ -138,3 +138,115 @@ fn non_finite_values_never_panic() {
     assert!(!c.set(Color { r: f32::NAN, g: 0.0, b: 0.0, a: 1.0 }));
     assert_eq!(c.get().r, 1.0);
 }
+
+#[test]
+fn linear_tween_ignores_non_finite_timestamps_and_invalid_durations() {
+    let snap_f32 = |op: Option<LatchOp>| match op {
+        Some(LatchOp::Snap(bits)) => Some(f32::decode(bits)),
+        None => None,
+        Some(_) => panic!("expected LatchOp::Snap for linear tween"),
+    };
+
+    let clock = Arc::new(());
+    let tween = Tween::linear(10.0_f32, 30.0_f32, std::time::Duration::from_secs(2));
+    let mut bound = Bound::new(&tween, Property::Opacity);
+
+    bound.attach(&clock, f64::NAN);
+    bound.attach(&clock, f64::INFINITY);
+    bound.attach(&clock, f64::NEG_INFINITY);
+    assert_eq!(bound.peek_f32_at(&clock, f64::NAN), 10.0);
+    assert_eq!(bound.peek_f32_at(&clock, f64::INFINITY), 10.0);
+    let (peek_op, peek_active) = bound.peek_read(&clock, f64::NAN);
+    assert_eq!(snap_f32(peek_op), Some(10.0));
+    assert!(!peek_active);
+
+    // Non-finite read must not poison the start timestamp for subsequent finite reads.
+    let (op0, active0) = bound.read(&clock, f64::NAN);
+    assert_eq!(snap_f32(op0), Some(10.0));
+    assert!(!active0);
+
+    let (op1, active1) = bound.read(&clock, 100.0);
+    assert_eq!(snap_f32(op1), None);
+    assert!(active1);
+    assert_eq!(bound.peek_f32_at(&clock, 100.5), 15.0);
+
+    let (op_mid, active_mid) = bound.read(&clock, 101.0);
+    assert_eq!(snap_f32(op_mid), Some(20.0));
+    assert!(active_mid);
+
+    let (op_inf, active_inf) = bound.read(&clock, f64::INFINITY);
+    assert_eq!(snap_f32(op_inf), Some(10.0));
+    assert!(!active_inf);
+
+    let (op_end, active_end) = bound.read(&clock, 102.0);
+    assert_eq!(snap_f32(op_end), Some(30.0));
+    assert!(!active_end);
+
+    let from_bits = 10.0_f32.encode().unwrap();
+    let to_bits = 30.0_f32.encode().unwrap();
+    for bad_duration in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let linear = Linear {
+            from: from_bits,
+            duration: bad_duration,
+            starts: Mutex::new(Vec::new()),
+        };
+        assert_eq!(linear.sample(to_bits, None), (to_bits, false));
+        assert_eq!(linear.sample(to_bits, Some(f64::NAN)), (to_bits, false));
+        assert_eq!(linear.sample(to_bits, Some(0.5)), (to_bits, false));
+    }
+    let valid = Linear {
+        from: from_bits,
+        duration: 2.0,
+        starts: Mutex::new(Vec::new()),
+    };
+    for bad_elapsed in [None, Some(f64::NAN), Some(f64::INFINITY), Some(f64::NEG_INFINITY)] {
+        assert_eq!(valid.sample(to_bits, bad_elapsed), (from_bits, false));
+    }
+}
+
+#[test]
+fn declarative_bound_sanitizes_and_matches_by_value() {
+    let anim = Anim::from(Spring::new(0.2, 0.0));
+    let neg = Bound::declarative_f32(-12.0, anim, Property::Width);
+    let neg_zero = Bound::declarative_f32(-0.0, anim, Property::Width);
+    let zero = Bound::declarative_f32(0.0, anim, Property::Width);
+    assert!(neg.matches_for_diff(&zero));
+    assert!(neg_zero.matches_for_diff(&zero));
+    assert_eq!(zero.peek_f32().map(f32::to_bits), Some(0.0_f32.to_bits()));
+
+    let nan = Bound::declarative_f32(f32::NAN, anim, Property::Width);
+    let inf = Bound::declarative_f32(f32::INFINITY, anim, Property::Width);
+    assert!(nan.peek_f32().is_some_and(f32::is_nan));
+    assert!(nan.matches_for_diff(&inf));
+
+    let huge = Bound::declarative_f32(1e30, anim, Property::Width);
+    assert_eq!(huge.peek_f32(), Some(MAX_LIVE_SIZE));
+
+    let closed = Bound::declarative_auto(false, anim, Property::Height);
+    let open = Bound::declarative_auto(true, anim, Property::Height);
+    assert!(closed.same_identity(&open));
+    assert!(!closed.matches_for_diff(&open));
+    assert!(!closed.same_identity(&Bound::declarative_f32(0.0, anim, Property::Height)));
+
+    let live = Live::new(0.0_f32);
+    let ext = Bound::new(&live, Property::Width);
+    assert!(!ext.same_identity(&zero));
+    assert!(!ext.matches_for_diff(&zero));
+
+    // Struct literal stays unchanged (5 fields) and defaults to MODE_LIVE.
+    let literal = Bound {
+        source: Source::new(0),
+        property: Property::Width,
+        enter: None,
+        leave: None,
+        seen: None,
+    };
+    assert_eq!(literal.mode(), Bound::MODE_LIVE);
+    assert!(!literal.is_declarative());
+
+    // Replacing a declarative target preserves mode stored on Source.
+    let mut open_mut = Bound::declarative_auto(true, anim, Property::Height);
+    open_mut.replace_target_f32(120.0);
+    assert_eq!(open_mut.mode(), Bound::MODE_AUTO_OPEN);
+    assert!(open_mut.is_auto_open());
+}

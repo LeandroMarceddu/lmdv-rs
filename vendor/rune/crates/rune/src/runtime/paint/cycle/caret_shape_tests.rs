@@ -2,6 +2,10 @@
 //! `VersionedShapeSlot` splicing inside `RuntimeCore::loop_step`, `paint_at_scale` isolation,
 //! semi-transparent keyed-cycle fallback, and HiDPI / `pixel_snap(false)` slide `Rewind` parity.
 
+#[allow(unused_imports)]
+use rune_runtime_paint::paint_ext::*;
+#[allow(unused_imports)]
+use crate::runtime::paint::PaintSlotExt as _;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -134,7 +138,7 @@ fn caret_pulse_runs_on_loop_step_bit_exact_and_isolates_paint_at_scale() {
         "paint_at_scale must succeed"
     );
     assert!(
-        fast.core().paint.keep.cycles.caret_pulse.is_some(),
+        fast.core().paint.keep.or_init().cycles.caret_pulse.is_some(),
         "paint_at_scale must never clear or overwrite live CaretPulseSlot"
     );
     for step in 1..=6u32 {
@@ -554,7 +558,7 @@ fn arm_loop_inline_recovers_after_missed_drawable_shape_splice() {
         ref_rt.frame(0.0);
         for &(clk, t) in steps {
             ref_rt.core_mut().set_loop_check_clock(clk);
-            ref_rt.core_mut().paint.keep.cycles.check_t = Some(t);
+            ref_rt.core_mut().paint.keep.or_insert().cycles.check_t = Some(t);
             ref_rt.frame(DT);
         }
         assert_eq!(
@@ -565,19 +569,19 @@ fn arm_loop_inline_recovers_after_missed_drawable_shape_splice() {
         let mut fresh = fresh_renderers
             .next()
             .unwrap_or_else(|| Renderer::new(&gpu.device, OFFSCREEN_FORMAT));
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST;
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let usage = rune_gpu::TextureUsages::RENDER_ATTACHMENT
+            | rune_gpu::TextureUsages::COPY_SRC
+            | rune_gpu::TextureUsages::COPY_DST;
+        let tex = gpu.device.create_texture(&rune_gpu::TextureDescriptor {
             label: Some("shape-splice-whole"),
-            size: wgpu::Extent3d {
+            size: rune_gpu::Extent3d {
                 width: size.0,
                 height: size.1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: rune_gpu::TextureDimension::D2,
             format: OFFSCREEN_FORMAT,
             usage,
             view_formats: &[],
@@ -604,19 +608,19 @@ fn arm_loop_inline_recovers_after_missed_drawable_shape_splice() {
                 rt: &mut Runtime<ArmShapeState>,
                 looped: Option<&Vec<u32>>|
      -> (Vec<u8>, Result<KeptDraw, &'static str>) {
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST;
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let usage = rune_gpu::TextureUsages::RENDER_ATTACHMENT
+            | rune_gpu::TextureUsages::COPY_SRC
+            | rune_gpu::TextureUsages::COPY_DST;
+        let tex = gpu.device.create_texture(&rune_gpu::TextureDescriptor {
             label: Some("shape-splice-loop"),
-            size: wgpu::Extent3d {
+            size: rune_gpu::Extent3d {
                 width: size.0,
                 height: size.1,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: rune_gpu::TextureDimension::D2,
             format: OFFSCREEN_FORMAT,
             usage,
             view_formats: &[],

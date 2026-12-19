@@ -87,10 +87,15 @@ impl FindBand {
 
 /// The inner horizontal scroller the current hit can move, with the key path
 /// the view actually mounted (a table adds a `table-block-{bN}` wrapper).
+///
+/// Only its unscrolled x and width are needed; vertical scrolling never
+/// changes them, so the view projects them with `Cx::layout_with` instead of
+/// reading a rect that moves with every scroll frame.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FindScrollRect {
     pub(crate) key: String,
-    pub(crate) rect: [f32; 4],
+    pub(crate) x: f32,
+    pub(crate) width: f32,
 }
 
 /// How a find step reveals its match (R-19).
@@ -752,15 +757,24 @@ impl WindowState {
         // scroller's x offset recovers the hit's unscrolled content x; centring
         // that in the viewport is exact even when `scroll_into_view` would only
         // have cleared the 40 pt margin.
-        let content = hit.window_rect[0] - scroll.rect[0] + offset;
-        let x = content + hit.window_rect[2] / 2.0 - scroll.rect[2] / 2.0;
+        let content = hit.window_rect[0] - scroll.x + offset;
+        let x = content + hit.window_rect[2] / 2.0 - scroll.width / 2.0;
         tx.scroll_to_x(scroll.key, x);
     }
 
     /// The old block-proxy reveal, kept for a frame with no painted hit.
     fn reveal_from_band(&mut self, index: usize, key: String, arm_probe: bool, tx: &mut Tx) {
-        let band = self.tabs.get(index).and_then(|tab| tab.view.reader_find.band.get());
-        let viewport = self.reading.scroll.get().viewport;
+        let scroll = self.reading.scroll.get();
+        // The stored fallback band is in document space (computed with
+        // `Cx::layout`, which scrolling does not move); shift it by the
+        // current scroll offset so the decision stays right after a scroll
+        // that never re-ran the view.
+        let band = self
+            .tabs
+            .get(index)
+            .and_then(|tab| tab.view.reader_find.band.get())
+            .map(|band| FindBand { top: band.top - scroll.offset, bottom: band.bottom - scroll.offset });
+        let viewport = scroll.viewport;
         let top = self.find_top_band();
         if find_reveal(band, viewport, top, READER_FIND_BOTTOM_BAND) == FindReveal::Center {
             tx.scroll_center(key.clone());
@@ -806,17 +820,19 @@ fn inner_scroll_x(block: &str, elements: &[rune::ElementInfo]) -> f32 {
 
 /// Publishes the current hit's owning block as R-19's fallback band.
 ///
-/// Runs in the reader view each frame while the bar is open. A post-layout
+/// Runs in the reader view while the bar is open. A post-layout
 /// `WindowState::apply_find_hit` normally decides from the painted
 /// highlight box; this block rect stands in only until that box is mounted.
-/// The rect is relative to the article viewport's top, as the heading measures.
+/// The band is stored in unscrolled document space, relative to the article
+/// viewport's top at offset zero (`Cx::layout` does not move on scroll), and
+/// [`WindowState::reveal_from_band`] shifts it by the current scroll offset.
 pub(crate) fn publish_band(cx: &rune::Cx<WindowState>, model: &MdDoc, tab: &Tab) {
     let find = &tab.view.reader_find;
     let band = find.open.then(|| find.current_match()).flatten().and_then(|range| {
         let index = model.block_index_at(range.start)?;
         let key = model.block_key(index)?;
-        let rect = cx.window_layout(key)?;
-        let viewport = cx.window_layout(crate::reader::ARTICLE_SCROLL_KEY)?;
+        let rect = cx.layout(key)?;
+        let viewport = cx.layout(crate::reader::ARTICLE_SCROLL_KEY)?;
         Some(FindBand { top: rect[1] - viewport[1], bottom: rect[1] + rect[3] - viewport[1] })
     });
     find.band.set(band);
@@ -825,9 +841,11 @@ pub(crate) fn publish_band(cx: &rune::Cx<WindowState>, model: &MdDoc, tab: &Tab)
 /// Publishes the current hit's inner horizontal scroller (`bN/scroll`) for
 /// R-19's exact horizontal centre (R-19).
 ///
-/// The find handler reads the painted hit after layout; the scroller's window
-/// rect comes from this frame's view alongside the fallback band above, so the
-/// callback can turn the hit's window rect into a scroll-content x.
+/// The find handler reads the painted hit after layout; the scroller's
+/// unscrolled x and width come from this frame's view alongside the fallback
+/// band above, so the callback can turn the hit's window rect into a
+/// scroll-content x. Only x/width are read: vertical scroll never changes
+/// them and must not re-run the view.
 pub(crate) fn publish_find_scroll(cx: &rune::Cx<WindowState>, model: &MdDoc, tab: &Tab) {
     let find = &tab.view.reader_find;
     let scroll = find.open.then(|| find.current_match()).flatten().and_then(|range| {
@@ -835,9 +853,9 @@ pub(crate) fn publish_find_scroll(cx: &rune::Cx<WindowState>, model: &MdDoc, tab
         let key = model.block_key(index)?;
         // A table's wire wraps the renderer's `scroll` in `table-block-bN`;
         // code and display math mount it directly under the block.
-        [format!("{key}/table-block-{key}/scroll"), format!("{key}/scroll")]
-            .into_iter()
-            .find_map(|path| cx.window_layout(&path).map(|rect| FindScrollRect { key: path, rect }))
+        [format!("{key}/table-block-{key}/scroll"), format!("{key}/scroll")].into_iter().find_map(|path| {
+            cx.layout_with(&path, |rect| [rect[0], rect[2]]).map(|[x, width]| FindScrollRect { key: path, x, width })
+        })
     });
     find.block_scroll.replace(scroll);
 }

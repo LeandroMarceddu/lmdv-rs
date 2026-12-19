@@ -10,6 +10,7 @@ mod input;
 mod reports;
 
 pub use reports::{FrameReports, SavedAttempt};
+pub use rune_core::hosted_surface::{NativeSurfaceId, SampledSurfaceFrame};
 
 /// `App::on_frame_encoded`'s hook.
 pub type OnFrameEncoded = Box<dyn FnMut(&FrameEncoded)>;
@@ -237,6 +238,10 @@ pub struct FrameEncoded {
     exec_path: FrameExecPath,
     pacing_code: FramePacingCode,
     paint_passes: u8,
+    present_frame_id: Option<crate::types::FrameId>,
+    drawable_seq: Option<u64>,
+    presented_translation: Option<rune_motion::Vec2>,
+    sampled_surfaces: Vec<SampledSurfaceFrame>,
 }
 
 /// What a frame came to.
@@ -283,6 +288,16 @@ impl FrameEncoded {
     /// `"main"` for `App::run`).
     pub fn window(&self) -> Option<&str> {
         self.window.as_deref()
+    }
+
+    /// Deduplicated `(surface_id, frame_id)` pairs actually sampled by `El::native_surface` draws
+    /// on this `Drawn` frame, in first-drawn order.
+    ///
+    /// Empty when no native surface was sampled, for `Unchanged` and `Skipped` frames, or when no
+    /// encoded-frame hook or active gated observation consumer was subscribed.
+    #[inline]
+    pub fn sampled_surfaces(&self) -> &[SampledSurfaceFrame] {
+        &self.sampled_surfaces
     }
 
     getters! {
@@ -349,5 +364,14 @@ impl FrameEncoded {
         pacing_code: FramePacingCode;
         /// Number of paint passes executed for this frame (defaults to `1`).
         paint_passes: u8;
+        /// Presenter [`FrameId`](crate::types::FrameId) correlated with this `Drawn` frame when a
+        /// retained layer was composited or presented via an off-UI-thread lease; `None` otherwise.
+        present_frame_id: Option<crate::types::FrameId>;
+        /// Platform drawable sequence number correlated with this `Drawn` frame (for example
+        /// Metal's monotonic drawable sequence); `None` when unavailable or undrawn.
+        drawable_seq: Option<u64>;
+        /// Presented translation in logical points for the single tracked retained layer on this
+        /// `Drawn` frame; `None` when unavailable or undrawn.
+        presented_translation: Option<rune_motion::Vec2>;
     }
 }

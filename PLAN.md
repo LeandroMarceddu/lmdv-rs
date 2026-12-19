@@ -2,7 +2,7 @@
 
 A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Current state:** v0.17.0 released (app-side limits batch: HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewrite, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink/X11 square fallback, release signing/CI validation), with an unreleased follow-up batch fixing additional limits (SVG CSS/gradient strokes/use sizing/rotated gradients, subtitle inline styling/placement/track selection/export, poster thumbnails, sub/sup baseline, multi-caret in all fields, wider rename link scan). P0–P6 are implemented and the 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); Windows/macOS runtime checks for the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, media playback and subtitle overlay were verified on 2026-12-18. P7 packaging/hardening items remain (first tag carrying the AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
+**Current state:** v0.17.0 released (app-side limits batch: HTML figures, SVG dash/gradients/defs/use, table grid structure toolbar, spellcheck dictionary import, HTML/multi-line rename rewrite, reader-find/bulk-replace extensions, modifier-click multi-caret, cross-platform media + `<track>` subtitles, titlebar caption ink/X11 square fallback, release signing/CI validation), with unreleased follow-up batches fixing additional limits (SVG CSS/gradient strokes/use sizing/rotated gradients, subtitle inline styling/placement/track selection/export, poster thumbnails, sub/sup baseline, multi-caret in all fields, wider rename link scan) and the Rune `efca0b55` bump (titlebar public hooks OI-251/254, notched-wheel forwarding, scroll-invariant reader OI-201). P0–P6 are implemented and the 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); Windows/macOS runtime checks for the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, media playback and subtitle overlay were verified on 2026-12-18. P7 packaging/hardening items remain (first tag carrying the AppImage `.asc` and optional Authenticode secrets). This file is the execution plan; [`AGENTS.md`](AGENTS.md) is the operating contract; [`docs/BEHAVIOR_SPEC.md`](docs/BEHAVIOR_SPEC.md) is the 342-row behavior spec; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the design; [`docs/STATUS.md`](docs/STATUS.md) is the live handoff.
 
 > **Do not start a new phase without the user's explicit go-ahead.** See [`docs/STATUS.md`](docs/STATUS.md) for the current phase and open items.
 
@@ -23,7 +23,7 @@ A native Linux-first Markdown viewer/editor in Rust with [Rune](https://github.c
 
 - A general IDE or a Markdown dialect beyond the specification and GitHub.
 - Accounts, cloud sync, collaboration.
-- Windows Store/MSIX or full cross-platform parity: Windows and macOS builds ship; Windows core runtime is user-confirmed (OI-155), while the 0.16 titlebar and macOS runtime still need verification; Linux remains the primary product.
+- Windows Store/MSIX or full cross-platform parity: Windows and macOS builds ship; Windows core runtime is user-confirmed (OI-155) and the 0.16 titlebar/media/subtitle runtime checks were verified on Windows and macOS (2026-12-18); macOS has no automated runtime checklist; Linux remains the primary product.
 - Native-frame-only Linux chrome: lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030); `RUNE_LINUX_FRAME=0` keeps the native Linux frame as fallback.
 
 ---
@@ -78,7 +78,7 @@ Gates are run by the orchestrator, not trusted from a worker. A phase never adva
 Steps:
 
 - [x] `git init`, `.gitignore`, root `Cargo.toml`/`rust-toolchain.toml`/`rustfmt.toml`/`clippy.toml`.
-- [x] Vendor the full pinned Rune workspace under `vendor/rune/`; record rev in `vendor/rune/UPSTREAM.md`; repeat Rune's four `[patch.crates-io]` paths.
+- [x] Vendor the full pinned Rune workspace under `vendor/rune/`; record rev in `vendor/rune/UPSTREAM.md`; repeat Rune's `[patch.crates-io]` paths (retired at `efca0b55`: Rune retired its forked vendor tree, so the root workspace has no `[patch.crates-io]`).
 - [x] Add `scripts/vendor-rune.sh`, `scripts/apply-rune-patches.sh`, `scripts/check-vendor.sh`.
 - [x] Patch `0001-text-inline-object` (Span::image + rise) and `0002-close-request-veto`; the proof app draws an inline image on the text baseline; the close-veto tests prove a dirty native close stays open.
 - [x] Bootstrap the crate skeleton; `cargo check --workspace` passes.
@@ -187,8 +187,8 @@ Steps:
 Steps:
 
 - [x] Security corpus/fuzz: HTML, paths, image bombs, socket, huge tables/docs. — *P7-SEC parser corpus + multibyte math fix; image/socket fuzz still partial.*
-- [ ] Performance budgets on the target machine; memory; idle. — *typing/perf benchmarks pass (OI-064 fixed); OI-201 wheel-tick view rebuilds (~27–47 ms p95) remain open.*
-- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); Windows/macOS runtime checks for the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, inline media playback and subtitle overlay verified 2026-12-18. Remaining titlebar follow-ups OI-251/254.*
+- [ ] Performance budgets on the target machine; memory; idle. — *typing/perf benchmarks pass (OI-064 fixed); OI-201 is fixed: ordinary wheel notches and glide rebuild no reader views (the 2k-block bench expects ≤1 hairline-show commit and 0 glide commits); outline-open scroll-spy reveals remain discrete per-heading commits. Target-machine budget verification remains.*
+- [ ] Wayland/X11, NVIDIA/Mesa, scaling, IME, multi-window manual matrix. — *Windows core runtime manually confirmed (OI-155 fixed); Windows/macOS runtime checks for the 0.16 titlebar, palette caption ink, Windows 11 DWM rounding, inline media playback and subtitle overlay verified 2026-12-18. Titlebar follow-ups OI-251/254 are fixed via Rune #10071.*
 - [x] Packaging: AppImage and portable mode; icon/desktop/MIME; Windows NSIS installer. — *P7-PKG recipes + icon; signed `SHA256SUMS` since v0.10.0 (OI-153 fixed); the release workflow now signs the Linux AppImage, optionally Authenticode-signs Windows binaries, and CI validates PDFs explicitly and compile-checks macOS. First signed tag with the new assets/secrets remains to be observed.*
 - [x] Full parity audit; every checklist row has evidence or an accepted substitute/gap. — *342 rows: 283 done, 41 substitute, 0 partial, 18 n/a; see `docs/PARITY_AUDIT.md`.*
 - [ ] README/help/known gaps updated; close OpenChamber plan. — *README/help/known gaps refreshed for the unreleased app-side limits batch; V-08/OI-255 fixed; finish the plan close after the remaining P7 items are accepted or done.*

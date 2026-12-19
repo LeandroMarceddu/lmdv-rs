@@ -4,7 +4,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** v0.17.0 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets, OI-201 wheel-tick cost). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.17.0 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). Rune is pinned at `efca0b55` (no local patches), with the public titlebar hooks (#10071) and notched-wheel forwarding (#10044) adopted; the scroll-invariant reader derives scroll state without view rebuilds. P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 
@@ -285,5 +285,5 @@ See `docs/RISKS_AND_SPIKES.md`.
 - Cross-window tab drag has no clean Wayland path.
 - PDF/DOCX fidelity beyond Rune needs Typst/OOXML; math is 2× PNG with TeX alt (no MathML/OMML).
 - Multi-caret is upstream Rune `TextEdit` (`Ctrl+D`/`Ctrl+Alt+↑/↓` in the active editor field and Ctrl/Cmd+click in every text field); spellcheck uses system Hunspell dictionaries or a user-imported `.dic`/`.aff` pair with field-menu suggestions.
-- Media plays inline through Rune's native backends on Linux, Windows and macOS; local `<track>` WebVTT/SRT subtitles are parsed app-side, overlaid with inline styling/WebVTT placement and local track-selector chips, and embedded in HTML/EPUB exports. Windows/macOS playback, the subtitle overlay, the 0.16 titlebar palette caption ink and Windows 11 DWM rounding were runtime-verified (2026-12-18); Linux bare X11 uses square corners without a compositing manager, and OI-251/OI-254 remain app-side titlebar workarounds. Remaining SVG/subtitle residuals are OI-257/OI-258.
+- Media plays inline through Rune's native backends on Linux, Windows and macOS; local `<track>` WebVTT/SRT subtitles are parsed app-side, overlaid with inline styling/WebVTT placement and local track-selector chips, and embedded in HTML/EPUB exports. Windows/macOS playback, the subtitle overlay, the 0.16 titlebar palette caption ink and Windows 11 DWM rounding were runtime-verified (2026-12-18); Linux bare X11 uses square corners without a compositing manager. OI-251/OI-254 are fixed via Rune #10071 (`El::modal_exempt(true)`, `SplitView::titlebar(false).window_drag(false)`), and OI-201 is fixed by the scroll-invariant reader. Remaining SVG/subtitle residuals are OI-257/OI-258.
 - Rune pre-release: vendor bumps are upstream copies with no local patches; adapt app call sites to upstream APIs and rerun goldens.

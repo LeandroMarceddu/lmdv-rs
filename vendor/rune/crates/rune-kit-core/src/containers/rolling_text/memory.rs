@@ -11,6 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use rune::TextStyle;
+use rune_core::FxHashMap;
 
 use super::tokens::{self, Kind, Magnitude};
 use super::wheel::{self, Cascade};
@@ -22,33 +23,177 @@ pub(crate) const MAX_LABELS: usize = 512;
 pub(crate) const MAX_BYTES: usize = 256 * 1024;
 /// LCS only runs while `old × new` middle graphemes fit this budget; longer middles just cross.
 const LCS_BUDGET: usize = 48 * 48;
+/// Maximum face index span (`hi - lo`) emitted for a single wheel reel so builds stay O(1).
+const MAX_WHEEL_SPAN: i64 = 64;
 
-/// A digit column's wheel. Positions count faces; the reel draws face `p` at `(p − base)` lines.
-#[derive(Clone, Debug, PartialEq)]
+/// A wheel keeps one offset track for its entire lifetime. Rune owns
+/// velocity. Read its last painted travel, never a list of inputs:
+/// with a fast producer none of the last few targets need be visible.
+#[derive(Clone, Debug)]
 pub(crate) struct Wheel {
     pub base: i64,
     pub target: i64,
-    /// The last few targets: the reel can still be anywhere between them, so their faces stay.
-    pub recent: VecDeque<i64>,
-    /// Faces the last roll travelled.
-    pub moved: i64,
-    /// Counts this wheel's rolls; a smear replays on each.
+    /// Signed change of digit (at most nine), before discarding unseen laps.
+    pub moved: i32,
+    /// Distance to the previous target at retarget time, in faces.
+    lag: f32,
     pub rolls: u64,
-    /// The cascade's hold before this roll starts (`Cascade::Start`/`End` only).
     pub delay: f32,
+    /// Last painted position, in lines relative to base. Survives hidden builds.
+    painted: f32,
+    /// Last painted movement while in flight, shared by retargets in the same frame.
+    advance: f32,
+    /// Extrema requested since the last painted advance, including delayed departures.
+    pending: (i64, i64),
+    pub track: Option<Track>,
+}
+
+/// Subtract the two screen positions so scrolling or moving the label doesn't
+/// turn the wheel. Both are measured inside the column's entrance transform.
+#[derive(Clone, Debug)]
+pub(crate) struct Track {
+    pub slot: rune::Live<[f32; 4]>,
+    pub reel: rune::Live<[f32; 4]>,
+}
+
+pub(super) fn position_of(top: f32, y: f32, h: f32, height: f32) -> Option<f32> {
+    (top.is_finite() && y.is_finite() && h.is_finite() && height.is_finite() && h >= 0.5 && height >= 0.5)
+        .then(|| (top - y) / h)
+        .filter(|pos| pos.is_finite())
+}
+
+impl Track {
+    pub(super) fn position(&self) -> Option<f32> {
+        let [_, top, _, h] = self.slot.get();
+        let [_, y, _, height] = self.reel.get();
+        position_of(top, y, h, height)
+    }
 }
 
 impl Wheel {
-    /// The faces the reel draws, low and high.
+    pub(super) fn new(digit: u8) -> Self {
+        let base = i64::from(digit);
+        Self { base, target: base, moved: 0, lag: 0.0, rolls: 0, delay: 0.0, painted: 0.0, advance: 0.0, pending: (base, base), track: None }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_test_state(mut self, painted: f32, pending: (i64, i64)) -> Self {
+        self.painted = painted;
+        self.pending = pending;
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn painted(&self) -> f32 {
+        self.painted
+    }
+
     pub fn span(&self) -> (i64, i64) {
-        let lo = self.recent.iter().copied().min().unwrap_or(self.target);
-        let hi = self.recent.iter().copied().max().unwrap_or(self.target);
-        if self.recent.len() <= 1 { (lo, hi) } else { (lo - 1, hi + 1) }
+        if self.track.is_none() {
+            return (self.target, self.target);
+        }
+        // Include both ends of a delayed departure, plus room to brake or overshoot.
+        let painted = if self.painted.is_finite() {
+            self.painted.clamp(i64::MIN as f32, i64::MAX as f32).round() as i64
+        } else {
+            self.target.saturating_sub(self.base)
+        };
+        let from = self.base.saturating_add(painted);
+        let lo = from.min(self.pending.0).min(self.target).saturating_sub(2);
+        let hi = from.max(self.pending.1).max(self.target).saturating_add(2);
+        if hi.saturating_sub(lo) > MAX_WHEEL_SPAN {
+            let half = MAX_WHEEL_SPAN / 2;
+            (self.target.saturating_sub(half), self.target.saturating_add(half))
+        } else {
+            (lo, hi)
+        }
+    }
+
+    pub(super) fn retarget(&self, digit: u8, trend: i32, delay: f32, reduced: bool) -> Self {
+        if reduced {
+            // A face's layout position is relative to the same base for its
+            // lifetime. Changing the base would animate the face inside a
+            // reel whose offset just snapped to rest.
+            let painted = i64::from(digit).saturating_sub(self.base) as f32;
+            return Self { base: self.base, painted, ..Self::new(digit) };
+        }
+        let mut next = self.clone();
+        let prev_painted = if self.painted.is_finite() {
+            self.painted
+        } else {
+            self.target.saturating_sub(self.base) as f32
+        };
+        if !next.advance.is_finite() {
+            next.advance = 0.0;
+        }
+        let mut target = wheel::roll_target(self.target, i64::from(digit), trend);
+        if target == self.target {
+            next.painted = prev_painted;
+            return next;
+        }
+        let min_painted = self.pending.0.min(self.target).saturating_sub(self.base) as f32 - 20.0;
+        let max_painted = self.pending.1.max(self.target).saturating_sub(self.base) as f32 + 20.0;
+        let raw_painted = self.track.as_ref().and_then(Track::position).unwrap_or(prev_painted);
+        next.painted = raw_painted.clamp(min_painted, max_painted);
+        let advance = next.painted - prev_painted;
+        let advanced = advance.is_finite() && advance.abs() > 1e-4;
+        if advanced { next.advance = advance; }
+        next.lag = self.target.saturating_sub(self.base) as f32 - next.painted;
+        if next.lag.abs() <= 0.01 { next.advance = 0.0; }
+        next.moved = target.saturating_sub(self.target).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        let from = self.base.saturating_add(next.painted.round() as i64);
+        let ahead = target.saturating_sub(from);
+        // On reversal the old runway can put the requested face almost
+        // a lap ahead. Brake toward its nearer copy instead of racing on.
+        let remaining = target.saturating_sub(self.base) as f32 - next.painted;
+        if next.advance * (next.moved as f32) < 0.0 && remaining * next.advance.signum() > 5.0 {
+            target = target.saturating_sub(10 * ahead.signum());
+        } else if ahead.saturating_abs() > 14 {
+            // Keep enough runway to coast through repeated pulls.
+            target = from.saturating_add(ahead.signum() * (5 + (ahead.saturating_abs() - 5) % 10));
+        }
+        // Multiple commits can arrive before the first paint, or while waiting
+        // out a cascade delay. Retire old bounds only once the reel actually moves.
+        let (lo, hi) = if advanced { (self.target, self.target) } else { self.pending };
+        next.pending = (lo.min(target), hi.max(target));
+        next.target = target;
+        next.rolls += 1;
+        // A delay lets the old curve keep accelerating after we solve the new
+        // one from the painted pose. Stagger departures, never retargets.
+        let delay = if delay.is_finite() { delay.max(0.0) } else { 0.0 };
+        next.delay = if next.advance == 0.0 { delay } else { 0.0 };
+        next.track.get_or_insert_with(|| Track {
+            slot: rune::Live::new([0.0; 4]),
+            reel: rune::Live::new([0.0; 4]),
+        });
+        next
+    }
+
+    pub fn travel(&self) -> f32 {
+        self.target.saturating_sub(self.base) as f32 - self.painted
+    }
+
+    /// A cubic with zero end velocity brakes monotonically for v·duration ≤ 3·distance.
+    /// At duration = 1.5·distance/cruise that allows an incoming speed of 2·cruise.
+    /// A nine-face critical spring peaks at 9ω/e, so faster springs need a higher floor.
+    pub fn curve(&self, spring: rune::Spring) -> rune::Curve {
+        let delta = self.travel();
+        let cruise = wheel::cruise(spring);
+        // A single roll, a reversal or an almost-settled wheel keeps the
+        // caller's exact spring. Only govern sustained, same-direction pulls.
+        if spring.bounce == 0.0 && spring != rune::Spring::NONE
+            && self.advance * delta > 0.0 && self.moved as f32 * delta > 0.0
+            && self.lag * delta > 0.0 && self.lag.abs() >= 1.5 && delta.abs() * spring.omega() > 2.0 * cruise
+        {
+            rune::Curve::Hermite { duration: 1.5 * delta.abs() / cruise, end_velocity: 0.0 }
+        } else {
+            spring.into()
+        }
     }
 }
 
 /// One column of the plan.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Col {
     /// The token's key within the label (`n0d1`, `l7`).
     pub token: String,
@@ -77,7 +222,7 @@ pub(crate) struct Col {
 
 /// What this build draws.
 pub(crate) struct Plan {
-    pub cols: Vec<Col>,
+    pub cols: Rc<[Col]>,
     /// Symbols are replaced and no digit leaves: what leaves crossfades with a small kiss.
     pub kiss: bool,
 }
@@ -93,37 +238,80 @@ pub(crate) struct Opts {
     pub reduced: bool,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Memory {
     text: String,
     font: Option<TextStyle>,
-    cols: Vec<Col>,
+    cols: Rc<[Col]>,
+    steady_plan: Rc<Plan>,
     literals: Vec<Vec<(String, u64)>>,
     numbers: Vec<Magnitude>,
     total: f32,
     next: u64,
     seen: bool,
-    used: u64,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        let cols: Rc<[Col]> = Rc::from([]);
+        let steady_plan = Rc::new(Plan { cols: Rc::clone(&cols), kiss: false });
+        Self {
+            text: String::new(),
+            font: None,
+            cols,
+            steady_plan,
+            literals: Vec::new(),
+            numbers: Vec::new(),
+            total: 0.0,
+            next: 0,
+            seen: false,
+        }
+    }
 }
 
 impl Memory {
     fn bytes(&self, key: &str) -> usize {
-        key.len() + self.text.len() + self.cols.iter().map(|c| c.token.len() + c.text.len() + 120).sum::<usize>()
+        key.len() + self.text.len() + self.cols.iter().map(|c| {
+            let sensors = if c.wheel.as_ref().is_some_and(|w| w.track.is_some()) {
+                2 * (size_of::<rune::live::Source>() + 2 * size_of::<usize>())
+            } else {
+                0
+            };
+            c.token.len() + c.text.len() + size_of::<Col>() + sensors
+        }).sum::<usize>()
+    }
+}
+
+struct StoredLabel {
+    mem: Rc<Memory>,
+    used: u64,
+    bytes: usize,
+}
+
+impl Default for StoredLabel {
+    fn default() -> Self {
+        Self { mem: Rc::new(Memory::default()), used: 0, bytes: 0 }
     }
 }
 
 #[derive(Default)]
 struct Store {
-    labels: HashMap<String, Memory>,
+    labels: HashMap<String, StoredLabel>,
     tick: u64,
     bytes: usize,
 }
 
 impl Store {
-    /// Drops the least recently built labels until both bounds hold, never `keep_key`
-    /// (the label being built, so one label bigger than the byte bound is still remembered).
+    /// Drops the least recently built labels until both bounds hold. A label
+    /// that can't fit on its own renders once without displacing other labels.
     fn evict(&mut self, keep_key: &str) {
         if self.labels.len() <= MAX_LABELS && self.bytes <= MAX_BYTES {
+            return;
+        }
+        if self.labels.get(keep_key).is_some_and(|m| m.bytes > MAX_BYTES)
+            && let Some(oversized) = self.labels.remove(keep_key)
+        {
+            self.bytes -= oversized.bytes;
             return;
         }
         let mut order: Vec<(u64, String)> = self
@@ -132,7 +320,7 @@ impl Store {
             .filter(|(k, _)| k.as_str() != keep_key)
             .map(|(k, m)| (m.used, k.clone()))
             .collect();
-        order.sort_unstable();
+        rune_core::sort::small_sort_unstable_by(&mut order, |a, b| a < b);
         // Down to three quarters, so the sort isn't paid on every new label.
         let (labels, bytes) = (MAX_LABELS * 3 / 4, MAX_BYTES * 3 / 4);
         for (_, k) in order {
@@ -140,7 +328,7 @@ impl Store {
                 break;
             }
             if let Some(m) = self.labels.remove(&k) {
-                self.bytes -= m.bytes(&k);
+                self.bytes -= m.bytes;
             }
         }
     }
@@ -158,53 +346,63 @@ pub(crate) fn stored() -> (usize, usize) {
 }
 
 fn plan_for_entry(
-    mem: &mut Memory,
+    entry: &mut StoredLabel,
     key: &str,
     text: &str,
     font: TextStyle,
     o: Opts,
     tick: u64,
     bytes: &mut usize,
-) -> Plan {
-    mem.used = tick;
-    let previous = rune::memo::snapshot(key, mem);
-    let mut next = (*previous).clone();
-    next.used = tick;
-    let unchanged = previous.seen && previous.text == text && previous.font == Some(font);
-    let plan = if unchanged {
-        Plan { cols: previous.cols.clone(), kiss: false }
-    } else {
-        change(&previous, &mut next, text, font, o)
-    };
-    if !unchanged {
-        next.seen = true;
-        next.text.clear();
-        next.text.push_str(text);
-        next.font = Some(font);
-        // The last roll stays (a smear keeps playing through rebuilds); entrances are spent.
-        next.cols.clear();
-        next.cols.extend(
-            plan.cols.iter().map(|c| Col { enters: false, dx: 0.0, delay: 0.0, replaces: false, ..c.clone() }),
-        );
+) -> Rc<Plan> {
+    entry.used = tick;
+    let previous = rune::memo::snapshot(key, &entry.mem);
+    let prev_mem: &Memory = &previous;
+    if prev_mem.seen && prev_mem.text == text && prev_mem.font == Some(font) {
+        entry.mem = Rc::clone(&*previous);
+        entry.bytes = entry.mem.bytes(key);
+        *bytes += entry.bytes;
+        return Rc::clone(&prev_mem.steady_plan);
     }
-    *mem = next;
-    *bytes += mem.bytes(key);
+    let mut next = Memory {
+        text: text.to_owned(),
+        font: Some(font),
+        cols: Rc::from([]),
+        steady_plan: Rc::clone(&prev_mem.steady_plan),
+        literals: Vec::new(),
+        numbers: Vec::new(),
+        total: prev_mem.total,
+        next: prev_mem.next,
+        seen: true,
+    };
+    let plan = Rc::new(change(prev_mem, &mut next, text, font, o));
+    // The last roll stays (a smear keeps playing through rebuilds); entrances are spent.
+    let steady_cols: Rc<[Col]> = Rc::from(
+        plan.cols
+            .iter()
+            .map(|c| Col { enters: false, dx: 0.0, delay: 0.0, replaces: false, ..c.clone() })
+            .collect::<Vec<_>>(),
+    );
+    next.steady_plan = Rc::new(Plan { cols: Rc::clone(&steady_cols), kiss: false });
+    next.cols = steady_cols;
+    entry.bytes = next.bytes(key);
+    entry.mem = Rc::new(next);
+    *bytes += entry.bytes;
     plan
 }
 
 /// Plans this build of label `key` showing `text` and remembers it.
-pub(crate) fn plan(key: &str, text: &str, font: TextStyle, o: Opts) -> Plan {
+pub(crate) fn plan(key: &str, text: &str, font: TextStyle, o: Opts) -> Rc<Plan> {
     let slot = memory_slot();
     let mut store = slot.borrow_mut();
     store.tick += 1;
     let tick = store.tick;
     let Store { labels, bytes, .. } = &mut *store;
-    let plan = if let Some(mem) = labels.get_mut(key) {
-        *bytes -= mem.bytes(key);
-        plan_for_entry(mem, key, text, font, o, tick, bytes)
+    let plan = if let Some(entry) = labels.get_mut(key) {
+        *bytes -= entry.bytes;
+        plan_for_entry(entry, key, text, font, o, tick, bytes)
     } else {
-        let mem = labels.entry(key.to_owned()).or_default();
-        plan_for_entry(mem, key, text, font, o, tick, bytes)
+        let entry = labels.entry(key.to_owned()).or_default();
+        plan_for_entry(entry, key, text, font, o, tick, bytes)
     };
     store.evict(key);
     plan
@@ -215,7 +413,7 @@ fn change(previous: &Memory, next: &mut Memory, text: &str, font: TextStyle, o: 
     let mut toks = split.tokens;
     // Literal graphemes keep the ids they had in the same segment; a new one that takes a
     // removed one's place crossfades in for it.
-    let mut paired: HashMap<usize, u64> = HashMap::new();
+    let mut paired: FxHashMap<usize, u64> = FxHashMap::default();
     let mut literals = Vec::with_capacity(split.segments.len());
     let lit_total: usize = split.segments.iter().map(Vec::len).sum();
     let mut lit_index: Vec<usize> = Vec::with_capacity(lit_total);
@@ -299,19 +497,7 @@ fn change(previous: &Memory, next: &mut Memory, text: &str, font: TextStyle, o: 
         let col = match prev.get(t.key.as_str()) {
             Some(c) => {
                 let wheel = match (t.kind.digit(), &c.wheel) {
-                    (Some(digit), Some(w)) => {
-                        let target = if c.text == t.text { w.target } else { wheel::roll_target(w.target, i64::from(digit), trend) };
-                        let mut recent = w.recent.clone();
-                        if target != w.target {
-                            recent.push_back(target);
-                            if recent.len() > 3 {
-                                recent.pop_front();
-                            }
-                        }
-                        let rolled = target != w.target;
-                        let moved = if rolled { target - w.target } else { w.moved };
-                        Some(Wheel { target, recent, moved, rolls: w.rolls + u64::from(rolled), delay: if sweep && rolled { delay } else { 0.0 }, ..w.clone() })
-                    }
+                    (Some(digit), Some(w)) => Some(w.retarget(digit, trend, if sweep { delay } else { 0.0 }, o.reduced)),
                     _ => None,
                 };
                 Col { x, w, text: t.text.clone(), at: t.at, enters: false, dx: 0.0, delay: 0.0, replaces: false, wheel, ..(*c).clone() }
@@ -325,7 +511,7 @@ fn change(previous: &Memory, next: &mut Memory, text: &str, font: TextStyle, o: 
                     .or_else(|| (t.kind == Kind::Symbol).then(|| by_identity.get(t.identity.as_str()).copied()).flatten());
                 kiss |= replaced.is_some();
                 let from = replaced.map(|c| c.x).or(starts[i]).unwrap_or(x);
-                let wheel = t.kind.digit().map(|digit| Wheel { base: i64::from(digit), target: i64::from(digit), recent: VecDeque::from([i64::from(digit)]), moved: 0, rolls: 0, delay: 0.0 });
+                let wheel = t.kind.digit().map(Wheel::new);
                 Col {
                     token: t.key.clone(),
                     identity: t.identity.clone(),
@@ -346,7 +532,7 @@ fn change(previous: &Memory, next: &mut Memory, text: &str, font: TextStyle, o: 
         cols.push(col);
     }
     let leaving_digit = previous.cols.iter().any(|c| c.wheel.is_some() && !cols.iter().any(|n| n.token == c.token));
-    Plan { cols, kiss: kiss && !leaving_digit }
+    Plan { cols: Rc::from(cols), kiss: kiss && !leaving_digit }
 }
 
 fn fmt_lit_key(id: u64, buf: &mut [u8; 24]) -> &str {

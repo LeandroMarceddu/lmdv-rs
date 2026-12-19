@@ -7,12 +7,13 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Color, Drag, El, Icon, Phase, Spring, Tx};
+use rune::{Color, Direction, Drag, El, Icon, Key, KeyEvent, Phase, Spring, Tx};
 
 use crate::overlays::combobox::builder_setters;
 use crate::{IconButton, Kit};
 
 mod auto_scroll;
+mod band;
 mod drag;
 #[cfg(test)]
 mod drag_out_scroll_tests;
@@ -23,9 +24,15 @@ mod group;
 mod group_tests;
 #[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod keyboard_and_metrics_tests;
 mod layout;
 #[cfg(test)]
+mod mutation_tests;
+#[cfg(test)]
 mod overflow_tests;
+#[cfg(test)]
+mod rtl_drag_tests;
 #[cfg(test)]
 mod saved_intrinsic_slop_tests;
 mod tab;
@@ -182,6 +189,25 @@ impl<'a, S: 'static> TabItem<'a, S> {
         /// drop-onto is disabled.
         [some] allow_drop_onto(allow: bool) => core.allow_drop_onto;
     }
+    /// Accessible label for this tab's close button, overriding [`TabWords::close`] (and the
+    /// localized [`rune::Label::CloseTab`] fallback). Blank values restore the default fallback so
+    /// the close button is never unnamed.
+    pub fn close_label(mut self, label: impl Into<String>) -> Self {
+        self.core.close_label = crate::nonblank(label);
+        self
+    }
+    /// Sets the tab's explicit unshrunk horizontal width in points in place of measuring its
+    /// title, for a tab that draws its own title (for example inside [`Self::decorate`]). Applies
+    /// to unpinned horizontal tabs in [`TabOverflow::Scroll`] and [`TabOverflow::ShrinkThenScroll`]
+    /// with [`TabStrip::intrinsic_widths`] enabled, clamped to the strip's min and max bounds.
+    /// Negative and non-finite values clamp to `0.0` before bound clamping. Ignored on pinned
+    /// tabs, vertical strips, and equal-width `ShrinkThenScroll`. For lazy strips past
+    /// [`BAND_PAST`], pass the same width on [`TabSlot::width`] so unbuilt tabs reserve matching
+    /// space.
+    pub fn width(mut self, points: f32) -> Self {
+        self.core.width = Some(crate::tokens::metrics::non_neg(points));
+        self
+    }
     /// Wraps the built tab: a context menu handler, a hover card's anchor, or a pane chip with
     /// `.on_drag(...).claims_drag_axis(vertical).touch_drag_axis(vertical)`.
     pub fn decorate(mut self, f: impl FnOnce(El, TabDensity) -> El + 'a) -> Self { self.core.wrap = Some(Box::new(f)); self }
@@ -236,6 +262,16 @@ impl<S: 'static> TabBind for TabHandlers<S> {
             if finished && access(s).complete_incoming_dwell(token) {
                 tx.animated();
             } else {
+                tx.live_only();
+            }
+        })
+    }
+
+    fn bind_reconcile_drag(&self, sentinel: El, auto: &Rc<auto_scroll::View>) -> El {
+        let Some(access) = self.access.clone() else { return sentinel };
+        let auto = Rc::clone(auto);
+        sentinel.on_mount(move |s: &mut S, tx: &mut Tx| {
+            if !auto_scroll::with_drop_onto_snapshot(&auto, |snap| access(s).reconcile_snapshot(snap)) {
                 tx.live_only();
             }
         })
@@ -312,7 +348,7 @@ impl<S: 'static> TabBind for TabHandlers<S> {
         let target = tab::DragTarget { lane, vertical, select_early, active, scroll: ctx.scroll_key.to_owned(), auto: ctx.auto.clone() };
         slot.claims_drag_axis(!vertical).drag_threshold(claim_threshold).on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| match d.phase {
             Phase::Down => {
-                if tab::drag_down(access(s), &target, d, select.is_some(), tx)
+                if tab::drag_down(access(s), &target, d, &id, select.is_some(), tx)
                     && let Some(f) = &select
                 {
                     f(s, &id, tx);
@@ -328,9 +364,11 @@ impl<S: 'static> TabBind for TabHandlers<S> {
             }
             Phase::Up => match tab::drag_up(access(s), d, target.select_early, tx) {
                 Release::Click | Release::None => {}
-                Release::Reorder { from, to } => {
-                    if let Some(f) = &reorder {
-                        f(s, TabReorder { id: id.clone(), from, to }, tx);
+                Release::Reorder { to } => {
+                    if let Some(f) = &reorder
+                        && let Some(ev) = auto_scroll::with_drop_onto_snapshot(&target.auto, |snap| drag::validate_tab_reorder(snap, &id, to))
+                    {
+                        f(s, ev, tx);
                     }
                     access(s).dropped();
                 }
@@ -344,9 +382,13 @@ impl<S: 'static> TabBind for TabHandlers<S> {
                         f(s, onto, tx);
                     }
                 }
-                Release::TearOut { from, offset } => {
-                    if let Some(f) = &tear {
-                        f(s, TabTearOut { id: id.clone(), index: from, offset, window_point: Some(d.window_point()), screen_point: d.screen_point() }, tx);
+                Release::TearOut { offset } => {
+                    if let Some(f) = &tear
+                        && let Some(out) = auto_scroll::with_drop_onto_snapshot(&target.auto, |snap| {
+                            drag::validate_tab_tear_out(snap, &id, offset, Some(d.window_point()), d.screen_point())
+                        })
+                    {
+                        f(s, out, tx);
                     }
                 }
                 Release::GroupReorder(_) | Release::GroupTearOut(_) => {}
@@ -381,28 +423,59 @@ impl<S: 'static> TabBind for TabHandlers<S> {
             }
             Phase::Up => match group::drag_up(access(s), d, tx) {
                 Release::GroupReorder(r) => {
-                    if let Some(f) = &reorder {
-                        let drag::GroupReorderRelease { id, from, to, from_group, to_group, tab_ids } = *r;
-                        f(s, TabGroupReorder { id, from, to, from_group, to_group, tab_ids: tab_ids.into_vec() }, tx);
+                    if let Some(f) = &reorder
+                        && let Some(ev) = auto_scroll::with_drop_onto_snapshot(&target.auto, |snap| drag::validate_group_reorder(snap, *r))
+                    {
+                        f(s, ev, tx);
                     }
                     access(s).dropped();
                 }
                 Release::GroupTearOut(t) => {
-                    if let Some(f) = &tear {
-                        let drag::GroupTearOutRelease { id, range, tab_ids, offset } = *t;
-                        let out = TabGroupTearOut {
-                            id,
-                            range,
-                            tab_ids: tab_ids.into_vec(),
-                            offset,
-                            window_point: Some(d.window_point()),
-                            screen_point: d.screen_point(),
-                        };
+                    if let Some(f) = &tear
+                        && let Some(out) = auto_scroll::with_drop_onto_snapshot(&target.auto, |snap| {
+                            drag::validate_group_tear_out(snap, *t, Some(d.window_point()), d.screen_point())
+                        })
+                    {
                         f(s, out, tx);
                     }
                 }
                 Release::Click | Release::None | Release::Reorder { .. } | Release::DropOnto(_) | Release::TearOut { .. } => {}
             },
+        })
+    }
+
+    fn bind_list_key(&self, list: El, ctx: layout::ListKeyCtx) -> El {
+        let Some(reorder) = self.reorder.clone() else { return list };
+        list.chain_on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+            if !ev.mods.alt || ev.mods.cmd || ev.mods.ctrl || ev.mods.logo {
+                return false;
+            }
+            let delta: isize = match (ctx.vertical, &ev.key) {
+                (true, Key::Up) => -1,
+                (true, Key::Down) => 1,
+                (false, Key::Left) => if tx.key_direction() == Direction::Rtl { 1 } else { -1 },
+                (false, Key::Right) => if tx.key_direction() == Direction::Rtl { -1 } else { 1 },
+                _ => return false,
+            };
+            let Some(focused) = tx.focused().and_then(|k| k.strip_prefix("t-")) else {
+                return false;
+            };
+            let Some(idx) = ctx.ids.iter().position(|id| id == focused) else {
+                return false;
+            };
+            let (lo, hi) = ctx.partitions[idx];
+            if hi <= lo {
+                return false;
+            }
+            let dst = (idx as isize + delta).clamp(lo as isize, (hi - 1) as isize) as usize;
+            if dst != idx {
+                let id = ctx.ids[idx].clone();
+                let tab_key = ["t-", id.as_str()].concat();
+                reorder(s, TabReorder { id, from: idx, to: dst }, tx);
+                tx.focus(tab_key.clone(), true);
+                tx.scroll_into_view_in(ctx.scroll_key.clone(), tab_key);
+            }
+            true
         })
     }
 }
@@ -480,6 +553,13 @@ impl<'a, S: 'static> TabStrip<'a, S> {
     }
     /// A tab's height (default 28).
     pub fn row_height(mut self, points: f32) -> Self { self.core.row_height = Some(points.max(1.0)); self }
+    /// Overrides the corner radius of tab pills in points (defaults to
+    /// `Kit::metrics.tab_strip.radius` / `k.radius.md`).
+    pub fn tab_radius(mut self, radius: f32) -> Self {
+        self.core.tab_radius = Some(crate::tokens::metrics::non_neg(radius));
+        self
+    }
+    crate::containers::scroll_bar_setters!(core.scroll_bar);
     /// Pointer travel (points) before a tab or group drag starts (default `4.0`), also forwarded
     /// as [`El::click_slop`] on tabs and group headers and [`El::drag_threshold`] for orthogonal
     /// child-chip drag handoff. Negative and non-finite values clamp to `0.0`.
@@ -522,6 +602,9 @@ impl<'a, S: 'static> TabStrip<'a, S> {
         /// plain vertical wheels pass through to enclosing vertical scrollers (see
         /// [`El::scroll_x_wheel`]).
         [set] scroll_x_wheel(enabled: bool) => core.scroll_x_wheel;
+        /// Enables `Alt+Arrow` and `Alt+Shift+Arrow` keyboard tab reordering within each tab's
+        /// pin/break/group partition (default `true`). Requires [`Self::on_reorder`].
+        [set] keyboard_reorder(enabled: bool) => core.keyboard_reorder;
         /// Minimum width (points) for unpinned horizontal tabs under [`TabOverflow::Scroll`] (default
         /// `28.0`, matching [`TabOverflow::HORIZONTAL_DEFAULT`]). Ignored for vertical strips and
         /// [`TabOverflow::ShrinkThenScroll`], whose variant carries its own bounds. When greater than

@@ -59,10 +59,14 @@ impl Highlighter {
                 .filter(|e| e.id == cache_id && e.lang.as_deref() == lang && e.src.as_str() == code)
                 .map(|e| (Rc::clone(&e.src), Rc::clone(&e.out)))
         }) {
+            if self.f.is_none() {
+                clear_builtin_provisional();
+            }
             return (src, out, false);
         }
         let (out, provisional): (Rc<[Highlight]>, bool) = match &self.f {
             None => {
+                clear_builtin_provisional();
                 let out = builtin_rc(lang, code);
                 (out, last_builtin_provisional())
             }
@@ -104,6 +108,7 @@ impl Highlighter {
         }
         let code = coloured_prefix(code);
         if code.is_empty() {
+            clear_builtin_provisional();
             return Rc::from([]);
         }
         builtin_streaming_rc(lang, code)
@@ -121,10 +126,14 @@ impl Highlighter {
         offset: usize,
     ) -> Rc<[rune::Span]> {
         if self.is_builtin() && !lang.is_some_and(known) {
+            clear_builtin_provisional();
             return Rc::from([]);
         }
         let code = coloured_prefix(code);
         if code.is_empty() {
+            if self.is_builtin() {
+                clear_builtin_provisional();
+            }
             return Rc::from([]);
         }
         let theme_hash = hash_of(*theme);
@@ -144,6 +153,9 @@ impl Highlighter {
                     CachedThemedSpans::Color(_) => None,
                 })
         }) {
+            if self.is_builtin() {
+                clear_builtin_provisional();
+            }
             return hit;
         }
         let (src, highlights, provisional) = self.highlight_with_src_checked(lang, code);
@@ -171,13 +183,21 @@ impl Highlighter {
         spans
     }
 
-    /// Cached 24-byte `Rc<[rune::ColorSpan]>` for `code`'s first 128 KiB when `!theme.has_weights()`,
-    /// or `None` when `theme` configures per-kind font weights.
+    /// Cached 24-byte `Rc<[rune::ColorSpan]>` for `code`'s first 128 KiB when none of its
+    /// highlighted tokens configure a font weight in `theme`, or `None` when a weighted token is
+    /// present.
     pub fn shared_color_spans(&self, lang: Option<&str>, code: &str, theme: &SyntaxTheme, offset: usize) -> Option<Rc<[rune::ColorSpan]>> {
-        if theme.has_weights() { return None; }
-        if self.is_builtin() && !lang.is_some_and(known) { return Some(Rc::from([])); }
+        if self.is_builtin() && !lang.is_some_and(known) {
+            clear_builtin_provisional();
+            return Some(Rc::from([]));
+        }
         let code = coloured_prefix(code);
-        if code.is_empty() { return Some(Rc::from([])); }
+        if code.is_empty() {
+            if self.is_builtin() {
+                clear_builtin_provisional();
+            }
+            return Some(Rc::from([]));
+        }
         let theme_hash = hash_of(*theme);
         let cache_id = cache_id_with_web_gen(self.id);
         let key = hash_of((cache_id, lang, theme_hash, offset, code, 1u8));
@@ -189,9 +209,15 @@ impl Highlighter {
                     CachedThemedSpans::Full(_) => None,
                 })
         }) {
+            if self.is_builtin() {
+                clear_builtin_provisional();
+            }
             return Some(hit);
         }
         let (src, highlights, provisional) = self.highlight_with_src_checked(lang, code);
+        if theme.has_weights_in(&highlights) {
+            return None;
+        }
         let spans: Rc<[rune::ColorSpan]> = theme.color_spans(&highlights, offset).into();
         if provisional {
             return Some(spans);
@@ -216,14 +242,18 @@ impl Highlighter {
         Some(spans)
     }
 
-    /// Compact 24-byte `Rc<[rune::ColorSpan]>` for a still-growing streaming code prefix when
-    /// `!theme.has_weights()`, reusing [`Highlighter::builtin`]'s incremental settled-line frontier.
+    /// Compact 24-byte `Rc<[rune::ColorSpan]>` for a still-growing streaming code prefix when none
+    /// of its highlighted tokens configure a font weight in `theme`, reusing
+    /// [`Highlighter::builtin`]'s incremental settled-line frontier. Returns `None` when a
+    /// weighted token is present.
     pub fn color_spans_streaming(&self, lang: Option<&str>, code: &str, theme: &SyntaxTheme, offset: usize) -> Option<Rc<[rune::ColorSpan]>> {
-        if theme.has_weights() { return None; }
         if self.f.is_some() { return self.shared_color_spans(lang, code, theme, offset); }
         let code = coloured_prefix(code);
-        if code.is_empty() { return Some(Rc::from([])); }
-        Some(builtin_streaming_color_spans(lang, code, theme, offset))
+        if code.is_empty() {
+            clear_builtin_provisional();
+            return Some(Rc::from([]));
+        }
+        builtin_streaming_color_spans(lang, code, theme, offset)
     }
 
     /// Themed [`CertifiedSpans`](rune::text::CertifiedSpans) for `code`'s first 128 KiB (cut at a
@@ -255,6 +285,7 @@ impl Highlighter {
         }
         let code = coloured_prefix(code);
         if code.is_empty() {
+            clear_builtin_provisional();
             return rune::text::CertifiedSpans::new();
         }
         builtin_streaming_certified_spans(lang, code, theme, offset)
@@ -295,7 +326,20 @@ impl fmt::Debug for Highlighter {
 /// overlapping, at most [`MAX_TOKENS`] of them.
 fn tidy(mut v: Vec<Highlight>, src: &str) -> Vec<Highlight> {
     v.retain(|(r, _)| r.start < r.end && r.end <= src.len() && src.is_char_boundary(r.start) && src.is_char_boundary(r.end));
-    v.sort_by_key(|(r, _)| r.start);
+    if !v.is_sorted_by_key(|(r, _)| r.start) {
+        let mut order: Vec<usize> = (0..v.len()).collect();
+        rune_core::sort::small_sort_unstable_by(&mut order, |&a, &b| (v[a].0.start, a) < (v[b].0.start, b));
+        for start in 0..order.len() {
+            let mut cur = start;
+            while order[cur] != start {
+                let next = order[cur];
+                order[cur] = cur;
+                v.swap(cur, next);
+                cur = next;
+            }
+            order[cur] = cur;
+        }
+    }
     let mut last = 0;
     v.retain(|(r, _)| {
         let keep = r.start >= last;
@@ -320,11 +364,21 @@ fn last_builtin_provisional() -> bool {
     }
 }
 
+#[inline]
+pub(in crate::syntax) fn clear_builtin_provisional() {
+    #[cfg(feature = "syntax")]
+    LEXERS.with_borrow_mut(|l| l.clear_last_provisional());
+}
+
 fn builtin_streaming_rc(lang: Option<&str>, code: &str) -> Rc<[Highlight]> {
     #[cfg(feature = "syntax")]
     {
-        let Some(lang) = lang.map(Lang::from_name_or_auto).filter(|&l| l != Lang::PLAIN) else { return Rc::from([]) };
+        let Some(lang) = lang.map(Lang::from_name_or_auto).filter(|&l| l != Lang::PLAIN) else {
+            clear_builtin_provisional();
+            return Rc::from([]);
+        };
         if code.is_empty() {
+            clear_builtin_provisional();
             return Rc::from([]);
         }
         LEXERS.with_borrow_mut(|l| l.highlights_streaming_rc(lang, code))
@@ -345,9 +399,11 @@ fn builtin_streaming_certified_spans(
     #[cfg(feature = "syntax")]
     {
         let Some(lang) = lang.map(Lang::from_name_or_auto).filter(|&l| l != Lang::PLAIN) else {
+            clear_builtin_provisional();
             return rune::text::CertifiedSpans::new();
         };
         if code.is_empty() {
+            clear_builtin_provisional();
             return rune::text::CertifiedSpans::new();
         }
         LEXERS.with_borrow_mut(|l| l.certified_spans_streaming(lang, code, theme, offset))
@@ -364,20 +420,22 @@ fn builtin_streaming_color_spans(
     code: &str,
     theme: &SyntaxTheme,
     offset: usize,
-) -> Rc<[rune::ColorSpan]> {
+) -> Option<Rc<[rune::ColorSpan]>> {
     #[cfg(feature = "syntax")]
     {
         let Some(lang) = lang.map(Lang::from_name_or_auto).filter(|&l| l != Lang::PLAIN) else {
-            return Rc::from([]);
+            clear_builtin_provisional();
+            return Some(Rc::from([]));
         };
         if code.is_empty() {
-            return Rc::from([]);
+            clear_builtin_provisional();
+            return Some(Rc::from([]));
         }
         LEXERS.with_borrow_mut(|l| l.color_spans_streaming(lang, code, theme, offset))
     }
     #[cfg(not(feature = "syntax"))]
     {
         let _ = (lang, code, theme, offset);
-        Rc::from([])
+        Some(Rc::from([]))
     }
 }

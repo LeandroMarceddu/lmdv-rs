@@ -1,16 +1,18 @@
 //! Switch (`@opencode/ui` forms/switch): compact (default, drawn as an NSSwitch), the compact
 //! look as the web draws it ([`Switch::web`]), and the standard appearance.
 
-use rune::{El, TextStyle, Tx, el, row, text};
+use rune::{Color, El, TextStyle, Tx, el, row, text};
 
-use crate::{Acts, ControlSize, Kit, State, headless};
+use crate::{Acts, ControlSize, Kit, State, headless, nonblank};
 
 pub struct Switch {
+    key: Option<String>,
     label: Option<String>,
     checked: bool,
     standard: bool,
     web: bool,
     flat: bool,
+    track_on_color: Option<Color>,
     size: ControlSize,
     hide_label: bool,
     description: Option<String>,
@@ -21,17 +23,24 @@ pub struct Switch {
 impl Switch {
     pub fn new(checked: bool) -> Switch {
         Switch {
+            key: None,
             label: None,
             checked,
             standard: false,
             web: false,
             flat: false,
+            track_on_color: None,
             size: ControlSize::Mini,
             hide_label: false,
             description: None,
             state: State::Rest,
             acts: Acts::default(),
         }
+    }
+    /// Explicit element key for the switch root (blank keys are ignored).
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = nonblank(key);
+        self
     }
     pub fn label(mut self, l: impl Into<String>) -> Self {
         self.label = Some(l.into());
@@ -71,6 +80,12 @@ impl Switch {
         self.flat = true;
         self
     }
+    /// Overrides the checked ("on") track fill colour across compact, [`Self::web`], and
+    /// [`Self::standard`] switches while preserving unchecked and disabled track fills.
+    pub fn track_on_color(mut self, color: Color) -> Self {
+        self.track_on_color = Some(color);
+        self
+    }
     /// The track and knob of an `NSSwitch` of this size on macOS 27: Mini (36 × 16, the size
     /// System Settings uses) unless set, or the kit's own size from `Kit::metrics.switch`. The
     /// standard and web appearances keep their own size.
@@ -107,8 +122,18 @@ impl Switch {
         } else {
             (TextStyle { line_height: k.text_size(16.0), ..k.ty.small }, c.text_faint)
         };
-        let mut root = row().gap(8.0).center_y();
-        if let Some(l) = self.label.as_deref().filter(|_| !self.hide_label) {
+        let visible_label = self.label.as_deref().filter(|_| !self.hide_label);
+        let has_visible_text = visible_label.is_some() || self.description.is_some();
+        let mut root = if k.touch_controls() {
+            let r = row()
+                .gap(8.0)
+                .min_w(crate::tokens::metrics::TOUCH_TARGET_MIN)
+                .min_h(crate::tokens::metrics::TOUCH_TARGET_MIN);
+            if has_visible_text { r.center_y() } else { r.center() }
+        } else {
+            row().gap(8.0).center_y()
+        };
+        if let Some(l) = visible_label {
             root = root.child(text(l).key("label").font(lf).color(lc).a11y_hidden());
         }
         if let Some(d) = self.description.as_deref() {
@@ -123,6 +148,9 @@ impl Switch {
             );
         }
         root = root.child(control.key("control").a11y_hidden());
+        if let Some(key) = self.key {
+            root = root.key(key);
+        }
         let mut sw = headless::Switch::new(self.checked, root)
             .disabled(disabled)
             .with_acts(self.acts);
@@ -160,12 +188,17 @@ impl Switch {
     fn raised_switch(&self, k: &Kit, track_box: (f32, f32, f32), thumb_box: (f32, f32, f32, f32, f32)) -> El {
         let c = &k.c;
         let look = k.switch_look();
+        let on_fill = if self.state == State::Disabled {
+            c.bg_accent
+        } else {
+            self.track_on_color.unwrap_or(c.bg_accent)
+        };
         let (base, sheen_bottom, elevation, knob, border) = if self.checked {
-            (c.bg_accent, k.light_on(0.1, c.bg_accent), &k.elevation.switch_on, c.knob_on, look.track_border_on)
+            (on_fill, k.light_on(0.1, on_fill), &k.elevation.switch_on, c.knob_on, look.track_border_on)
         } else {
             (c.layer_04, k.light_on(0.2, c.layer_04), &k.elevation.switch_off, c.knob, look.track_border_off)
         };
-        let overlay = if self.checked { k.on(c.contrast_hover, c.bg_accent) } else { c.hover };
+        let overlay = if self.checked { k.on(c.contrast_hover, on_fill) } else { c.hover };
         let (tw, th, tr) = track_box;
         let (w, h, x, y, r) = thumb_box;
         let mut thumb = el().key("thumb").size(w, h).absolute(x, y).radius(r).fill(knob);
@@ -193,7 +226,8 @@ impl Switch {
         } else if hover {
             (c.surface_hover, c.border_hover)
         } else if self.checked {
-            (c.std_icon_strong, c.std_icon_strong)
+            let on_fill = self.track_on_color.unwrap_or(c.std_icon_strong);
+            (on_fill, on_fill)
         } else {
             (c.surface_base, c.border_weak)
         };

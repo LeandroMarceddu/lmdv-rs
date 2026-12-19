@@ -6,8 +6,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use rune_alloc::SmallBuf;
 use rune_core::sync::Mutex;
-use wgpu::custom::DispatchBindGroup;
 
 use crate::lazy_init::Subresource;
 use super::encode::Rec;
@@ -16,9 +16,6 @@ use super::resource::BufferRaw;
 use super::store::Store;
 use super::submit::Keep;
 
-#[cfg(test)]
-#[path = "binding_tests.rs"]
-mod binding_tests;
 
 pub(super) const GROUPS: usize = 8;
 
@@ -228,7 +225,7 @@ pub(super) struct BoundGroup {
     pub(super) offsets: SmallU32,
     /// Resolved `Arc<BufferRaw>` entries for `group`'s buffers in stage order, valid while
     /// `buffers_cached` is `true` and `SWAPS` has not advanced.
-    buffers: Vec<Arc<BufferRaw>>,
+    buffers: SmallBuf<Arc<BufferRaw>, 8>,
     buffers_cached: bool,
 }
 
@@ -275,7 +272,7 @@ impl BoundGroup {
     }
 
     #[inline]
-    pub(super) fn resolved_buffers(&self) -> &[Arc<BufferRaw>] {
+    pub(super) fn resolved_buffers(&self) -> &SmallBuf<Arc<BufferRaw>, 8> {
         &self.buffers
     }
 }
@@ -288,27 +285,6 @@ pub(super) fn recycle_pass_keep(rec: &Mutex<Rec>, keep: &mut Keep) {
     rec.shared().recycle(std::mem::take(keep));
 }
 
-pub(super) fn bind_group(
-    rec: &Mutex<Rec>,
-    groups: &mut [BoundGroup; GROUPS],
-    keep: &mut Keep,
-    dirty: &mut u32,
-    index: u32,
-    group: Option<&DispatchBindGroup>,
-    offsets: &[wgpu::DynamicOffset],
-) {
-    let raw = group
-        .and_then(|g| g.as_custom::<super::layout::BindGroup>())
-        .map(|g| &g.raw);
-    if group.is_some() && raw.is_none() {
-        rec.lock().shared_arc().report(
-            wgpu::ErrorFilter::Validation,
-            "set_bind_group: bind group does not belong to Rune's Metal backend".into(),
-        );
-        return;
-    }
-    bind_group_raw(rec, groups, keep, dirty, index, raw, offsets);
-}
 
 pub(super) fn bind_group_raw(
     rec: &Mutex<Rec>,
@@ -317,7 +293,7 @@ pub(super) fn bind_group_raw(
     dirty: &mut u32,
     index: u32,
     group: Option<&Arc<GroupRaw>>,
-    offsets: &[wgpu::DynamicOffset],
+    offsets: &[crate::types::DynamicOffset],
 ) {
     let index = index as usize;
     if index >= GROUPS {

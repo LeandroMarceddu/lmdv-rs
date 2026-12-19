@@ -1,8 +1,8 @@
 use rune::{Color, El, Icon, RichStyle, Span, TextEdit, TextStyle, Tx, el, icon, row};
 
-use crate::{Acts, Kit, State, headless};
+use crate::{Acts, FocusRingMetrics, Kit, State, headless};
 
-use super::{ActionButton, EditActs, action_button, editor_input_owned, field_shell, trailing_slot};
+use super::{ActionButton, EditActs, action_button, editor_input_spec, field_shell, trailing_slot};
 
 enum Leading {
     Icon(&'static Icon),
@@ -16,7 +16,7 @@ enum Leading {
 /// are accessibility-only and are not drawn; still pass `.label(..)` on the inner `TextInput` to
 /// name the editor itself for assistive technology.
 pub struct TextInput {
-    edit: TextEdit,
+    pub(super) spec: Box<rune::el::InputSpec>,
     secure: bool,
     label: Option<String>,
     description: Option<String>,
@@ -28,12 +28,14 @@ pub struct TextInput {
     leading: Option<Leading>,
     leading_size: Option<f32>,
     plain: bool,
+    trailing_prefix: Option<El>,
     trailing: Option<El>,
     copy: bool,
     clear: bool,
     clear_label: Option<String>,
     invalid: bool,
     read_only: bool,
+    required: Option<bool>,
     auto_complete: Option<rune::AutoComplete>,
     active: Option<String>,
     state: State,
@@ -45,7 +47,7 @@ pub struct TextInput {
 impl TextInput {
     pub fn new(edit: &TextEdit) -> TextInput {
         TextInput {
-            edit: edit.view_snapshot(),
+            spec: rune::el::InputSpec::acquire_snapshot(edit),
             secure: false,
             label: None,
             description: None,
@@ -57,12 +59,14 @@ impl TextInput {
             leading: None,
             leading_size: None,
             plain: false,
+            trailing_prefix: None,
             trailing: None,
             copy: false,
             clear: false,
             clear_label: None,
             invalid: false,
             read_only: false,
+            required: None,
             auto_complete: None,
             active: None,
             state: State::Rest,
@@ -113,6 +117,14 @@ impl TextInput {
         self
     }
 
+    /// Internal prefix placed before [`Self::trailing`] directly inside the `"trailing"` row so
+    /// caller-supplied trailing accessories keep stable key paths as the prefix appears or hides.
+    #[cfg(feature = "extra-widgets")]
+    pub(crate) fn trailing_prefix(mut self, e: El) -> Self {
+        self.trailing_prefix = Some(e);
+        self
+    }
+
     field_setters! {
         [flag] secure => secure;
         /// The value's direction (`El::dir`): `Direction::Auto` takes it from the text's first strong
@@ -136,7 +148,7 @@ impl TextInput {
         [some] text_style(style: TextStyle) => style;
         /// The box's height in points, in place of 28 (32 with [`Self::large`]) or the fit to
         /// [`Self::text_style`]. Clamped to at least the text style's line height.
-        [val] height(points: f32) => height = Some(points.max(1.0));
+        [val] height(points: f32) => height = crate::controls::finite_pos(points);
         /// Width in points (default 280, or full parent width when [`Kit::fill_fields`] is `true`);
         /// `None` always fills the parent.
         [some] width(w: Option<f32>) => width;
@@ -144,7 +156,7 @@ impl TextInput {
         [val] leading_icon(i: &'static Icon) => leading = Some(Leading::Icon(i));
         /// The leading icon's side in points (default 16 at the kit's [`Kit::text_scale`](crate::Kit::text_scale)).
         /// The icon stays vertically centred in the box and the text's start moves with it. Applies to [`Self::leading_icon`].
-        [val] leading_icon_size(points: f32) => leading_size = Some(points.max(1.0));
+        [val] leading_icon_size(points: f32) => leading_size = crate::controls::finite_pos(points);
         /// Leading accessory element before the editor (e.g. a text prefix such as `"1:"` or a
         /// custom icon), matching [`Self::trailing`]. Replaces any prior [`Self::leading_icon`].
         [val] leading(e: El) => leading = Some(Leading::El(e));
@@ -182,30 +194,19 @@ impl TextInput {
         /// # ;
         /// ```
         [some_into] clear_button_label(label: impl Into<String>) => clear_label;
-        /// How typing in this field suggests or completes values
-        /// ([`El::auto_complete`](rune::El::auto_complete), ARIA `aria-autocomplete`). Leave unset
-        /// for ARIA's implicit `none` default.
-        ///
-        /// ```
-        /// # use rune::{AutoComplete, TextEdit};
-        /// # use rune_kit_core::{Kit, TextInput};
-        /// # let edit = TextEdit::default();
-        /// # let k = Kit::neutral(true);
-        /// let _ = TextInput::new(&edit)
-        ///     .placeholder("Filter…")
-        ///     .auto_complete(AutoComplete::List)
-        ///     .build(&k);
-        /// ```
-        [some] auto_complete(mode: rune::AutoComplete) => auto_complete;
-        /// The suggestion this field's arrow keys highlight, by its key (`aria-activedescendant`):
-        /// focus stays in the field and a screen reader reads the highlighted row.
-        [val] active_descendant(key: Option<impl Into<String>>) => active = key.map(Into::into);
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_edit_lens(lens: rune::EditLens) => edit_lens;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_change_handler(handler: rune::TxHandler) => change_handler;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_submit_handler(handler: rune::TxHandler) => submit_handler;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_key_handler(handler: rune::KeyHandler) => key_handler;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_input_paste_handler(handler: rune::InputPasteHandler) => paste_handler;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_blur_handler(handler: rune::TxHandler) => blur_handler;
+        #[cfg(feature = "extra-widgets")]
         [crate_edit] on_focus_change_handler(handler: rune::BoolHandler) => focus_change_handler;
     }
 
@@ -213,6 +214,13 @@ impl TextInput {
     common_field_setters!("TextInput::new(&s.edit)");
     field_hook_forwarders!("TextInput::new(&s.edit)");
     rich_forwarders!();
+
+    /// Applies editable combobox popup ARIA attributes (`role="combobox"`, `aria-expanded`, and
+    /// `aria-controls`) directly onto the inner editable node.
+    pub(crate) fn combobox_popup(mut self, expanded: bool, controls_key: String) -> Self {
+        self.edits.visual(move |e| e.role("combobox").expanded(expanded).controls(controls_key));
+        self
+    }
 
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
@@ -224,8 +232,8 @@ impl TextInput {
         let m = k.field_metrics();
         let base: f32 = if self.large { m.large_height } else { m.height };
         let height = self.height.map_or_else(|| base.max(style.line_px() + 12.0), |h| h.max(style.line_px()));
-        let (edit_secure, edit_focused) = (self.edit.is_secure(), self.edit.focused);
-        let raw = editor_input_owned(k, self.edit, style, ink, self.placeholder.clone(), hint).grow(1.0).shrink().min_w(0.0);
+        let (edit_secure, edit_focused) = (self.spec.edit.is_secure(), self.spec.edit.focused);
+        let raw = editor_input_spec(k, self.spec, style, ink, self.placeholder.clone(), hint).grow(1.0).shrink().min_w(0.0);
         let field = headless::TextField::wrap(raw)
             .single_line()
             .label_opt(self.label)
@@ -234,6 +242,7 @@ impl TextInput {
             .disabled(disabled)
             .invalid(self.invalid)
             .read_only(self.read_only)
+            .required_opt(self.required)
             .secure(self.secure)
             .auto_complete_opt(self.auto_complete)
             .active_descendant(self.active)
@@ -263,13 +272,19 @@ impl TextInput {
         value = value.child(field);
         // The editor inside carries the name; the box only routes presses to it.
         let mut e = headless::TextField::textbox_container(row()).h(height).pr(m.padding_x).gap(8.0).child(value);
-        let width = self.width.unwrap_or_else(|| (!k.fill_fields()).then_some(280.0));
+        let default_w = (!k.fill_fields()).then_some(280.0);
+        let width = self.width.map_or(default_w, |w| crate::controls::sanitize_opt_width(w, default_w));
         e = match width {
             Some(w) => e.w(w),
             None => e.w_full(),
         };
-        if let Some(t) = self.trailing {
-            e = e.child(trailing_slot(t));
+        match (self.trailing_prefix, self.trailing) {
+            (Some(p), Some(t)) => {
+                e = e.child(row().key("trailing").self_center().center_y().gap(2.0).child(p).child(t));
+            }
+            (Some(p), None) => e = e.child(trailing_slot(p)),
+            (None, Some(t)) => e = e.child(trailing_slot(t)),
+            (None, None) => {}
         }
         if (self.copy && !(self.secure || edit_secure)) || self.clear {
             let (label, help, glyph, side, radius) = if self.clear {
@@ -281,6 +296,7 @@ impl TextInput {
             } else {
                 (rune::labels::label(rune::Label::Copy), None, k.glyph.copy, 20.0, k.radius.sm)
             };
+            let fr = k.focus_ring_metrics_or(FocusRingMetrics::inset(2.0));
             let mut b = action_button(
                 k,
                 ActionButton { key: "action", label, help, glyph, side, radius, icon_color: c.icon_muted },
@@ -288,8 +304,8 @@ impl TextInput {
                 self.copy_acts,
             )
             .self_center()
-            // Inside, clear of the field's edge it sits on (`text-input.css`, opencode#64909).
-            .focus_ring(2.0, -2.0, c.border_focus);
+            // Inside by default, clear of the field's edge (`text-input.css`, opencode#64909).
+            .focus_ring(fr.width, fr.offset, c.border_focus);
             if self.clear {
                 b = b.mr(-m.padding_x);
             }

@@ -1,3 +1,7 @@
+#[allow(unused_imports)]
+use rune_runtime_paint::paint_ext::*;
+#[allow(unused_imports)]
+use crate::runtime::paint::PaintSlotExt as _;
 use super::*;
 use crate::el::{Align, Side};
 use crate::{Cx, El, Env, Runtime, col, el};
@@ -223,6 +227,7 @@ fn bitvec_boundary_indices_copy_iter_and_memory_accounting() {
 fn paint_state_lazy_growth_and_scale_vecs_stay_zero_cap_until_needed() {
     struct State {
         use_growth: bool,
+        grow_tall: bool,
         scale: f32,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -230,7 +235,10 @@ fn paint_state_lazy_growth_and_scale_vecs_stay_zero_cap_until_needed() {
         if s.use_growth {
             list = list.growth(crate::GrowthSpec::default());
         }
-        list = list.children((0..70).map(|k| el().key(format!("r-{k}")).size(100.0, 12.0)));
+        list = list.children((0..70).map(|k| {
+            let h = if k == 0 && s.grow_tall { 36.0 } else { 12.0 };
+            el().key(format!("r-{k}")).size(100.0, h)
+        }));
         let mut root = col().key("root").size(300.0, 300.0).child(list);
         if (s.scale - 1.0).abs() > 1e-5 {
             root = root.child(el().key("scaled").size(40.0, 40.0).scale(s.scale));
@@ -239,7 +247,7 @@ fn paint_state_lazy_growth_and_scale_vecs_stay_zero_cap_until_needed() {
     }
 
     let mut rt = Runtime::new(
-        State { use_growth: false, scale: 1.0 },
+        State { use_growth: false, grow_tall: false, scale: 1.0 },
         view,
         (300.0, 300.0),
         Env::new(true, 1.0),
@@ -284,12 +292,19 @@ fn paint_state_lazy_growth_and_scale_vecs_stay_zero_cap_until_needed() {
     assert_eq!(rt.core().paint.row_h.capacity(), 0);
     assert_eq!(rt.core().paint.row_mask.capacity(), 0);
 
-    // Return to unit scale + activate `GrowthSpec`: growth vecs materialize, `drawn_scale` clears.
+    // Return to unit scale + activate settled `GrowthSpec`: settled stack keeps growth vecs empty.
     rt.update(|s, tx| {
         tx.instant();
         s.scale = 1.0;
         s.use_growth = true;
     });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.core().paint.row_dy.is_empty(), "settled growth stack leaves row_dy empty");
+    assert!(rt.core().paint.row_h.is_empty(), "settled growth stack leaves row_h empty");
+    assert!(rt.core().paint.row_mask.is_empty(), "settled growth stack leaves row_mask empty");
+
+    // Trigger an active growth transition: growth vecs materialize, `drawn_scale` stays empty.
+    rt.update(|s, _| s.grow_tall = true);
     rt.frame(1.0 / 60.0);
     let n_growth = rt.core().tree.nodes.len();
     let list_idx = rt
@@ -329,7 +344,7 @@ fn scaled_capture_preserves_empty_drawn_scale_and_keep_copy_materializes_lazily(
     // `[1.0; n]` on the first non-unit copied scale.
     let mut paint = PaintState::new();
     paint.drawn.resize(6, [0.0; 4]);
-    paint.keep.drawn_scale = vec![1.0, 1.0, 0.5, 0.25, 1.0, 1.0];
+    paint.keep.or_insert().drawn_scale = vec![1.0, 1.0, 0.5, 0.25, 1.0, 1.0];
     paint.copy_kept_drawn_scale(0, 0, 2);
     assert!(paint.drawn_scale.is_empty());
     paint.copy_kept_drawn_scale(2, 2, 2);
@@ -574,7 +589,7 @@ fn sticky_frame_table_interns_bands_handles_overflow_and_preserves_sticky_scroll
     let mut rt_copy = Runtime::new((), view, (260.0, 220.0), Env::new(true, 1.0));
     let mut rt_fresh = Runtime::new((), view, (260.0, 220.0), Env::new(true, 1.0));
     rt_copy.set_paint_keep_strict(true);
-    rt_copy.core_mut().paint.keep.force_copy = true;
+    rt_copy.core_mut().paint.keep.or_insert().force_copy = true;
     for r in [&mut rt_copy, &mut rt_fresh] {
         r.frame(0.0);
         r.frame(1.0 / 60.0);
@@ -591,7 +606,7 @@ fn sticky_frame_table_interns_bands_handles_overflow_and_preserves_sticky_scroll
             r.update(|_, tx| tx.scroll_to_y("scroller", y));
         }
         rt_copy.frame(1.0 / 60.0);
-        rt_fresh.core_mut().paint.keep.off_once = true;
+        rt_fresh.core_mut().paint.keep.or_insert().off_once = true;
         rt_fresh.frame(1.0 / 60.0);
         assert_eq!(rt_copy.paint_keep_mismatches(), 0, "step {step}");
         assert_eq!(

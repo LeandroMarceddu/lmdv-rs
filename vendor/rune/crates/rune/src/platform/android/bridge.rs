@@ -16,7 +16,7 @@ mod attach;
 #[cfg(test)]
 pub(super) mod thread_name;
 
-use jni_sys::{
+use rune_core::android_ffi::{
     JNI_FALSE, JNI_OK, JNI_TRUE, JNIEnv, JNINativeMethod, JavaVM, jbyte, jbyteArray, jclass, jint,
     jintArray, jlong, jmethodID, jobject, jsize, jstring, jvalue,
 };
@@ -215,7 +215,7 @@ pub(super) unsafe fn register_natives(
     }
 }
 
-fn jni_bool(value: bool) -> jni_sys::jboolean {
+fn jni_bool(value: bool) -> rune_core::android_ffi::jboolean {
     if value { JNI_TRUE } else { JNI_FALSE }
 }
 
@@ -272,6 +272,17 @@ pub(super) unsafe fn call_void_bool(env: *mut JNIEnv, obj: jobject, method: jmet
     let arg = jvalue { z: jni_bool(value) };
     // SAFETY: `env`, `obj`, and `method` are valid JNI handles for a `(Z)V` method.
     unsafe {
+        call_void_a(env, obj, method, &arg);
+    }
+}
+
+pub(super) unsafe fn call_void_string(env: *mut JNIEnv, obj: jobject, method: jmethodID, value: &str) {
+    // SAFETY: `env`, `obj`, and `method` are valid JNI handles for a `(Ljava/lang/String;)V` method.
+    unsafe {
+        let Some(jstr) = to_jstring_ref(env, value) else {
+            return;
+        };
+        let arg = jvalue { l: jstr.obj() };
         call_void_a(env, obj, method, &arg);
     }
 }

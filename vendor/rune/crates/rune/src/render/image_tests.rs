@@ -10,7 +10,7 @@ fn image_lock() -> std::sync::RwLockReadGuard<'static, ()> { super::image_upload
 #[cfg(target_arch = "wasm32")]
 fn image_lock() {}
 
-fn renderer_for(gpu: &Gpu, format: wgpu::TextureFormat) -> Renderer {
+fn renderer_for(gpu: &Gpu, format: rune_gpu::TextureFormat) -> Renderer {
     let mut renderer = Renderer::new(&gpu.device, format);
     renderer.attach_gpu(gpu);
     renderer
@@ -471,7 +471,7 @@ fn gpu_sub_texel_image_crop_samples_own_texel_not_atlas_neighbour() {
     let ox = (placed.rect[0] + 4) as f32;
     let oy = (placed.rect[1] + 4) as f32;
 
-    let format = wgpu::TextureFormat::Bgra8Unorm;
+    let format = rune_gpu::TextureFormat::Bgra8Unorm;
     let mut renderer = renderer_for(&gpu, format);
     renderer.set_srgb_blend(true);
     renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
@@ -657,7 +657,7 @@ fn gpu_pixels_tint_recolors_alpha_mask_in_linear_and_srgb_blend() {
         assert_eq!(imgs[3].params[2] as u32, sc::IMAGE_FLAG_TINT | sc::IMAGE_FLAG_NEAREST);
 
         let Some(gpu) = Gpu::test_headless() else { continue };
-        let format = if srgb_blend { wgpu::TextureFormat::Bgra8Unorm } else { OFFSCREEN_FORMAT_LINEAR };
+        let format = if srgb_blend { rune_gpu::TextureFormat::Bgra8Unorm } else { OFFSCREEN_FORMAT_LINEAR };
         let mut renderer = renderer_for(&gpu, format);
         renderer.set_srgb_blend(srgb_blend);
         renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (64, 16));
@@ -974,11 +974,7 @@ fn pixels_wrap_and_tile_layout_mip_edges_and_memo() {
 #[test]
 fn load_keyed_and_with_limits_render_via_rune_reexports() {
     let _lock = image_lock();
-    let mut png = Vec::new();
-    let mut enc = png::Encoder::new(&mut png, 8, 4);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(&[10, 200, 40, 255].repeat(8 * 4)).unwrap();
+    let png = crate::tooling::test_png::encode_solid_rgba(8, 4, [10, 200, 40, 255]);
 
     let cache = crate::ImageCache::new(std::sync::Arc::new(|| {}));
     let key: crate::ImageId = [0x5A; 32];

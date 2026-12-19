@@ -2,8 +2,8 @@
 # Vendor the pinned Rune workspace into vendor/rune.
 #
 # This is intentionally conservative: it refuses to overwrite an existing
-# vendor/rune unless --force is given, because the local tree carries numbered
-# patches. Re-vendoring is a deliberate rev-bump operation, not a sync.
+# vendor/rune unless --force is given. Re-vendoring is a deliberate rev-bump
+# operation, not a sync.
 #
 # Usage:
 #   scripts/vendor-rune.sh [--rev REV] [--from PATH] [--force] [--patches]
@@ -78,9 +78,7 @@ cat >"$DEST/UPSTREAM.md" <<EOF
 - Source: \`$SRC\`
 
 This tree is managed by \`scripts/vendor-rune.sh\`. Do not edit it by hand:
-there are no local patches at this pin. The root workspace repeats Rune's
-\`[patch.crates-io]\` entries because a dependency's patches do not apply to
-the dependent workspace.
+there are no local patches at this pin.
 EOF
 
 echo "vendored $ACTUAL -> $DEST"

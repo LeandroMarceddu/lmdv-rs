@@ -103,7 +103,6 @@ pub(crate) struct LandingWait {
 }
 
 /// Per-window reading state.
-#[derive(Default)]
 pub(crate) struct ReadingState {
     /// The reader viewport's latest report, shared with its `on_scroll_offset`.
     pub(crate) scroll: Rc<Cell<ScrollSnapshot>>,
@@ -119,27 +118,80 @@ pub(crate) struct ReadingState {
     pub(crate) pending: Option<ScrollAnchor>,
     /// A restore is in flight; at-top reports are not captured until it lands.
     pub(crate) restoring: bool,
-    /// The nearest heading above the viewport, from the last drawn frame.
+    /// The nearest heading above the viewport, derived from the stored layout
+    /// and the current scroll report (R-12).
     pub(crate) viewport_anchor: Cell<Option<ViewportAnchor>>,
-    /// Every drawn heading's top relative to the viewport top, from the last
-    /// drawn frame; the Back/Forward jump rule measures against it (O-12).
+    /// Every drawn heading's top relative to the viewport top; derived from
+    /// [`Self::heading_layout`] minus the current scroll offset (O-12).
     pub(crate) heading_tops: std::cell::RefCell<Vec<crate::section::MeasuredHeading>>,
+    /// Every measured heading's unscrolled document-space rect, relative to the
+    /// article viewport's top at scroll offset zero.
+    pub(crate) heading_layout: std::cell::RefCell<Vec<crate::section::MeasuredHeading>>,
+    /// The measured footnote entries and first references in document space.
+    pub(crate) footnote_layout: std::cell::RefCell<Vec<MeasuredFootnote>>,
+    /// The measured top-level tables in document space.
+    pub(crate) table_layout: std::cell::RefCell<Vec<crate::section::MeasuredTable>>,
+    /// The reader view has stored this document's unscrolled layout; manually
+    /// seeded relative measurements stay untouched until it has.
+    pub(crate) layout_ready: Cell<bool>,
+    /// Whether the keyboard focus ring currently overlaps the section line.
+    pub(crate) focus_under_line: Cell<bool>,
+    /// The reading progress hairline's live width fraction.
+    pub(crate) progress: rune::Live<f32>,
+    /// Whether the progress hairline is mounted (hidden at the top and on
+    /// documents with nowhere to scroll, R-03).
+    pub(crate) progress_shown: Cell<bool>,
     /// The top-level block at the viewport's top, from the last drawn frame;
     /// the reading anchor the keyboard's “Edit from here” uses (OI-098).
     pub(crate) reader_block: Cell<Option<usize>>,
+    /// The scroll offset `reader_block` was measured at, so `poll_reading` can
+    /// ask for one post-idle refresh after scrolling.
+    pub(crate) reader_block_offset: Cell<Option<f32>>,
     /// The active `--line` highlight, if any.
     pub(crate) line_flash: Option<LineFlash>,
     /// A heading jump waiting for its glide to settle (O-09/O-10).
     pub(crate) landing: Option<LandingWait>,
     /// The heading landing band, once it lights up (O-10/A-15).
     pub(crate) landing_flash: Option<LandingFlash>,
-    /// The drawn footnote entries and their first references (OI-162).
+    /// The drawn footnote entries and their first references (OI-162),
+    /// relative to the viewport top.
     pub(crate) footnote_tops: std::cell::RefCell<Vec<MeasuredFootnote>>,
     /// The outline row the scroll spy last revealed (O-03).
     pub(crate) outline_revealed: Option<String>,
     /// The outline filter's keyboard cursor: the heading index the arrow keys
     /// are on (O-05). `None` while the filter has no visible row.
     pub(crate) outline_cursor: Cell<Option<usize>>,
+}
+
+impl Default for ReadingState {
+    fn default() -> Self {
+        Self {
+            scroll: Rc::default(),
+            scroll_signal: Rc::default(),
+            last: None,
+            idle_at: 0.0,
+            settled: false,
+            pending: None,
+            restoring: false,
+            viewport_anchor: Cell::default(),
+            heading_tops: std::cell::RefCell::default(),
+            heading_layout: std::cell::RefCell::default(),
+            footnote_layout: std::cell::RefCell::default(),
+            table_layout: std::cell::RefCell::default(),
+            layout_ready: Cell::default(),
+            focus_under_line: Cell::default(),
+            progress: rune::Live::new(0.0),
+            progress_shown: Cell::default(),
+            reader_block: Cell::default(),
+            reader_block_offset: Cell::default(),
+            line_flash: None,
+            landing: None,
+            landing_flash: None,
+            footnote_tops: std::cell::RefCell::default(),
+            outline_revealed: None,
+            outline_cursor: Cell::default(),
+        }
+    }
 }
 
 impl WindowState {
@@ -168,16 +220,17 @@ impl WindowState {
         self.reading.scroll.get()
     }
 
-    /// Records the nearest heading the frame just drew above the viewport.
+    /// Records the nearest heading above the viewport (manual test seeding).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_viewport_anchor(&self, anchor: ViewportAnchor) {
         self.reading.viewport_anchor.set(Some(anchor));
     }
 
     /// Records the drawn headings' tops for this frame (O-12).
     ///
-    /// Only the reading view publishes them; a tab that is editing its preview
-    /// left its reader, so the last measurement is dropped instead of measuring
-    /// the preview's layout.
+    /// The reading view now derives them in the refresh; test seeding can
+    /// still set them directly while `layout_ready` is false.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_heading_tops(&self, tops: Vec<crate::section::MeasuredHeading>) {
         *self.reading.heading_tops.borrow_mut() = tops;
     }
@@ -188,8 +241,130 @@ impl WindowState {
     }
 
     /// Records this frame's drawn footnote entries and first references (OI-162).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_footnote_tops(&self, tops: Vec<MeasuredFootnote>) {
         *self.reading.footnote_tops.borrow_mut() = tops;
+    }
+
+    /// Stores the reader view's unscrolled document-space measurements.
+    ///
+    /// `headings`, `tables` and `footnotes` are relative to the article
+    /// viewport's top with every scroll viewport at its top; the refresh
+    /// derives the live relative measurements from them on every scroll frame
+    /// without re-running the view.
+    pub(crate) fn store_reader_layout(
+        &self,
+        headings: Vec<crate::section::MeasuredHeading>,
+        tables: Vec<crate::section::MeasuredTable>,
+        footnotes: Vec<MeasuredFootnote>,
+        focus_under_line: bool,
+    ) {
+        *self.reading.heading_layout.borrow_mut() = headings;
+        *self.reading.table_layout.borrow_mut() = tables;
+        *self.reading.footnote_layout.borrow_mut() = footnotes;
+        self.reading.focus_under_line.set(focus_under_line);
+        self.reading.layout_ready.set(true);
+    }
+
+    /// Drops every reading-layout measurement and derived value (an edit, a
+    /// scroll mode that is not reading, a tab switch or a reset).
+    pub(crate) fn clear_reader_layout(&self) {
+        self.reading.layout_ready.set(false);
+        self.reading.heading_layout.borrow_mut().clear();
+        self.reading.table_layout.borrow_mut().clear();
+        self.reading.footnote_layout.borrow_mut().clear();
+        self.reading.heading_tops.borrow_mut().clear();
+        self.reading.footnote_tops.borrow_mut().clear();
+        self.reading.focus_under_line.set(false);
+        self.reading.progress_shown.set(false);
+        self.reading.progress.set(0.0);
+        self.reading.reader_block_offset.set(None);
+    }
+
+    /// Derives every scroll-dependent reading value on the frame clock.
+    ///
+    /// Runs in `poll` every frame and again at the end of the reader view's
+    /// layout measurement, so a scroll frame re-runs no view: heading, table and
+    /// footnote positions, the reading anchor, the progress hairline's live
+    /// width and the section line all come from the stored unscrolled layout
+    /// minus the current offset. Returns whether something the view draws
+    /// changed: a published section-line frame or the hairline's visibility.
+    pub(crate) fn refresh_reader_derived(&self) -> bool {
+        let now = self.ui.last_now;
+        let viewer = self
+            .active_tab()
+            .is_some_and(|tab| tab.view.mode == crate::window::Mode::Viewer && tab.view.reader.is_some());
+        if !viewer {
+            let changed = self.section_line.visible() || self.reading.progress_shown.get();
+            self.section_line.clear();
+            self.section_line.set_tables(Vec::new());
+            self.clear_reader_layout();
+            return changed;
+        }
+        let Some(doc) = self.active_reader() else { return false };
+        let scroll = self.scroll_snapshot();
+        let mut changed = false;
+        if self.reading.layout_ready.get() {
+            let offset = scroll.offset;
+            {
+                let layout = self.reading.heading_layout.borrow();
+                let mut tops = self.reading.heading_tops.borrow_mut();
+                tops.clear();
+                tops.extend(layout.iter().map(|heading| crate::section::MeasuredHeading {
+                    index: heading.index,
+                    top: heading.top - offset,
+                    bottom: heading.bottom - offset,
+                }));
+            }
+            {
+                let layout = self.reading.footnote_layout.borrow();
+                let mut tops = self.reading.footnote_tops.borrow_mut();
+                tops.clear();
+                tops.extend(layout.iter().map(|footnote| MeasuredFootnote {
+                    label: footnote.label.clone(),
+                    entry: footnote.entry.map(|top| top - offset),
+                    reference: footnote.reference.as_ref().map(|(key, top)| (key.clone(), top - offset)),
+                }));
+            }
+            let tables: Vec<crate::section::MeasuredTable> = self
+                .reading
+                .table_layout
+                .borrow()
+                .iter()
+                .map(|table| crate::section::MeasuredTable {
+                    top: table.top - offset,
+                    bottom: table.bottom - offset,
+                    header: table.header,
+                })
+                .collect();
+            self.section_line.set_tables(tables);
+            let anchor =
+                crate::reader::viewport_anchor_from_headings(&doc, &self.reading.heading_layout.borrow(), scroll);
+            self.reading.viewport_anchor.set(Some(anchor));
+        }
+        if let Some(width) = crate::section::progress_width(scroll) {
+            self.reading.progress.set(width);
+            let shown = width > 0.001;
+            if self.reading.progress_shown.get() != shown {
+                self.reading.progress_shown.set(shown);
+                changed = true;
+            }
+        } else {
+            self.reading.progress.set(0.0);
+            if self.reading.progress_shown.get() {
+                self.reading.progress_shown.set(false);
+                changed = true;
+            }
+        }
+        changed |= crate::section::refresh_section_line(self, &doc, now);
+        changed
+    }
+
+    /// Whether the reader block at the viewport top needs the one post-idle
+    /// refresh commit after a scroll.
+    fn reader_block_stale(&self, snapshot: ScrollSnapshot) -> bool {
+        self.reading.layout_ready.get()
+            && self.reading.reader_block_offset.get().is_none_or(|offset| (offset - snapshot.offset).abs() > 0.01)
     }
 
     /// A footnote jump target and its top below the viewport, from the last frame.
@@ -293,8 +468,8 @@ impl WindowState {
         self.reading.settled = false;
         self.reading.restoring = !anchor.is_top();
         self.reading.viewport_anchor.set(None);
-        self.reading.heading_tops.borrow_mut().clear();
         self.reading.reader_block.set(None);
+        self.clear_reader_layout();
         self.reading.pending = Some(anchor.clone());
         // A new reading place: no key target, `g g` window or pinned heading
         // carries over from the tab or document that was in front (R-06–R-09).
@@ -451,11 +626,16 @@ impl WindowState {
         if self.reading.restoring && snapshot.is_top() {
             return false;
         }
+        let mut changed = false;
         if now >= self.reading.idle_at + POSITION_IDLE_SECONDS {
             self.reading.settled = true;
             self.capture_active_position();
+            // The reading block is measured by the view from `Cx::layout`; with
+            // scrolling no longer re-running the view, one settled refresh keeps
+            // “Edit from here”, bookmarks and annotations on the right block.
+            changed = self.reader_block_stale(snapshot);
         }
-        false
+        changed
     }
 
     /// Consumes the active tab's `--line` target: lands on its block.
@@ -706,24 +886,24 @@ pub(crate) fn front_matter_line(doc: &MdDoc, line: usize) -> bool {
     doc.line_starts.get(line.max(1) - 1).is_some_and(|start| (*start as usize) < first_block)
 }
 
-/// Where each footnote's entry and first reference were drawn, relative to the
-/// article viewport's top (OI-162).
+/// Where each footnote's entry and first reference sit in the unscrolled
+/// document layout, relative to the article viewport's top (OI-162).
 ///
 /// Runs in the reader view, which is the only place with layout access. A
 /// footnote entry is a keyed row; its first reference is an inline link with no
 /// element key, so the top-level block that owns it is measured instead. An
 /// element the frame has not mounted is left unmeasured, and its jump stays
-/// instant.
-pub fn measure_footnotes<S>(cx: &rune::Cx<S>, doc: &MdDoc) -> Vec<MeasuredFootnote> {
-    let viewport_top = cx.window_layout(ARTICLE_SCROLL_KEY).map_or(0.0, |rect| rect[1]);
+/// instant. `Cx::layout` is unscrolled, so scrolling never re-runs the view
+/// through these reads; the refresh subtracts the current offset.
+pub fn measure_footnotes<S>(cx: &rune::Cx<S>, doc: &MdDoc, viewport_top: f32) -> Vec<MeasuredFootnote> {
     doc.footnotes
         .iter()
         .map(|footnote| {
-            let entry = cx.window_layout(&footnote_key(&footnote.label)).map(|rect| rect[1] - viewport_top);
+            let entry = cx.layout(&footnote_key(&footnote.label)).map(|rect| rect[1] - viewport_top);
             let reference = footnote.first_ref.as_ref().and_then(|range| {
                 let index = doc.block_index_at(range.start)?;
                 let key = doc.block_key(index)?;
-                let top = cx.window_layout(key)?[1] - viewport_top;
+                let top = cx.layout(key)?[1] - viewport_top;
                 Some((key.to_owned(), top))
             });
             MeasuredFootnote { label: footnote.label.clone(), entry, reference }

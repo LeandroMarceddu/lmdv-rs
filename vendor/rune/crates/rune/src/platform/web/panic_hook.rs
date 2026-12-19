@@ -11,10 +11,14 @@
 //! the panicking stack, fatal module-wide teardown is deferred so the recovery scope contains the
 //! panic to its single island while sibling islands continue running.
 
+#![forbid(unsafe_code)]
+
 use std::cell::{Cell, RefCell};
 use std::panic::PanicHookInfo;
 use std::rc::Weak;
 use std::sync::{Arc, Once, atomic::Ordering};
+
+use wasm_bindgen::JsValue;
 
 use crate::app::SharedCore;
 
@@ -185,7 +189,7 @@ pub(super) fn enter_no_island() -> IslandScopeGuard {
 /// to this island's fallback UI while sibling islands keep running.
 pub(super) fn run_with_island_recovery<R>(
     r: &mut Running,
-    window: &winit::window::Window,
+    window: &rune_window::window::Window,
     phase: crate::PanicPhase,
     body: impl FnOnce(&mut Running) -> R,
 ) -> Option<R> {
@@ -294,7 +298,7 @@ pub(super) fn register_cleanup(dispose: impl FnOnce() + 'static) -> CleanupGuard
 
 /// Registers panic/shutdown-time destruction of a `wgpu::Device` (skipped when the returned guard
 /// is dropped cleanly on normal exit).
-pub(super) fn register_gpu_device(device: wgpu::Device) -> CleanupGuard {
+pub(super) fn register_gpu_device(device: rune_gpu::Device) -> CleanupGuard {
     register_cleanup(move || {
         device.destroy();
     })
@@ -333,10 +337,12 @@ fn unconfigure_registered_webgpu_canvases() {
 fn disconnect_all_observers_and_listeners() {
     super::platform::dispose_all_viewports();
     super::platform::dispose_all_clipboard_writes();
+    super::platform::dispose_all_idle_tasks();
+    super::input::shutdown_warmup();
     health::dispose_all_gpu_watches();
     unconfigure_registered_webgpu_canvases();
     run_registered_cleanups();
-    winit::platform::web::detach_all_web_listeners();
+    rune_window::platform::web::detach_all_web_listeners();
     super::page::clear_for_shutdown();
 }
 
@@ -368,6 +374,25 @@ pub(super) fn run_shutdown() {
     }
 }
 
+/// Formats `info` with a captured JavaScript `Error().stack` trace and writes it to
+/// `console.error`.
+fn log_panic_to_console(info: &PanicHookInfo<'_>) {
+    let mut msg = info.to_string();
+    // Embed the JS stack directly inside the message body so hosts whose `console.error` omits
+    // traces (or Firefox's console, which rewrites attached Rust stack frames) still show it.
+    msg.push_str("\n\nStack:\n\n");
+    let err = js_sys::Error::new("");
+    if let Some(stack) = js_sys::Reflect::get(&err, &JsValue::from_str("stack"))
+        .ok()
+        .and_then(|value| value.as_string())
+    {
+        msg.push_str(&stack);
+    }
+    // Trailing blank lines keep Safari DevTools from rewriting the formatted message contents.
+    msg.push_str("\n\n");
+    web_sys::console::error_1(&JsValue::from_str(&msg));
+}
+
 fn handle_panic(
     info: &PanicHookInfo<'_>,
     prev: &(dyn Fn(&PanicHookInfo<'_>) + Sync + Send),
@@ -379,7 +404,7 @@ fn handle_panic(
         cfg!(panic = "unwind"),
         crate::runtime::panic_recovery::in_recovery_scope(),
     ) {
-        console_error_panic_hook::hook(info);
+        log_panic_to_console(info);
         prev(info);
         return;
     }
@@ -433,7 +458,7 @@ fn handle_panic(
     let panic_info = web_math::panic::WebPanicInfo::from_hook_info(info, phase, plan.island.clone());
 
     // Always report the panic and JS stack trace to `console.error`.
-    console_error_panic_hook::hook(info);
+    log_panic_to_console(info);
 
     for (_, _, _, shared, _) in &targets {
         shared.quitting.store(true, Ordering::Release);

@@ -1,6 +1,7 @@
 //! Headless table, grid, and treegrid primitives: sort-direction cycling, row and cell selection
 //! helpers, column resize/reorder math, treegrid horizontal expand/collapse key decoding, and
-//! WAI-ARIA `table` / `grid` / `treegrid` / `row` / `columnheader` / `gridcell` / `cell` wiring.
+//! WAI-ARIA `table` / `grid` / `treegrid` / `row` / `columnheader` / `rowheader` / `gridcell` /
+//! `cell` wiring.
 
 mod builder;
 mod edit;
@@ -15,6 +16,9 @@ mod builder_tests;
 #[cfg(test)]
 #[path = "table/edit_tests.rs"]
 mod edit_tests;
+#[cfg(test)]
+#[path = "table/selection_tests.rs"]
+mod selection_tests;
 
 pub use builder::{
     Table, TableCellSelectHandler, TableHeaderRender, TableHeaderRenderState, TableRowIdFn,
@@ -35,7 +39,7 @@ pub use tsv::{format_tsv, format_tsv_range, parse_tsv, plan_tsv_paste, plan_tsv_
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use rune::{Direction, Drag, El, Key, KeyEvent, Mods, Phase};
+use rune::{Direction, Drag, El, Key, KeyEvent, Mods, Orientation, Phase};
 
 use crate::Grip;
 use crate::nonblank;
@@ -203,25 +207,30 @@ impl CellSelection {
             return None;
         }
         let jump_mod = ev.mods.cmd || ev.mods.ctrl || ev.mods.logo;
+        let last_row = rows - 1;
+        let last_col = cols - 1;
         let cur = self.active.unwrap_or(CellCoord::new(0, 0));
-        let cur = CellCoord::new(cur.row.min(rows - 1), cur.col.min(cols - 1));
-        let (left_step, right_step): (isize, isize) = match dir {
-            Direction::Rtl => (1, -1),
-            Direction::Ltr | Direction::Auto => (-1, 1),
+        let cur = CellCoord::new(cur.row.min(last_row), cur.col.min(last_col));
+        let rtl = matches!(dir, Direction::Rtl);
+        let step_col = |c: usize, forward: bool| {
+            if forward { c.saturating_add(1).min(last_col) } else { c.saturating_sub(1) }
         };
-        let step_col = |c: usize, d: isize| (c as isize + d).clamp(0, (cols - 1) as isize) as usize;
         let page = page_rows.max(1);
         let next = match ev.key {
             Key::Up if !jump_mod => CellCoord::new(cur.row.saturating_sub(1), cur.col),
-            Key::Down if !jump_mod => CellCoord::new((cur.row + 1).min(rows - 1), cur.col),
-            Key::Left if !jump_mod => CellCoord::new(cur.row, step_col(cur.col, left_step)),
-            Key::Right if !jump_mod => CellCoord::new(cur.row, step_col(cur.col, right_step)),
+            Key::Down if !jump_mod => {
+                CellCoord::new(cur.row.saturating_add(1).min(last_row), cur.col)
+            }
+            Key::Left if !jump_mod => CellCoord::new(cur.row, step_col(cur.col, rtl)),
+            Key::Right if !jump_mod => CellCoord::new(cur.row, step_col(cur.col, !rtl)),
             Key::Home if jump_mod => CellCoord::new(0, 0),
-            Key::End if jump_mod => CellCoord::new(rows - 1, cols - 1),
+            Key::End if jump_mod => CellCoord::new(last_row, last_col),
             Key::Home => CellCoord::new(cur.row, 0),
-            Key::End => CellCoord::new(cur.row, cols - 1),
+            Key::End => CellCoord::new(cur.row, last_col),
             Key::PageUp if !jump_mod => CellCoord::new(cur.row.saturating_sub(page), cur.col),
-            Key::PageDown if !jump_mod => CellCoord::new((cur.row + page).min(rows - 1), cur.col),
+            Key::PageDown if !jump_mod => {
+                CellCoord::new(cur.row.saturating_add(page).min(last_row), cur.col)
+            }
             _ => return None,
         };
         if ev.mods.shift {
@@ -274,23 +283,46 @@ pub fn apply_row_click(
     (index, index)
 }
 
-/// Clamps a column width `w` to `[min, max(min, max)]`.
+/// Clamps a column width `w` to `[min, max(min, max)]`, keeping the result finite and
+/// non-negative when `w`, `min`, or `max` is non-finite. `max == f32::INFINITY` leaves the upper
+/// bound open for finite `w`, while non-finite `w` clamps to the finite bound (or `min`, falling
+/// back to `0.0` when `min` is non-finite).
 pub fn clamp_column_width(w: f32, min: f32, max: f32) -> f32 {
-    w.max(min).min(max.max(min))
+    let lo = if min.is_finite() { min.max(0.0) } else { 0.0 };
+    let hi = if max.is_finite() {
+        max.max(lo)
+    } else if max == f32::INFINITY {
+        f32::INFINITY
+    } else {
+        lo
+    };
+    if w.is_finite() {
+        w.clamp(lo, hi)
+    } else if w == f32::INFINITY && hi.is_finite() {
+        hi
+    } else {
+        lo
+    }
 }
 
 /// Resolves the target slot when a column header at `from` is dropped `dx` points horizontally
 /// from where it was pressed: past each neighbour whose midpoint its own midpoint crossed.
+/// Returns `from` unchanged when `dx` or any width is non-finite.
 pub fn target_column_slot(widths: &[f32], from: usize, dx: f32) -> usize {
-    if widths.is_empty() || from >= widths.len() {
+    if widths.is_empty()
+        || from >= widths.len()
+        || !dx.is_finite()
+        || widths.iter().any(|w| !w.is_finite())
+    {
         return from;
     }
-    let from_x: f32 = widths[..from].iter().sum();
-    let dropped = from_x + widths[from] / 2.0 + dx;
-    let mut x = 0.0;
+    let from_x: f64 = widths[..from].iter().map(|&w| f64::from(w.max(0.0))).sum();
+    let dropped = from_x + f64::from(widths[from].max(0.0)) * 0.5 + f64::from(dx);
+    let mut x = 0.0_f64;
     let mut count = 0;
     for (i, &w) in widths.iter().enumerate() {
-        let m = x + w / 2.0;
+        let w = f64::from(w.max(0.0));
+        let m = x + w * 0.5;
         x += w;
         if i != from && m < dropped {
             count += 1;
@@ -485,6 +517,24 @@ pub fn aria_column_header(
     e
 }
 
+/// Decorates `el` as a WAI-ARIA `rowheader` with an optional non-blank accessible `label` (blank
+/// labels are omitted so assistive tech derives the name from descendant text) and optional
+/// 1-based `aria-colindex`.
+pub fn aria_row_header(el: El, label: impl Into<String>, col_index: Option<usize>) -> El {
+    aria_row_header_inner(el, label.into(), col_index)
+}
+
+fn aria_row_header_inner(el: El, label: String, col_index: Option<usize>) -> El {
+    let mut e = el.role("rowheader");
+    if let Some(lbl) = nonblank(label) {
+        e = e.label(lbl);
+    }
+    if let Some(ci) = col_index {
+        e = e.column_index(ci);
+    }
+    e
+}
+
 /// Decorates `el` as a WAI-ARIA `gridcell` (when `interactive_grid` is true) or `cell`, with
 /// optional 1-based `aria-colindex` and `aria-colspan`.
 pub fn aria_cell(
@@ -521,9 +571,13 @@ pub fn aria_cell_selected(
     e
 }
 
-/// Decorates a column-edge resize handle with `role="separator"` and `"Resize {column_label}"`.
+/// Decorates a column-edge resize handle with `role="separator"`, vertical orientation, and the
+/// localized [`rune::Label::ResizeColumn`] name for `column_label` (English:
+/// `"Resize {column_label}"`).
 pub fn aria_resize_handle(el: El, column_label: &str) -> El {
-    el.role("separator").label(["Resize ", column_label].concat())
+    el.role("separator")
+        .orientation(Orientation::Vertical)
+        .label(rune::labels::label(rune::Label::ResizeColumn(column_label)))
 }
 
 #[cfg(test)]

@@ -535,7 +535,39 @@ impl WheelPickerState {
         labels: &[String],
         disabled: &[bool],
     ) -> Option<usize> {
-        if labels.is_empty() || !fragment.chars().any(|c| !c.is_control() && !c.is_whitespace()) {
+        self.apply_typeahead_with(
+            fragment,
+            now,
+            labels.len(),
+            |idx| labels[idx].as_str(),
+            |idx| disabled.get(idx).copied().unwrap_or(false),
+        )
+    }
+
+    pub(crate) fn apply_typeahead_options<T>(
+        &mut self,
+        fragment: &str,
+        now: f64,
+        options: &[super::WheelOption<T>],
+    ) -> Option<usize> {
+        self.apply_typeahead_with(
+            fragment,
+            now,
+            options.len(),
+            |idx| options[idx].label.as_str(),
+            |idx| options[idx].disabled,
+        )
+    }
+
+    fn apply_typeahead_with<'a>(
+        &mut self,
+        fragment: &str,
+        now: f64,
+        len: usize,
+        label_at: impl Fn(usize) -> &'a str,
+        disabled_at: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        if len == 0 || !fragment.chars().any(|c| !c.is_control() && !c.is_whitespace()) {
             return None;
         }
         let clock = if now.is_finite() { now } else { 0.0 };
@@ -565,15 +597,14 @@ impl WheelPickerState {
         }
         self.typeahead_at = clock;
 
-        let len = labels.len();
         let start = self.selected.map_or(0, |s| if self.typeahead.len() == 1 { (s + 1) % len } else { s % len });
         let find_prefix = |needle: &str| -> Option<usize> {
             for step in 0..len {
                 let idx = (start + step) % len;
-                if disabled.get(idx).copied().unwrap_or(false) {
+                if disabled_at(idx) {
                     continue;
                 }
-                if starts_with_lowercase(&labels[idx], needle) {
+                if starts_with_lowercase(label_at(idx), needle) {
                     return Some(idx);
                 }
             }
@@ -611,10 +642,18 @@ impl WheelPickerState {
         let e = (-w * dt).exp();
         let d = e * (1.0 + w * dt) * x0 + e * dt * v0;
         let vel = -e * w * w * dt * x0 + e * (1.0 - w * dt) * v0;
+        let next_offset = self.target_offset + d;
 
-        if d.abs() < SETTLE_POS_EPS && vel.abs() < SETTLE_VEL_EPS {
-            let target = self.pending_settle.take().or_else(|| {
-                if self.len == 0 {
+        let non_finite = !self.offset.is_finite()
+            || !self.target_offset.is_finite()
+            || !v0.is_finite()
+            || !dt.is_finite()
+            || !d.is_finite()
+            || !vel.is_finite()
+            || !next_offset.is_finite();
+        if non_finite || (d.abs() < SETTLE_POS_EPS && vel.abs() < SETTLE_VEL_EPS) {
+            let target = self.pending_settle.take().filter(|&i| i < self.len).or_else(|| {
+                if self.len == 0 || !self.target_offset.is_finite() {
                     None
                 } else if self.looping {
                     Some(wrap_offset(self.target_offset.round(), self.len) as usize % self.len)
@@ -629,7 +668,9 @@ impl WheelPickerState {
                 self.selected = Some(idx);
                 self.last_tick_index = Some(idx);
             } else {
-                self.offset = self.target_offset;
+                let fallback = if !non_finite && self.target_offset.is_finite() { self.target_offset } else { 0.0 };
+                self.offset = fallback;
+                self.target_offset = fallback;
             }
             self.velocity = 0.0;
             self.phase = WheelPhase::Idle;
@@ -637,7 +678,7 @@ impl WheelPickerState {
             return (false, crossed, target);
         }
 
-        self.offset = self.target_offset + d;
+        self.offset = next_offset;
         self.velocity = vel;
         let live_row = if self.len == 0 {
             None

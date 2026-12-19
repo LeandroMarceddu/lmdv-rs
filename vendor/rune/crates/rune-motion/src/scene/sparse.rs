@@ -248,3 +248,63 @@ impl Scene {
         }
     }
 }
+
+/// Routes `u32` sorts through the workspace-shared [`rune_alloc::sort::sort_u32`] helper.
+#[inline]
+pub(in crate::scene) fn sort_u32(slice: &mut [u32]) {
+    rune_alloc::sort::sort_u32(slice);
+}
+
+/// Routes `(u64, u32)` sorts through the workspace-shared [`rune_alloc::sort::sort_u64_u32_pairs`]
+/// helper.
+#[inline]
+fn sort_u64_u32_pairs(slice: &mut [(u64, u32)]) {
+    rune_alloc::sort::sort_u64_u32_pairs(slice);
+}
+
+/// Sorts active slot indices in place by ascending `order_pos[slot]` via the `order` /
+/// `order_pos` bijection (`order[order_pos[slot]] == slot`), avoiding heap allocation and
+/// closure-monomorphized `ipnsort` copies.
+pub(in crate::scene) fn sort_slots_by_order(slots: &mut [u32], order_pos: &[u32], order: &[u32]) {
+    if slots.len() < 2 {
+        return;
+    }
+    for slot in slots.iter_mut() {
+        let pos = order_pos[*slot as usize];
+        debug_assert_eq!(order[pos as usize], *slot);
+        *slot = pos;
+    }
+    sort_u32(slots);
+    for pos in slots.iter_mut() {
+        *pos = order[*pos as usize];
+    }
+}
+
+/// Sorts `slots` in place by ascending `keys[slot]` via [`sort_u64_u32_pairs`], keeping small
+/// sibling runs on the stack without allocating.
+pub(in crate::scene) fn sort_slots_by_u64_keys(slots: &mut [u32], keys: &[u64]) {
+    const INLINE: usize = 32;
+    let len = slots.len();
+    if len < 2 {
+        return;
+    }
+    if len <= INLINE {
+        let mut buf = [(0u64, 0u32); INLINE];
+        for (dst, &slot) in buf[..len].iter_mut().zip(slots.iter()) {
+            *dst = (keys[slot as usize], slot);
+        }
+        sort_u64_u32_pairs(&mut buf[..len]);
+        for (dst, &(_, slot)) in slots.iter_mut().zip(buf[..len].iter()) {
+            *dst = slot;
+        }
+        return;
+    }
+    let mut buf: Vec<(u64, u32)> = slots
+        .iter()
+        .map(|&slot| (keys[slot as usize], slot))
+        .collect();
+    sort_u64_u32_pairs(&mut buf);
+    for (dst, &(_, slot)) in slots.iter_mut().zip(buf.iter()) {
+        *dst = slot;
+    }
+}

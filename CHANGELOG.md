@@ -21,9 +21,21 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   `span_baseline_offset` (raised superscript, lowered subscript) instead of
   shrink-only glyphs.
 - Ctrl/Cmd+click multi-caret now works in every app text field.
+- The titlebar uses Rune's public `El::modal_exempt(true)` chrome hook, and the
+  shell uses `SplitView::titlebar(false).window_drag(false)` so only the app's
+  32 pt title row drags; the old `rune-frame`/`rune-caption` keys, negative
+  sidebar margin and drag shields are gone (OI-251/OI-254 fixed).
+- Notched mouse-wheel reading now forwards each notch through Rune's native
+  `Tx::forward_wheel_with` with a speed-aware spring curve and `keep_handler`,
+  keeping Rune's clamping, velocity-retaining retargeting and scroll chaining
+  while ordinary notches request no view commit (OI-201).
 
 ### Changed
 
+- Rune pin moved from `f968704` to `efca0b55` (#10044 and #10071), updating
+  the rune crates for Rune's split runtime; the root workspace no longer patches
+  its retired forked dependency tree. HTML export fallback Mermaid source is now
+  syntax-highlighted because Rune's highlighter recognizes `mermaid`.
 - Rename/move link scanning covers the folder browser root (when the document
   is inside it), the source and destination folders and open-document folders,
   in addition to open documents; each root is bounded to 4,000 Markdown files.

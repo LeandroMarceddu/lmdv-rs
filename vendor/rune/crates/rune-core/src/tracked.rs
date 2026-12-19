@@ -25,8 +25,10 @@
 //! ```
 //!
 //! A region goes stale only by reading state that isn't `Tracked` (a plain field, a global, a
-//! `Cell`): debug builds build every reused region again and print the first element that
-//! differs (`region_warnings`). Versions are stored globally per slot with atomic operations,
+//! `Cell`): when debug verification is enabled (`RUNE_VERIFY_REGION`, `RUNE_VERIFY_MEMO`,
+//! `RUNE_MEMO_AUDIT`, `set_verify_mode`, or `Runtime::verify_memos`), debug builds rebuild reused
+//! regions and print the first element that differs (`region_warnings`). Versions are stored
+//! globally per slot with atomic operations,
 //! so writes and drops on any thread invalidate reading scopes on every thread.
 
 use std::cell::{Cell, RefCell};
@@ -42,10 +44,113 @@ use slab::{
     read_token_version, snapshot_version,
 };
 
+/// Maximum number of inactive [`ReadFrame`] slots retained in the thread-local stack once idle.
+const MAX_POOLED_FRAMES: usize = 16;
+/// Maximum `keys` or `deps` capacity retained per pooled [`ReadFrame`] after pop.
+const MAX_POOLED_FRAME_CAP: usize = 64;
+
+#[inline]
+fn clear_capped<T>(v: &mut Vec<T>) {
+    v.clear();
+    if v.capacity() > MAX_POOLED_FRAME_CAP {
+        v.shrink_to(MAX_POOLED_FRAME_CAP);
+    }
+}
+
 #[derive(Default)]
 struct ReadFrame {
     keys: Vec<CellKey>,
     deps: Vec<RecordedDep>,
+}
+
+impl ReadFrame {
+    #[inline]
+    fn clear_retained(&mut self) {
+        clear_capped(&mut self.keys);
+        clear_capped(&mut self.deps);
+    }
+
+    #[inline]
+    fn shrink_to_fit(&mut self) {
+        if self.keys.capacity() > self.keys.len() {
+            self.keys.shrink_to_fit();
+        }
+        if self.deps.capacity() > self.deps.len() {
+            self.deps.shrink_to_fit();
+        }
+    }
+}
+
+struct ReadStack {
+    frames: Vec<ReadFrame>,
+    depth: usize,
+}
+
+impl ReadStack {
+    const fn new() -> Self {
+        Self {
+            frames: Vec::new(),
+            depth: 0,
+        }
+    }
+
+    #[inline]
+    fn active_mut(&mut self) -> Option<&mut ReadFrame> {
+        self.depth
+            .checked_sub(1)
+            .and_then(|idx| self.frames.get_mut(idx))
+    }
+
+    #[inline]
+    fn push(&mut self) {
+        if self.depth == self.frames.len() {
+            self.frames.push(ReadFrame::default());
+        } else {
+            debug_assert!(self.frames[self.depth].keys.is_empty());
+            debug_assert!(self.frames[self.depth].deps.is_empty());
+        }
+        self.depth += 1;
+    }
+
+    #[inline]
+    fn maybe_truncate_idle(&mut self) {
+        if self.depth == 0 && self.frames.len() > MAX_POOLED_FRAMES {
+            self.frames.truncate(MAX_POOLED_FRAMES);
+            self.frames.shrink_to(MAX_POOLED_FRAMES);
+        }
+    }
+
+    #[inline]
+    fn pop_with<R>(&mut self, f: impl FnOnce(&mut ReadFrame) -> R) -> Option<R> {
+        struct ClearOnDrop<'a>(&'a mut ReadStack);
+        impl Drop for ClearOnDrop<'_> {
+            fn drop(&mut self) {
+                self.0.frames[self.0.depth].clear_retained();
+                self.0.maybe_truncate_idle();
+            }
+        }
+        let idx = self.depth.checked_sub(1)?;
+        self.depth = idx;
+        let guard = ClearOnDrop(self);
+        let out = f(&mut guard.0.frames[idx]);
+        drop(guard);
+        Some(out)
+    }
+
+    #[inline]
+    fn discard(&mut self) -> bool {
+        self.pop_with(|_| ()).is_some()
+    }
+
+    fn shrink(&mut self) {
+        self.frames.truncate(self.depth);
+        if self.frames.capacity() > self.frames.len() {
+            self.frames.shrink_to_fit();
+        }
+        for frame in &mut self.frames {
+            frame.shrink_to_fit();
+        }
+    }
 }
 
 thread_local! {
@@ -53,8 +158,9 @@ thread_local! {
     static WRITE_EPOCH: Cell<u64> = const { Cell::new(1) };
     /// How many regions are building: reads are recorded only inside one.
     static RECORDING: Cell<u32> = const { Cell::new(0) };
-    /// The cells and pull-validated selectors read by each building region, innermost last.
-    static READS: RefCell<Vec<ReadFrame>> = const { RefCell::new(Vec::new()) };
+    /// Cursor-indexed pool of cells and pull-validated selectors read by each building region;
+    /// slots `0..depth` are active (innermost at `depth - 1`) and `depth..` are cleared for reuse.
+    static READS: RefCell<ReadStack> = const { RefCell::new(ReadStack::new()) };
 }
 
 /// Bumps this thread's local selector invalidation epoch (`0` is reserved as "never verified").
@@ -227,7 +333,9 @@ fn record_key(key: CellKey) {
         // recording reads then, so there is nothing to record into.
         READS
             .try_with(|r| {
-                if let Some(frame) = r.borrow_mut().last_mut() {
+                if let Some(frame) = r.borrow_mut().active_mut()
+                    && frame.keys.last() != Some(&key)
+                {
                     frame.keys.push(key);
                 }
             })
@@ -240,7 +348,7 @@ pub(crate) fn record_dep(dep: RecordedDep) {
     if RECORDING.get() > 0 {
         READS
             .try_with(|r| {
-                if let Some(frame) = r.borrow_mut().last_mut() {
+                if let Some(frame) = r.borrow_mut().active_mut() {
                     frame.deps.push(dep);
                 }
             })
@@ -256,7 +364,7 @@ pub fn record_deps(deps: &[RecordedDep]) {
     if RECORDING.get() > 0 && !deps.is_empty() {
         READS
             .try_with(|r| {
-                if let Some(frame) = r.borrow_mut().last_mut() {
+                if let Some(frame) = r.borrow_mut().active_mut() {
                     frame.deps.extend_from_slice(deps);
                 }
             })
@@ -366,21 +474,6 @@ impl<T> From<T> for Tracked<T> {
     }
 }
 
-/// Serializes the value, recording a read.
-#[cfg(feature = "json")]
-impl<T: serde::Serialize> serde::Serialize for Tracked<T> {
-    fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
-        (**self).serialize(s)
-    }
-}
-
-#[cfg(feature = "json")]
-impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Tracked<T> {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        T::deserialize(d).map(Tracked::new)
-    }
-}
-
 #[inline]
 fn bump(key: CellKey) {
     if bump_cell(key) {
@@ -420,9 +513,17 @@ pub fn tracked_slab_bytes() -> usize {
     slab::tracked_slab_bytes()
 }
 
-/// Shrinks the global [`Tracked`] free-slot pool with 4×/2× hysteresis when oversized.
+/// Shrinks the global [`Tracked`] free-slot pool with 4×/2× hysteresis when oversized, and trims
+/// inactive or over-provisioned frames in the calling thread's read-frame pool.
 pub fn shrink_tracked_slab() {
     slab::shrink_tracked_slab();
+    READS
+        .try_with(|r| {
+            if let Ok(mut stack) = r.try_borrow_mut() {
+                stack.shrink();
+            }
+        })
+        .ok();
 }
 
 /// Whether raw tracked reads currently contribute to a recording scope.
@@ -450,7 +551,7 @@ impl Drop for Paused {
 pub fn begin() {
     RECORDING.set(RECORDING.get() + 1);
     // Fails only during TLS teardown, when no region builds; `end` tolerates the missing frame.
-    READS.try_with(|r| r.borrow_mut().push(ReadFrame::default())).ok();
+    READS.try_with(|r| r.borrow_mut().push()).ok();
 }
 
 /// A memo that isn't a region starts building: reads inside it record nothing (until a region
@@ -465,23 +566,61 @@ pub fn resume(recording: u32) {
     RECORDING.set(recording);
 }
 
-fn pop_frame() -> ReadFrame {
-    RECORDING.set(RECORDING.get().saturating_sub(1));
-    let mut frame = READS
-        .try_with(|r| r.borrow_mut().pop())
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    frame.keys.sort_unstable();
-    frame.keys.dedup();
-    dedup_deps(&mut frame.deps);
-    frame
+#[inline]
+fn prepare_keys(keys: &mut Vec<CellKey>) {
+    if keys.len() > 1 {
+        crate::sort::small_sort_unstable_by(keys, |a, b| a < b);
+        keys.dedup();
+    }
 }
 
-fn end_frame() -> (Vec<(CellKey, u64)>, Vec<RecordedDep>) {
-    let frame = pop_frame();
-    let keys = frame.keys.into_iter().map(|key| (key, snapshot_version(key))).collect();
-    (keys, frame.deps)
+#[inline]
+fn prepare_frame(frame: &mut ReadFrame) {
+    prepare_keys(&mut frame.keys);
+    dedup_deps(&mut frame.deps);
+}
+
+#[inline]
+fn pop_frame_with<R>(f: impl FnOnce(&mut ReadFrame) -> R) -> Option<R> {
+    RECORDING.set(RECORDING.get().saturating_sub(1));
+    READS
+        .try_with(|r| r.borrow_mut().pop_with(f))
+        .ok()
+        .flatten()
+}
+
+#[inline]
+fn drain_frame_into<K>(
+    out_keys: &mut Vec<K>,
+    out_deps: &mut Vec<RecordedDep>,
+    map_key: impl Fn(CellKey, u64) -> K,
+) {
+    pop_frame_with(|frame| {
+        prepare_frame(frame);
+        if !frame.keys.is_empty() {
+            if out_keys.capacity() == 0 {
+                out_keys.reserve_exact(frame.keys.len());
+            }
+            out_keys.extend(
+                frame
+                    .keys
+                    .iter()
+                    .map(|&key| map_key(key, snapshot_version(key))),
+            );
+        }
+        if !frame.deps.is_empty() {
+            if out_deps.capacity() == 0 {
+                out_deps.reserve_exact(frame.deps.len());
+            }
+            out_deps.append(&mut frame.deps);
+        }
+    });
+}
+
+fn end_frame_into(out: &mut Reads) {
+    clear_capped(&mut out.keys);
+    clear_capped(&mut out.deps);
+    drain_frame_into(&mut out.keys, &mut out.deps, |key, ver| (key, ver));
 }
 
 /// The region that `begin` started finished: the cells it read, each once, keyed by packed
@@ -489,24 +628,29 @@ fn end_frame() -> (Vec<(CellKey, u64)>, Vec<RecordedDep>) {
 /// drop-and-reuse) never aliases a stale dependency.
 #[doc(hidden)]
 pub fn end_generational() -> Vec<(u64, u64)> {
-    pop_frame()
-        .keys
-        .into_iter()
-        .map(|key| (key.pack(), snapshot_version(key)))
-        .collect()
+    pop_frame_with(|frame| {
+        prepare_keys(&mut frame.keys);
+        frame
+            .keys
+            .iter()
+            .map(|&key| (key.pack(), snapshot_version(key)))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn end_generational_into(states: &mut Vec<(u64, u64)>, deps: &mut Vec<RecordedDep>) {
+    drain_frame_into(states, deps, |key, ver| (key.pack(), ver));
 }
 
 /// Like [`end_generational`], also returning deduplicated pull-validated
 /// [`Selector`](crate::Selector) dependencies recorded inside the frame.
 #[doc(hidden)]
 pub fn end_generational_with_deps() -> (Vec<(u64, u64)>, Vec<RecordedDep>) {
-    let frame = pop_frame();
-    let keys = frame
-        .keys
-        .into_iter()
-        .map(|key| (key.pack(), snapshot_version(key)))
-        .collect();
-    (keys, frame.deps)
+    let mut states = Vec::new();
+    let mut deps = Vec::new();
+    end_generational_into(&mut states, &mut deps);
+    (states, deps)
 }
 
 /// The [`Tracked`] values and [`Selector`](crate::Selector) outputs a closure read, at the
@@ -553,7 +697,7 @@ impl Reads {
             // Fails only during TLS teardown, when no region is recording reads.
             READS
                 .try_with(|r| {
-                    if let Some(frame) = r.borrow_mut().last_mut() {
+                    if let Some(frame) = r.borrow_mut().active_mut() {
                         frame.keys.extend(self.keys.iter().map(|&(key, _)| key));
                         frame.deps.extend_from_slice(&self.deps);
                     }
@@ -565,6 +709,16 @@ impl Reads {
     #[inline]
     pub(crate) fn len(&self) -> usize {
         self.keys.len() + self.deps.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn buf_stats(&self) -> (usize, usize, usize, usize) {
+        (
+            self.keys.as_ptr().addr(),
+            self.keys.capacity(),
+            self.deps.as_ptr().addr(),
+            self.deps.capacity(),
+        )
     }
 }
 
@@ -588,10 +742,15 @@ impl ReadScope {
         Self(true)
     }
 
-    pub(crate) fn finish_reads(mut self) -> Reads {
+    pub(crate) fn finish_reads(self) -> Reads {
+        let mut out = Reads::default();
+        self.finish_reads_into(&mut out);
+        out
+    }
+
+    pub(crate) fn finish_reads_into(mut self, out: &mut Reads) {
         self.0 = false;
-        let (keys, deps) = end_frame();
-        Reads { keys, deps }
+        end_frame_into(out);
     }
 
     pub fn finish_generational(mut self) -> Vec<(u64, u64)> {
@@ -599,9 +758,26 @@ impl ReadScope {
         end_generational()
     }
 
-    pub fn finish_generational_with_deps(mut self) -> (Vec<(u64, u64)>, Vec<RecordedDep>) {
+    /// Ends this scope and appends its deduplicated generational `(key, version)` pairs and
+    /// pull-validated [`Selector`](crate::Selector) dependencies into `states` and `deps`,
+    /// reusing their existing heap capacity without allocating temporary result vectors.
+    ///
+    /// Existing entries in `states` and `deps` are preserved so callers propagating reads from
+    /// nested scopes can append directly before deduplicating.
+    pub fn finish_generational_into(
+        mut self,
+        states: &mut Vec<(u64, u64)>,
+        deps: &mut Vec<RecordedDep>,
+    ) {
         self.0 = false;
-        end_generational_with_deps()
+        end_generational_into(states, deps);
+    }
+
+    pub fn finish_generational_with_deps(self) -> (Vec<(u64, u64)>, Vec<RecordedDep>) {
+        let mut states = Vec::new();
+        let mut deps = Vec::new();
+        self.finish_generational_into(&mut states, &mut deps);
+        (states, deps)
     }
 }
 
@@ -611,9 +787,13 @@ impl Default for ReadScope {
 
 impl Drop for ReadScope {
     fn drop(&mut self) {
-        if self.0 {
+        // Only decrement when a frame popped (or after TLS teardown) so `RECORDING` matches `depth`.
+        if self.0
+            && READS
+                .try_with(|r| r.try_borrow_mut().is_ok_and(|mut s| s.discard()))
+                .unwrap_or(true)
+        {
             RECORDING.set(RECORDING.get().saturating_sub(1));
-            READS.try_with(|r| r.borrow_mut().pop()).ok();
         }
     }
 }
@@ -625,3 +805,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tracked/clone_tests.rs"]
 mod clone_tests;
+
+#[cfg(test)]
+#[path = "tracked/pool_tests.rs"]
+mod pool_tests;

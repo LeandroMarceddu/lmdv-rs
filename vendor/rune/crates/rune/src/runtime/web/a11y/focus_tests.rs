@@ -1,7 +1,9 @@
 //! Tests for web focus proxy semantic container projection (`co`, `cl`, `cms`, `cor`, `crc`,
 //! `ccc`, `rri`) and non-virtual / levelled ordered-set `[pos, size]` fallback.
 
-use serde_json::{Value, json};
+#[allow(unused_imports)]
+use crate::runtime::web_ext::*;
+use rune_json::{Value, json};
 
 use crate::runtime::web_a11y::A11yMirror;
 use crate::{Cx, El, Env, GrowthSpec, Orientation, Runtime, ScrollSpec, col, el, row, text};
@@ -10,7 +12,7 @@ fn focus_of<S: 'static>(rt: &mut Runtime<S>, mirror: &mut A11yMirror, key: &str)
     let key = key.to_owned();
     rt.update(move |_, tx| tx.focus(key, true));
     rt.frame(0.0);
-    serde_json::from_str(rt.core().web_a11y_focus(mirror).expect("focus proxy json"))
+    rune_json::parse_owned(rt.core().web_a11y_focus(mirror).expect("focus proxy json"))
         .expect("valid focus json")
 }
 
@@ -594,12 +596,12 @@ fn web_focus_proxy_emits_css_bounds_across_controls_active_descendant_inline_lin
     let _ = rt.core().web_a11y_focus(&mut mirror);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(0.0);
-    let link0: Value = serde_json::from_str(
+    let link0: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for inline link 0"),
     ).unwrap();
     assert_eq!(link0["o"], json!("link"));
     assert_eq!(link0["t"], json!("Local app"));
-    let r0: [f64; 4] = serde_json::from_value(link0["r"].clone()).expect("link 0 rect");
+    let r0: [f64; 4] = std::array::from_fn(|i| link0["r"][i].as_f64().expect("link 0 rect"));
     assert!(r0[2] > 0.0 && r0[2] < 320.0 && r0[3] > 0.0, "link 0 rect should be tighter than paragraph: {r0:?}");
     let expected_l0 = rt.core().link_boxes_for(para_idx, 0, rt.core().drawn_box(para_idx))
         .into_iter().map(|(_, b)| b)
@@ -610,12 +612,12 @@ fn web_focus_proxy_emits_css_bounds_across_controls_active_descendant_inline_lin
 
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(0.0);
-    let link1: Value = serde_json::from_str(
+    let link1: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for inline link 1"),
     ).unwrap();
     assert_eq!(link1["o"], json!("link"));
     assert_eq!(link1["t"], json!("Docs"));
-    let r1: [f64; 4] = serde_json::from_value(link1["r"].clone()).expect("link 1 rect");
+    let r1: [f64; 4] = std::array::from_fn(|i| link1["r"][i].as_f64().expect("link 1 rect"));
     assert!(r1[0] > r0[0], "second inline link must sit to the right of first: {r0:?} vs {r1:?}");
     assert!(r1[2] > 0.0 && r1[3] > 0.0);
 
@@ -625,7 +627,7 @@ fn web_focus_proxy_emits_css_bounds_across_controls_active_descendant_inline_lin
         tx.focus("save-btn", true);
     });
     rt.frame(0.0);
-    let btn_zoomed: Value = serde_json::from_str(
+    let btn_zoomed: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("zoomed button focus"),
     ).unwrap();
     assert_eq!(btn_zoomed["r"], json!([30.0, 45.0, 150.0, 48.0]));
@@ -639,10 +641,10 @@ fn web_focus_proxy_emits_css_bounds_across_controls_active_descendant_inline_lin
         tx.focus("scroll-btn", true);
     });
     rt.frame(0.0);
-    let before_scroll: Value = serde_json::from_str(
+    let before_scroll: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("scroll-btn initial focus"),
     ).unwrap();
-    let r_before: [f64; 4] = serde_json::from_value(before_scroll["r"].clone()).expect("initial scroll-btn rect");
+    let r_before: [f64; 4] = std::array::from_fn(|i| before_scroll["r"][i].as_f64().expect("initial scroll-btn rect"));
     assert_eq!(r_before, [16.0, 280.0, 120.0, 28.0]);
 
     rt.set_wheel_glide(false);
@@ -650,10 +652,10 @@ fn web_focus_proxy_emits_css_bounds_across_controls_active_descendant_inline_lin
     rt.wheel(120.0, 280.0, -40.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.core().commit.commits, commits_before, "wheel scroll must not commit tree");
-    let after_scroll: Value = serde_json::from_str(
+    let after_scroll: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("zero-commit scroll must re-emit updated bounds"),
     ).unwrap();
-    let r_after: [f64; 4] = serde_json::from_value(after_scroll["r"].clone()).expect("scrolled rect");
+    let r_after: [f64; 4] = std::array::from_fn(|i| after_scroll["r"][i].as_f64().expect("scrolled rect"));
     assert_eq!(r_after, [16.0, 240.0, 120.0, 28.0], "scrolling down by 40 px must shift focused button upward by 40 px");
     assert!(rt.core().web_a11y_focus(&mut mirror).is_none(), "idle frame after scroll emits no duplicate focus update");
 }
@@ -790,7 +792,7 @@ fn web_focus_proxy_emits_explicit_text_owner_stable_id_and_updates_on_retained_p
     rt.state.offset.set([18.0, 24.0]);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.core().commit.commits, live_commits, "live_offset must not commit tree");
-    let live1: Value = serde_json::from_str(
+    let live1: Value = rune_json::parse_owned(
         rt.core().web_a11y_focus(&mut mirror).expect("live_offset must emit updated focus bounds"),
     ).unwrap();
     assert_eq!(live1["id"], live0["id"], "moving same node preserves focus id");
@@ -833,7 +835,7 @@ fn web_focus_proxy_emits_explicit_text_owner_stable_id_and_updates_on_retained_p
         }
     }
     let mut pose_mirror = A11yMirror::default();
-    let ret0: Value = serde_json::from_str(
+    let ret0: Value = rune_json::parse_owned(
         pose_rt.core().web_a11y_focus(&mut pose_mirror).expect("initial retained focus"),
     ).unwrap();
     assert_eq!(ret0["r"], json!([10.0, 58.0, 120.0, 28.0]));
@@ -848,10 +850,121 @@ fn web_focus_proxy_emits_explicit_text_owner_stable_id_and_updates_on_retained_p
     );
     let _ = pose_rt.present_step_pose_headless([240, 190]).expect("step retained PoseOnly scroll");
     assert_eq!(pose_rt.core().commit.commits, pose_commits, "PoseOnly scroll must not commit tree");
-    let ret1: Value = serde_json::from_str(
+    let ret1: Value = rune_json::parse_owned(
         pose_rt.core().web_a11y_focus(&mut pose_mirror).expect("PoseOnly scroll must emit updated focus bounds"),
     ).unwrap();
     assert_eq!(ret1["id"], ret0["id"], "PoseOnly scroll preserves focus id");
     assert_eq!(ret1["r"], json!([10.0, 26.0, 120.0, 28.0]));
     assert!(pose_rt.core().web_a11y_focus(&mut pose_mirror).is_none());
+}
+
+#[test]
+fn web_focus_proxy_filters_modal_masked_active_descendant() {
+    use crate::{TextEdit, text_input};
+
+    struct State {
+        target: &'static str,
+        input: TextEdit,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        col()
+            .key("root")
+            .size(400.0, 300.0)
+            .child(
+                col()
+                    .key("bg-list")
+                    .role("listbox")
+                    .label("Background")
+                    .absolute(10.0, 10.0)
+                    .size(200.0, 60.0)
+                    .child(
+                        el().key("bg-opt")
+                            .role("option")
+                            .label("Secret Background Option")
+                            .size(160.0, 24.0),
+                    ),
+            )
+            .child(
+                col()
+                    .key("dlg")
+                    .role("dialog")
+                    .label("Modal")
+                    .absolute(20.0, 100.0)
+                    .size(260.0, 140.0)
+                    .modal(true, |_: &mut State| {})
+                    .child(
+                        text_input(&s.input, crate::tok::type_::BODY)
+                            .single_line()
+                            .key("dlg-input")
+                            .label("Search")
+                            .active_descendant(s.target)
+                            .size(200.0, 28.0)
+                            .on_edit(|s: &mut State| &mut s.input),
+                    )
+                    .child(
+                        col()
+                            .key("dlg-list")
+                            .role("listbox")
+                            .label("Results")
+                            .size(200.0, 40.0)
+                            .child(
+                                el().key("dlg-opt")
+                                    .role("option")
+                                    .label("Visible Modal Option")
+                                    .size(160.0, 24.0),
+                            ),
+                    ),
+            )
+    }
+
+    let mut rt = Runtime::new(
+        State {
+            target: "bg-opt",
+            input: TextEdit::default(),
+        },
+        view,
+        (400.0, 300.0),
+        Env::new(true, 1.0),
+    );
+    rt.set_full_keyboard_access(true);
+    rt.frame(0.0);
+    let mut mirror = A11yMirror::default();
+
+    // Background option masked by the active modal must not leak through the focus proxy.
+    let masked = focus_of(&mut rt, &mut mirror, "dlg-input");
+    assert_eq!(masked["o"], json!("textbox"));
+    assert_eq!(masked["t"], json!("Search"));
+    assert!(
+        masked.get("f").is_none(),
+        "masked active_descendant must be filtered out: {masked}"
+    );
+    assert_eq!(masked["r"], json!([20.0, 100.0, 200.0, 28.0]));
+    assert!(!masked.to_string().contains("Secret Background Option"));
+
+    // Switching active_descendant to an option inside the modal still projects that option.
+    rt.update(|s, _| s.target = "dlg-opt");
+    rt.frame(0.0);
+    let visible = rune_json::parse_owned(
+        rt.core()
+            .web_a11y_focus(&mut mirror)
+            .expect("visible modal active_descendant must emit focus update"),
+    )
+    .expect("valid focus json");
+    assert_eq!(visible["o"], json!("option"));
+    assert_eq!(visible["t"], json!("Visible Modal Option"));
+    assert_eq!(visible["f"], json!("Search"));
+
+    // Pointing back at the masked background option falls back to the modal input again.
+    rt.update(|s, _| s.target = "bg-opt");
+    rt.frame(0.0);
+    let masked_again = rune_json::parse_owned(
+        rt.core()
+            .web_a11y_focus(&mut mirror)
+            .expect("returning to masked active_descendant must emit focus update"),
+    )
+    .expect("valid focus json");
+    assert_eq!(masked_again["o"], json!("textbox"));
+    assert_eq!(masked_again["t"], json!("Search"));
+    assert!(masked_again.get("f").is_none());
 }

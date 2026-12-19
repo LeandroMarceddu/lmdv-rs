@@ -124,22 +124,22 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     let main = main_body(state, cx, &kit, &mut layer);
     let share = share_menu(state, &kit, &mut layer);
     // The panes read the previous frame's layout (the browser's keyboard menu
-    // follows its row), so build them before the split mounts them.
-    // SplitView reserves an empty `sidebar-titlebar` drag band above the sidebar
-    // content (it is for apps whose toolbar is the titlebar). With the dedicated
-    // titlebar above, fold that band away: shift the browser pane up over it and
-    // grow it by the same amount so it still reaches the bottom. Its root is a
-    // `no_window_drag` hit target, so the covered band cannot move the window.
-    let sidebar_band = 8.0 + rune_kit::shell::toolbar_height(&kit);
-    let sidebar = crate::browser::pane(state, cx, &pane_kit).no_window_drag().grow(1.0).mt(-sidebar_band);
+    // follows its row), so build them before the split mounts them. The app
+    // titlebar above owns the top band, so the shell emits no sidebar titlebar
+    // band of its own and its panes fill from the top of the shell to the bottom.
+    let sidebar = crate::browser::pane(state, cx, &pane_kit).grow(1.0);
     let inspector = outline::pane(state, cx, &pane_kit)
         .on_magnify(|state: &mut WindowState, event, _: &mut Tx| state.pane_magnify(event.delta));
     let shell = SplitView::new(main)
         .sidebar(&state.left, |state: &mut WindowState| &mut state.left, sidebar)
         .inspector(&state.right, |state: &mut WindowState| &mut state.right, inspector)
         .toolbar(toolbar(state, cx, share, &kit))
-        // The app titlebar above clears the macOS traffic lights; the shell below
-        // needs no inset of its own.
+        // The dedicated 32 pt titlebar above clears the macOS traffic lights,
+        // owns window dragging and keeps its controls live over modals. The
+        // shell below emits no titlebar bands and disables drag on its built-in
+        // bands and on the unset Toolbar, so only the app title row drags.
+        .titlebar(false)
+        .window_drag(false)
         .titlebar_inset(0.0)
         .frame_inset(8.0)
         .toolbar_in_panel()
@@ -210,9 +210,10 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     // column that reserves its 32 pt with a leading spacer when it shows, while
     // `rune_kit::root` keeps its [0, 0] full-window origin so every overlay's
     // window-space coordinates stay unchanged. The titlebar itself is the last
-    // layer element, above modal scrims, menus and popovers, so the window
-    // buttons keep working while a modal is open. It is absent in full screen,
-    // presentation and with the native Linux frame (no spacer then either).
+    // layer element, above modal scrims, menus and popovers, and its row opts
+    // into Rune's public `modal_exempt(true)` so the window buttons and drag
+    // stay live while a modal is open. It is absent in full screen, presentation
+    // and with the native Linux frame (no spacer then either).
     let titlebar = crate::titlebar::window_titlebar(state, cx, &kit);
     let mut content = col().key("window-content").w_full().h_full();
     if titlebar.is_some() {
@@ -222,17 +223,6 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     let content = content.child(shell.grow(1.0).min_h(0.0));
     if let Some(titlebar) = titlebar {
         layer.push(titlebar);
-    }
-    // The kit's SplitView and Toolbar bands are window drag regions (they used
-    // to be the titlebar). With the dedicated 32 pt titlebar above, only that
-    // row may drag the window: transparent NoDrag hit shields cover the rest
-    // of the toolbar band, the empty sidebar band and the strip above the main
-    // card. They sit below every modal/menu layer and the titlebar, and touch
-    // no interactive control (the toolbar's controls live in its own rail).
-    let mut shields = drag_shields(cx);
-    if !shields.is_empty() {
-        shields.append(&mut layer);
-        layer = shields;
     }
     let app = rune_kit::root(content, layer)
         // D-01/D-02: the window root takes Markdown files from another app. A
@@ -969,13 +959,10 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     // separator, Share, Aa, Pin, separator, Help, Outline. Settings keeps its
     // Ctrl+, place after the outline. The band keeps its a11y name.
     //
-    // The trailing controls live in one `no_window_drag` rail: the kit Toolbar
-    // band is a window drag region (it used to be the titlebar), but with the
-    // dedicated 32 pt titlebar above only that row moves the window. The rail
-    // covers the gaps between its controls so a bare press there stays put;
-    // transparent layer shields cover the rest of the band, the empty sidebar
-    // band and the 8 pt strip above the main card (see `drag_shields`).
-    let mut rail = row().key("toolbar-rail").no_window_drag().h_full().center_y().gap(4.0).child(browser);
+    // The supplied Toolbar inherits the shell's `window_drag(false)`, so the
+    // band and the gaps between its controls never drag; only the app titlebar
+    // row above does.
+    let mut rail = row().key("toolbar-rail").h_full().center_y().gap(4.0).child(browser);
     if core {
         rail = rail.child(open);
     }
@@ -1006,41 +993,6 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
 /// A toolbar group's vertical rule (W-10); T-34 hides both under 720 points.
 fn toolbar_separator(kit: &Kit, key: &'static str) -> El {
     el().key(key).w(1.0).h(16.0).fill(kit.c.border_muted).a11y_hidden()
-}
-
-/// Transparent `no_window_drag` shields over the kit bands that remain window
-/// drag regions below the dedicated titlebar: the toolbar minus its trailing
-/// control rail and the 8 pt strip above the main card. (The sidebar content
-/// covers and no-drags its own band; see `sidebar_band`.) Placed as the first
-/// overlay layer, so they sit above the shell and below menus, modals and the
-/// titlebar. Geometry comes from the previous frame's layout, clipped to the
-/// window (none on the first frame, when nothing can be dragged yet).
-fn drag_shields(cx: &Cx<WindowState>) -> Vec<El> {
-    let (win_w, win_h) = (cx.window_width(), cx.window_height());
-    let mut shields = Vec::new();
-    let mut shield = |key: &'static str, rect: [f32; 4]| {
-        if !rect.iter().all(|v| v.is_finite()) {
-            return;
-        }
-        let x0 = rect[0].max(0.0);
-        let y0 = rect[1].max(0.0);
-        let x1 = (rect[0] + rect[2]).min(win_w);
-        let y1 = (rect[1] + rect[3]).min(win_h);
-        if x1 - x0 > 0.25 && y1 - y0 > 0.25 {
-            shields.push(el().key(key).absolute(x0, y0).w(x1 - x0).h(y1 - y0).no_window_drag().a11y_hidden());
-        }
-    };
-    if let (Some(toolbar), Some(rail)) = (cx.layout("toolbar"), cx.layout("toolbar-rail")) {
-        let leading_w = (rail[0] - toolbar[0]).max(0.0);
-        shield("toolbar-drag-shield-leading", [toolbar[0], toolbar[1], leading_w, toolbar[3]]);
-        let trailing_x = rail[0] + rail[2];
-        let trailing_w = (toolbar[0] + toolbar[2] - trailing_x).max(0.0);
-        shield("toolbar-drag-shield-trailing", [trailing_x, toolbar[1], trailing_w, toolbar[3]]);
-    }
-    if let Some(strip) = cx.layout("titlebar-strip") {
-        shield("titlebar-strip-drag-shield", strip);
-    }
-    shields
 }
 
 fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) -> El {
@@ -3003,35 +2955,37 @@ fn reader_article(
         scale,
     );
 
-    let anchor = reader::viewport_anchor(cx, model, state.scroll_snapshot());
-    state.set_viewport_anchor(anchor);
-    // O-12: the drawn headings' tops, from this frame's layout, so a heading
-    // jump can tell whether it would move the page at all. The editor's preview
-    // is not a reading surface, so it publishes none.
-    let headings = if tab.view.mode == Mode::Viewer {
-        let headings = crate::section::measure_headings(cx, model);
-        state.set_heading_tops(headings.clone());
-        // OI-162: the footnote entries and their first references, so a `fn:`/
-        // `fnref:` jump can glide when its target is already on screen.
-        state.set_footnote_tops(crate::reading::measure_footnotes(cx, model));
-        headings
-    } else {
-        state.set_heading_tops(Vec::new());
-        state.set_footnote_tops(Vec::new());
-        Vec::new()
-    };
     if tab.view.mode == Mode::Editor {
+        // The editor preview is not a reading surface: drop the reader's
+        // reading-layout state (the scroll-driven refresh owns it in viewer
+        // mode).
+        state.clear_reader_layout();
         // E-07: measure the preview blocks around the editor's top and caret
         // once per frame. `Cx::layout` is unscrolled layout, so scrolling the
         // preview does not re-run this view through these reads.
         state.publish_preview_geometry(model, cx);
     } else {
-        // O-07–O-10: this frame's heading path, once the page has settled. The
-        // reads also make the view follow a scroll, as the anchor above does.
-        crate::section::compute(state, cx, model, &headings);
+        // O-12/O-07–O-10/OI-162: measure the unscrolled document-space layout
+        // once per view build. `Cx::layout` is unscrolled, so ordinary
+        // scrolling never re-runs this view through these reads; the refresh
+        // derives every scroll-dependent value from these stores.
+        let viewport = cx.layout(reader::ARTICLE_SCROLL_KEY);
+        let viewport_top = viewport.map_or(0.0, |rect| rect[1]);
+        let headings = crate::section::measure_headings(cx, model, viewport_top);
+        let tables = crate::section::measure_tables(cx, model, viewport_top);
+        let footnotes = crate::reading::measure_footnotes(cx, model, viewport_top);
+        let focus_under_line = crate::section::measure_focus_under_line(state, cx, viewport);
+        state.store_reader_layout(headings, tables, footnotes, focus_under_line);
+        // Derive the current relative measurements, anchor, hairline and section
+        // line before the pane builds its overlays, so this same view build
+        // draws the current state.
+        state.refresh_reader_derived();
         // OI-098: the top-level block under the viewport's top, for the
-        // keyboard's “Edit from here”.
-        state.reading.reader_block.set(crate::reader::reading_block(cx, model, state.scroll_snapshot()));
+        // keyboard's “Edit from here”. Scrolling no longer re-runs this view,
+        // so the idle poll asks for one refresh commit after the scroll settles.
+        let snapshot = state.scroll_snapshot();
+        state.reading.reader_block.set(crate::reader::reading_block(cx, model, snapshot));
+        state.reading.reader_block_offset.set(Some(snapshot.offset));
         // R-19: the fallback scroll band and the current hit's inner
         // horizontal scroller, for the painted-box reveal's exact centre.
         crate::reader_find::publish_band(cx, model, tab);
@@ -7149,14 +7103,14 @@ mod tests {
     // ---- start page, notices and the keys overlay (H-01–H-07, A-03) ------
 
     /// One node of the accessibility JSON, by element key.
-    fn a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    fn a11y<'a>(node: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
         if node.get("key").and_then(|value| value.as_str()) == Some(key) {
             return Some(node);
         }
         node.get("children")?.as_array()?.iter().find_map(|child| a11y(child, key))
     }
 
-    fn a11y_states(node: &serde_json::Value) -> Vec<&str> {
+    fn a11y_states(node: &rune::rune_json::Value) -> Vec<&str> {
         node.get("states")
             .and_then(|value| value.as_array())
             .map(|states| states.iter().filter_map(|state| state.as_str()).collect())
@@ -7731,7 +7685,8 @@ mod tests {
             "tabs": tabs,
             "saved": describe(saved),
             "front": front,
-            "a11y": runtime.accessibility_json(),
+            "a11y": serde_json::from_str::<serde_json::Value>(&runtime.accessibility_json().to_string())
+                .unwrap_or(serde_json::Value::Null),
         });
         let mut file = std::fs::File::create(dir.join("elements.json")).unwrap();
         serde_json::to_writer_pretty(&mut file, &proof).unwrap();
@@ -7773,7 +7728,13 @@ mod tests {
             let node = a11y(&tree, &key).unwrap_or_else(|| panic!("no tab {key} in {tree}"));
             assert_eq!(node["role"], "tab", "{key} is a tab");
             assert_eq!(node["name"].as_str(), Some(tab.full_title().as_str()), "{key} says its full name");
-            assert_eq!(node["controls"], serde_json::json!([SHELL_KEY]), "{key} controls the shell");
+            assert_eq!(
+                node.get("controls")
+                    .and_then(|value| value.as_array())
+                    .map(|items| items.iter().filter_map(|value| value.as_str()).collect::<Vec<_>>()),
+                Some(vec![SHELL_KEY]),
+                "{key} controls the shell"
+            );
             assert!(a11y(&tree, SHELL_KEY).is_some(), "the controlled shell is a real accessibility node");
             let states = a11y_states(node);
             assert_eq!(states.contains(&"selected"), tab.id == front, "{key}'s selected state");

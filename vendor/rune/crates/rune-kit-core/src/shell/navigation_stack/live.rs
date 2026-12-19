@@ -1,11 +1,11 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::machine::{Attempt, Effects};
 use rune::{Anim, Drag, El, Live, SwipeEdge, Tx, el};
+use rune_core::FxHashMap;
 use rune_headless::navigation_stack::{
-    NavigationEffect, NavigationOffsets, NavigationSwipeConfig, page_offsets,
+    NavigationEffect, NavigationOffsets, NavigationStackState, NavigationSwipeConfig, page_offsets,
 };
 
 use crate::Kit;
@@ -26,7 +26,7 @@ struct TrackedSlot {
 }
 
 pub(super) struct LiveSlide {
-    pub(super) pages: RefCell<HashMap<String, Live<[f32; 2]>>>,
+    pub(super) pages: RefCell<FxHashMap<String, Live<[f32; 2]>>>,
     slot_stack: RefCell<Vec<TrackedSlot>>,
     departing_slot: RefCell<Option<TrackedSlot>>,
     next_dup_seq: Cell<u64>,
@@ -39,7 +39,6 @@ pub(super) struct LiveSlide {
     pub(super) drag_active: Cell<bool>,
     pub(super) last_attempt: Cell<Option<Attempt>>,
     pub(super) last_focus_gen: Cell<Option<u64>>,
-    pub(super) pending_focus_ring: Cell<Option<bool>>,
     pub(super) focus_returns: RefCell<Vec<Option<String>>>,
     pub(super) pending_focus_return: RefCell<Option<(u64, String)>>,
     pub(super) focus_sync: Cell<Option<FocusSync>>,
@@ -59,7 +58,7 @@ pub(super) struct UnmanagedSwipe {
 impl LiveSlide {
     fn new() -> Self {
         Self {
-            pages: RefCell::new(HashMap::new()),
+            pages: RefCell::new(FxHashMap::default()),
             slot_stack: RefCell::new(Vec::new()),
             departing_slot: RefCell::new(None),
             next_dup_seq: Cell::new(0),
@@ -72,7 +71,6 @@ impl LiveSlide {
             drag_active: Cell::new(false),
             last_attempt: Cell::new(None),
             last_focus_gen: Cell::new(None),
-            pending_focus_ring: Cell::new(None),
             focus_returns: RefCell::new(Vec::new()),
             pending_focus_return: RefCell::new(None),
             focus_sync: Cell::new(None),
@@ -295,7 +293,7 @@ impl LiveSlide {
 }
 
 #[derive(Default)]
-struct StackMap(HashMap<String, Rc<LiveSlide>>);
+struct StackMap(FxHashMap<String, Rc<LiveSlide>>);
 
 pub(super) fn live_slot(key: &str) -> Rc<LiveSlide> {
     let slot = rune::runtime_slot(StackMap::default, None);
@@ -391,8 +389,8 @@ pub(super) fn update_unmanaged(sw: &mut UnmanagedSwipe, travel: f32, width: f32,
 }
 
 pub(super) fn consume_nav_effects<Id>(
+    state: &mut NavigationStackState<Id>,
     effects: Effects<NavigationEffect<Id>>,
-    slot: Option<&LiveSlide>,
     tx: &mut Tx,
 ) -> Option<Id> {
     let mut popped = None;
@@ -401,9 +399,8 @@ pub(super) fn consume_nav_effects<Id>(
             NavigationEffect::Popped(id) => popped = Some(id),
             NavigationEffect::WakeAt { due, .. } => tx.wake_at(due),
             NavigationEffect::FocusTop => {
-                if let Some(s) = slot {
-                    s.pending_focus_ring.set(Some(tx.by_keys() || tx.focus_visible()));
-                }
+                state.mark_tx_nav_focus(tx.by_keys() || tx.focus_visible());
+                tx.blur();
             }
             NavigationEffect::Pushed(_)
             | NavigationEffect::Replaced { .. }
@@ -417,6 +414,7 @@ pub(super) fn consume_nav_effects<Id>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_swipe_end_effects<Id>(
+    state: &mut NavigationStackState<Id>,
     effects: Effects<NavigationEffect<Id>>,
     slot: &LiveSlide,
     width: f32,
@@ -452,7 +450,8 @@ pub(super) fn apply_swipe_end_effects<Id>(
             NavigationEffect::Popped(id) => popped = Some(id),
             NavigationEffect::WakeAt { due, .. } => tx.wake_at(due),
             NavigationEffect::FocusTop => {
-                slot.pending_focus_ring.set(Some(tx.by_keys() || tx.focus_visible()));
+                state.mark_tx_nav_focus(tx.by_keys() || tx.focus_visible());
+                tx.blur();
             }
             NavigationEffect::Pushed(_)
             | NavigationEffect::Replaced { .. }

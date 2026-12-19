@@ -9,8 +9,8 @@ use crate::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 /// The status mark and close button, which share one slot: the close button shows in the
 /// mark's place while the pointer is on the tab, at once.
-pub(super) fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit) -> Option<El> {
-    let SlotLook { status, active, vertical, icon_only, hover_overlay, closable, composite, h, width, touch } = look;
+pub(super) fn status_slot(look: SlotLook, close_label: Option<String>, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit) -> Option<El> {
+    let SlotLook { status, active, icon_only, hover_overlay, closable, composite, h, width, touch } = look;
     let busy = status == Some(TabItemStatus::Busy);
     let saved = status == Some(TabItemStatus::Saved);
     let in_slot_icon_only = busy || saved;
@@ -32,9 +32,10 @@ pub(super) fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &s
         return None;
     }
     // The slot paints the tab under it so a long title never shows through.
-    // A vertical tab's slot is clear unless the pointer or a status is on it.
+    // It's clear unless the pointer or a status is on it, the active tab's too, so a title that
+    // runs to the tab's end at rest isn't cut by an empty slot.
     // Under the pointer it's always painted, in the hover's overlay where the tab has none.
-    let painted = touch || ((status.is_some() || (active && !vertical)) && !(icon_only && !in_slot_icon_only));
+    let painted = touch || (status.is_some() && !(icon_only && !in_slot_icon_only));
     let side = slot_side(k);
     let top = (h - side) / 2.0;
     let mut slot = row().key("status").size(side, side).center();
@@ -72,7 +73,7 @@ pub(super) fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &s
                 IconButton::new(st.close_icon.unwrap_or(k.glyph.close))
                     .control_size(ControlSize::Small)
                     .variant(IconButtonVariant::GhostMuted)
-                    .label(tab_word(st.words.close, super::super::TabWords::default().close, rune::Label::CloseTab)),
+                    .label(close_label.unwrap_or_else(|| tab_word(st.words.close, super::super::TabWords::default().close, rune::Label::CloseTab))),
                 id.to_owned(),
                 lock,
                 ratio_lock,

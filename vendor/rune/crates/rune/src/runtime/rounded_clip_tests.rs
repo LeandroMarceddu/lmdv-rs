@@ -51,18 +51,20 @@ fn per_corner_video_clip_matches_the_primitive_mask() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut card = el().size(48.0, 32.0).absolute(8.0, 8.0).corners([12.0, 4.0, 0.0, 8.0]);
         if s.2 { card = card.continuous_corners(); }
-        if s.1 {
+        // Wrap `card` in a root `el()` so `apply_root_sizing` and `commit_root_layout` do not
+        // replace its 48x32 rect at (8, 8) with the 64x48 viewport at (0, 0).
+        el().child(if s.1 {
             card.clip_rounded(2.0).child(el().size(64.0, 48.0).absolute(-8.0, -8.0).native_surface(&s.0, SurfaceFit::Fill))
         } else {
             card.clip_soft(0.0).fill(Color::WHITE)
-        }
+        })
     }
     let surface = NativeSurface::new();
     surface.push_bytes(ByteFrame { width: 1, height: 1, format: Format::Bgra, color: ColorInfo::default(),
         planes: [vec![255; 4], vec![]] }, 1).unwrap();
     let Some(gpu) = Gpu::test_headless() else { return };
     // Compare mask coverage directly, without sRGB amplification of near-zero AA residuals.
-    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let format = rune_gpu::TextureFormat::Rgba8Unorm;
     let mut renderer = Renderer::new(&gpu.device, format);
     let target = Offscreen::with_format(&gpu.device, 64, 48, format);
     for continuous in [false, true] {
@@ -202,7 +204,7 @@ fn rounded_clip_blurred_exiting_chip_stays_inside_capsule() {
 #[test]
 fn rounded_clip_preserves_every_primitive_lane_and_feathers() {
     let Some(gpu) = Gpu::test_headless() else { return };
-    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let format = rune_gpu::TextureFormat::Rgba8Unorm;
     let mut renderer = Renderer::new(&gpu.device, format);
     let target = Offscreen::with_format(&gpu.device, 64, 48, format);
     let mut atlas = crate::text::TextSystem::default().atlas;
@@ -643,7 +645,7 @@ fn radius_plus_same_radius_clip_rounded_matches_single_aa() {
 
     // Headless GPU check when available: verify `a`, `b`, `c` match pixel-for-pixel.
     if let Some(gpu) = Gpu::test_headless() {
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = rune_gpu::TextureFormat::Rgba8Unorm;
         let mut renderer = Renderer::new(&gpu.device, format);
         let target = Offscreen::with_format(&gpu.device, 120, 120, format);
         let mut outs = Vec::new();

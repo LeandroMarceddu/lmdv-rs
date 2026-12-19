@@ -73,6 +73,11 @@ pub(crate) struct FrameSummary {
     pub(crate) drew: bool,
     pub(crate) animating: bool,
     pub(crate) wake_after_secs: Option<f64>,
+    #[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
+    pub(crate) wake_from_clock_secs: Option<f64>,
+    #[cfg(not(target_os = "android"))]
+    #[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
+    pub(crate) ime_option_as_alt: crate::OptionAsAlt,
     pub(crate) cpu_us: u64,
 }
 
@@ -177,6 +182,7 @@ impl<E: EmbedSurface> FrameHost for EmbedFrameHost<'_, E> {
         let (_, rt) = self.surface.clock_and_rt_mut();
         let keep_ticking = info.animating
             || comp_animating
+            || rt.tooltip_fading()
             || rt.stale()
             || rt.has_pending_input()
             || rt.has_pending_frame_captures()
@@ -186,6 +192,9 @@ impl<E: EmbedSurface> FrameHost for EmbedFrameHost<'_, E> {
             drew: false,
             animating: keep_ticking,
             wake_after_secs: wake_after_secs(rt),
+            wake_from_clock_secs: wake_from_clock_secs(rt),
+            #[cfg(not(target_os = "android"))]
+            ime_option_as_alt: ime_option_as_alt(rt),
             cpu_us: t0.elapsed().as_micros() as u64,
         };
     }
@@ -262,6 +271,8 @@ impl<E: EmbedSurface> FrameHost for EmbedFrameHost<'_, E> {
             ReacquireReason::ContentResize => true,
             #[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple"))]
             ReacquireReason::SurfaceUsage => self.surface.upgrade_copy_src(),
+            #[allow(unreachable_patterns)]
+            _ => true,
         }
     }
 
@@ -448,8 +459,11 @@ pub(crate) fn missed_after_step(
 ) -> FrameSummary {
     FrameSummary {
         drew: false,
-        animating: retry_now || comp_animating || rt.animating || rt.stale() || rt.has_pending_input() || rt.has_pending_frame_captures() || rt.live_pending() || rt.text.async_fallbacks_ready(),
+        animating: retry_now || comp_animating || rt.animating || rt.tooltip_fading() || rt.stale() || rt.has_pending_input() || rt.has_pending_frame_captures() || rt.live_pending() || rt.text.async_fallbacks_ready(),
         wake_after_secs: wake_after_secs(rt),
+        wake_from_clock_secs: wake_from_clock_secs(rt),
+        #[cfg(not(target_os = "android"))]
+        ime_option_as_alt: ime_option_as_alt(rt),
         cpu_us: t0.elapsed().as_micros() as u64,
     }
 }
@@ -463,11 +477,14 @@ fn frame_summary_presented(
     animating: bool,
 ) -> FrameSummary {
     let cpu_us = submitted.saturating_duration_since(t0).as_micros() as u64;
-    let keep_ticking = animating || rt.stale() || rt.has_pending_input() || rt.has_pending_frame_captures() || rt.live_pending() || rt.text.async_fallbacks_ready();
+    let keep_ticking = animating || rt.tooltip_fading() || rt.stale() || rt.has_pending_input() || rt.has_pending_frame_captures() || rt.live_pending() || rt.text.async_fallbacks_ready();
     FrameSummary {
         drew: true,
         animating: keep_ticking,
         wake_after_secs: wake_after_secs(rt),
+        wake_from_clock_secs: wake_from_clock_secs(rt),
+        #[cfg(not(target_os = "android"))]
+        ime_option_as_alt: ime_option_as_alt(rt),
         cpu_us,
     }
 }
@@ -489,13 +506,28 @@ pub(crate) fn post_present(
 
 pub(crate) fn wake_after_secs(rt: &RuntimeCore) -> Option<f64> {
     rt.wake_deadline().and_then(|d| {
-        let elapsed = rt.wall_start?.elapsed().as_secs_f64();
+        let elapsed = rt.wall_clock()?;
         Some((d - elapsed).max(0.0))
     })
 }
 
+pub(crate) fn wake_from_clock_secs(rt: &RuntimeCore) -> Option<f64> {
+    rt.wake_deadline()
+        .and_then(|d| (d.is_finite() && rt.clock.is_finite()).then(|| (d - rt.clock).max(0.0)))
+}
+
+#[cfg(not(target_os = "android"))]
+#[inline]
+fn ime_option_as_alt(rt: &RuntimeCore) -> crate::OptionAsAlt {
+    if rt.ime_area.is_some() && !rt.has_secure_focus() {
+        rt.edit.ime_option_as_alt
+    } else {
+        crate::OptionAsAlt::None
+    }
+}
+
 /// Sanitized embedded swapchain dimensions and display scale.
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EmbedViewport {
     pub(crate) px: (u32, u32),
@@ -506,7 +538,7 @@ pub(crate) struct EmbedViewport {
 
 /// Sanitizes `(viewport, scale)` against zero, negative, and non-finite inputs while clamping
 /// device pixels to `1..=max_dim.max(1)` so `wgpu::SurfaceConfiguration` never receives zero.
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 pub(crate) fn sanitize_embed_viewport(viewport: (f32, f32), scale: f32, max_dim: u32) -> EmbedViewport {
     let suspended = !viewport.0.is_finite() || !viewport.1.is_finite() || viewport.0 <= 0.0 || viewport.1 <= 0.0;
     let scale = if scale.is_finite() { scale.max(1.0) } else { 1.0 };
@@ -519,24 +551,24 @@ pub(crate) fn sanitize_embed_viewport(viewport: (f32, f32), scale: f32, max_dim:
 }
 
 /// Target metadata used by [`EmbedDamage::prepare`] to plan and arm retained partial redraw.
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EmbedDamageTarget {
     pub(crate) size: (u32, u32),
-    pub(crate) format: wgpu::TextureFormat,
-    pub(crate) usage: wgpu::TextureUsages,
+    pub(crate) format: rune_gpu::TextureFormat,
+    pub(crate) usage: rune_gpu::TextureUsages,
     pub(crate) swap: u64,
     pub(crate) has_compositor: bool,
     pub(crate) has_alpha: bool,
 }
 
-#[cfg(any(target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows")))]
 impl EmbedDamageTarget {
     /// Builds target metadata directly from an attached swapchain `surface` and `config`.
     #[inline]
     pub(crate) fn for_surface(
-        surface: &wgpu::Surface<'_>,
-        config: &wgpu::SurfaceConfiguration,
+        surface: &rune_gpu::Surface<'_>,
+        config: &rune_gpu::SurfaceConfiguration,
         has_compositor: bool,
         has_alpha: bool,
     ) -> Self {
@@ -552,7 +584,7 @@ impl EmbedDamageTarget {
 }
 
 /// Resolved per-frame damage fraction and whole-frame reason from [`EmbedDamage`].
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EmbedDamageReport {
@@ -560,14 +592,14 @@ pub(crate) struct EmbedDamageReport {
     pub(crate) whole_why: Option<&'static str>,
 }
 
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 impl Default for EmbedDamageReport {
     fn default() -> Self {
         Self { damage_pct: 100, whole_why: Some("whole") }
     }
 }
 
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 #[inline]
 pub(crate) fn resolve_embed_damage_report(
     was_armed: bool,
@@ -581,25 +613,21 @@ pub(crate) fn resolve_embed_damage_report(
             whole_why: Some(planned_whole_why.unwrap_or("whole")),
         };
     }
-    match drawn {
-        Ok(crate::render::KeptDraw::Partial) => EmbedDamageReport {
-            damage_pct: planned_damage_pct,
-            whole_why: None,
-        },
-        Ok(crate::render::KeptDraw::Whole) => EmbedDamageReport {
-            damage_pct: 100,
-            whole_why: Some("kept behind"),
-        },
-        Err(why) => EmbedDamageReport {
-            damage_pct: 100,
-            whole_why: Some(why),
-        },
+    let (damage_pct, whole_why) = match drawn {
+        Ok(crate::render::KeptDraw::Partial) => (planned_damage_pct, None),
+        Ok(crate::render::KeptDraw::PartialWholePresent) => (100, Some("whole present")),
+        Ok(crate::render::KeptDraw::Whole) => (100, Some("kept behind")),
+        Err(why) => (100, Some(why)),
+    };
+    EmbedDamageReport {
+        damage_pct,
+        whole_why,
     }
 }
 
 /// Per-renderer partial-damage tracker shared by embedded [`super::embed::LayerHost`] surfaces
 /// (iOS, macOS, Android embedders) and stacked Android `AndroidSurface` pages.
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 #[derive(Default)]
 pub(crate) struct EmbedDamage {
     damage: crate::window::damage::Damage,
@@ -612,7 +640,7 @@ pub(crate) struct EmbedDamage {
     last_drawn: Option<Result<crate::render::KeptDraw, &'static str>>,
 }
 
-#[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple", target_os = "android", desktop_embed))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(not(target_arch = "wasm32"), any(target_vendor = "apple", unix, target_os = "windows"))))]
 impl EmbedDamage {
     /// Drops the tracked baseline so the next frame draws whole. Leaves `pending` set if a prior
     /// frame panicked before [`Self::finish`] so the next [`Self::prepare`] still drains

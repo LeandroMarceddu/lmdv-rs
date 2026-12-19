@@ -1,5 +1,7 @@
 //! Parity and shift-diagnostic tests for unkeyed positional plain same-slot reuse.
 
+#[allow(unused_imports)]
+use rune_runtime_paint::paint_ext::*;
 use super::*;
 use crate::{Color, Cx, El, Env, Runtime, TextStyle, col, row, text};
 
@@ -35,11 +37,21 @@ fn assert_instances_bit_identical(
             ib.params.map(f32::to_bits),
             "{label}[{idx}].params"
         );
-        assert_eq!(
-            ia.uv.map(f32::to_bits),
-            ib.uv.map(f32::to_bits),
-            "{label}[{idx}].uv"
-        );
+        if ia.params[1] == crate::render::KIND_GLYPH && ia.radii[3] == 0.0 {
+            // Independent `TextSystem` glyph atlases can pack subpixel glyphs at different shelf
+            // origins (`uv[0..2]`) across frames; compare the glyph mask extent (`uv[2..4]`).
+            assert_eq!(
+                [ia.uv[2], ia.uv[3]].map(f32::to_bits),
+                [ib.uv[2], ib.uv[3]].map(f32::to_bits),
+                "{label}[{idx}].uv[2..4]"
+            );
+        } else {
+            assert_eq!(
+                ia.uv.map(f32::to_bits),
+                ib.uv.map(f32::to_bits),
+                "{label}[{idx}].uv"
+            );
+        }
         assert_eq!(
             ia.clip.map(f32::to_bits),
             ib.clip.map(f32::to_bits),
@@ -136,7 +148,10 @@ fn unkeyed_positional_children_reuse_while_sibling_mutates_without_coalescing() 
         .epoch();
 
     reset_plain_slot_reuse_hits();
-    rt.update(|s, _| s.tick = 1);
+    rt.update(|s, tx| {
+        s.tick = 1;
+        tx.instant();
+    });
     rt.frame(1.0 / 60.0);
 
     assert_eq!(rt.paint_keep_mismatches(), 0);

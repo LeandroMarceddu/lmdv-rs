@@ -301,15 +301,71 @@ pub(in crate::markdown) fn doc_tail_para_closed(src: &str, blocks: &[Block], map
 }
 
 /// What a justified paragraph keeps whole: each inline code span with its padding, and each
-/// link's label.
+/// link's label. Strictly overlapping spans merge, and touching `Code`/`CodePad` pieces of the
+/// same code span stay joined, while touching distinct atoms (such as adjacent links) stay
+/// separate so a wrap opportunity at their boundary stays open. Any leading `U+200B` inside an
+/// opening `CodePad` is excluded because UAX #14 breaks *after* `U+200B`.
 pub(in crate::markdown) fn atoms(inl: &Inline) -> Vec<std::ops::Range<usize>> {
-    let mut ranges: Vec<(usize, usize)> = inl.spans.iter().filter(|s| matches!(s.2, Style::Code | Style::CodePad | Style::Link)).map(|s| (s.0 as usize, s.1 as usize)).collect();
-    ranges.sort_unstable();
-    let mut out: Vec<std::ops::Range<usize>> = Vec::with_capacity(ranges.len());
-    for (a, b) in ranges {
+    const LINK: u8 = 0;
+    const CODE: u8 = 1;
+    const CODE_PAD: u8 = 2;
+
+    fn atom_span(text: &str, (a, b, style): (u32, u32, Style)) -> Option<(usize, usize, u8)> {
+        let kind = match style {
+            Style::Link => LINK,
+            Style::Code => CODE,
+            Style::CodePad => CODE_PAD,
+            _ => return None,
+        };
+        let (mut a, b) = (a as usize, b as usize);
+        if kind == CODE_PAD && text.get(a..b).is_some_and(|s| s.starts_with('\u{200b}')) {
+            a += '\u{200b}'.len_utf8();
+        }
+        (a < b).then_some((a, b, kind))
+    }
+
+    fn push_atom(out: &mut Vec<std::ops::Range<usize>>, end_mask: &mut u8, a: usize, b: usize, kind: u8) {
+        let joins = (kind == CODE && *end_mask & CODE_PAD != 0) || (kind == CODE_PAD && *end_mask & CODE != 0);
         match out.last_mut() {
-            Some(last) if a <= last.end => last.end = last.end.max(b),
-            _ => out.push(a..b),
+            Some(last) if a < last.end || (a == last.end && joins) => {
+                if b > last.end {
+                    last.end = b;
+                    *end_mask = kind;
+                } else if b == last.end {
+                    *end_mask |= kind;
+                }
+            }
+            _ => {
+                out.push(a..b);
+                *end_mask = kind;
+            }
+        }
+    }
+
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut prev_key = (0usize, false);
+    let mut end_mask = 0u8;
+    let mut sorted = true;
+    for &span in &inl.spans {
+        let Some((a, b, kind)) = atom_span(&inl.text, span) else {
+            continue;
+        };
+        let key = (a, kind == LINK);
+        if key < prev_key {
+            sorted = false;
+            break;
+        }
+        prev_key = key;
+        push_atom(&mut out, &mut end_mask, a, b, kind);
+    }
+    if !sorted {
+        out.clear();
+        let mut spans: Vec<(usize, usize, u8)> =
+            inl.spans.iter().copied().filter_map(|span| atom_span(&inl.text, span)).collect();
+        spans.sort_unstable_by_key(|&(a, b, kind)| (a, kind == LINK, b));
+        end_mask = 0;
+        for (a, b, kind) in spans {
+            push_atom(&mut out, &mut end_mask, a, b, kind);
         }
     }
     out
@@ -319,7 +375,7 @@ impl Renderer<'_> {
     /// `e`, the document's last paragraph, showing only its first `lines` lines
     /// ([`Markdown::reveal_lines`]).
     pub(in crate::markdown) fn revealing(&self, e: El, lines: f32) -> El {
-        let line = self.s.body.line_px();
+        let line = if self.flow.get().lists > 0 { self.s.list_body().line_px() } else { self.s.body.line_px() };
         let fade = if lines.fract() > 0.0 { line * 0.75 } else { 0.0 };
         col().w_full().max_h(lines * line).clip_fade(0.0, 0.0, 0.0, fade).child(e)
     }
@@ -532,6 +588,31 @@ impl Renderer<'_> {
         out
     }
 
+    /// Emits paint-only chip highlights behind [`Markdown::code_link`] spans when
+    /// [`MarkdownStyle::linked_code_chip`] is configured (skipping links drawn as pills).
+    pub(in crate::markdown) fn linked_code_chip_highlights(
+        &self,
+        code_ranges: &[(usize, usize)],
+        link_pills: &[(usize, usize, rune::PillStyle, Option<rune::Pixels>)],
+    ) -> Vec<(TextHighlight, u8)> {
+        let Some(chip) = self.s.linked_code_chip else { return Vec::new() };
+        if code_ranges.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(code_ranges.len());
+        for &(a, b) in code_ranges {
+            if links::is_link_pill(link_pills, a, b) {
+                continue;
+            }
+            let th = TextHighlight::new(a..b, chip.fill)
+                .pad(self.s.inline_code_pad)
+                .vpad(chip.vpad)
+                .radius(chip.radius);
+            out.push((th, 0u8));
+        }
+        out
+    }
+
     pub(in crate::markdown) fn text_highlights_for(&self, text: &str, map: Option<&SpanMap>) -> Vec<TextHighlight> {
         self.text_highlights_ranked(text, map).into_iter().map(|(th, _)| th).collect()
     }
@@ -680,7 +761,8 @@ impl Renderer<'_> {
         let (resolved, code_ranges) = self.resolve_links_with_code(inl);
         let shortcuts = self.shortcut_hits(&resolved);
         let link_pills = self.resolve_link_pills(&resolved);
-        let mut highlights = self.text_highlights_ranked(&inl.text, map);
+        let mut highlights = self.linked_code_chip_highlights(&code_ranges, &link_pills);
+        highlights.extend(self.text_highlights_ranked(&inl.text, map));
         // Lines keep their own 22.4 points, as a page's do, so a long list doesn't drift a
         // point per item. Unjustified prose stays greedy; opted-in justification also keeps
         // greedy breaks on an actively growing streaming tail so earlier closed lines stay put

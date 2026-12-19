@@ -1069,7 +1069,7 @@ fn the_input_advertises_list_autocomplete_and_controls_the_list() {
     let _tx = opened(&mut state, "read");
     let mut runtime = Runtime::new(state, crate::view::view, (1100.0, 760.0), Env::new(true, 2.0));
     runtime.frame(0.0);
-    let json = runtime.accessibility_json();
+    let json = crate::test_support::a11y_json(&runtime);
     let input = a11y_node(&json, PALETTE_INPUT_KEY).expect("the field is in the a11y tree");
     // The JSON dump names AccessKit's roles, so the editable combobox is
     // "editable-combo-box" and the listbox is "list-box".
@@ -1094,7 +1094,7 @@ fn an_empty_palette_does_not_name_a_missing_list() {
     state.palette.shown.clear();
     let mut runtime = Runtime::new(state, crate::view::view, (1100.0, 760.0), Env::new(true, 2.0));
     runtime.frame(0.0);
-    let json = runtime.accessibility_json();
+    let json = crate::test_support::a11y_json(&runtime);
     let input = a11y_node(&json, PALETTE_INPUT_KEY).expect("the field is in the a11y tree");
     assert_eq!(input["autoComplete"].as_str(), Some("list"));
     assert!(input.get("controls").is_none(), "no listbox to control");

@@ -333,7 +333,7 @@ fn the_dialog_draws_its_sections_controls_and_modal_scrim() {
     assert!(by_key(&elements, SETTINGS_TOOLBAR).inert, "the window behind the modal is inert");
     assert!(by_key(&elements, SETTINGS_SCRIM).rect[2] > panel.rect[2], "the scrim is the window-sized layer");
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let dictionary_row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
     assert_eq!(
         dictionary_row.get("description").and_then(|value| value.as_str()),
@@ -354,7 +354,7 @@ fn the_spellcheck_row_is_hidden_without_a_dictionary_and_the_reset_starts_disabl
     let mut runtime = runtime(state);
     runtime.frame(0.0);
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     assert!(a11y(&tree, SETTINGS_SPELLCHECK).is_none(), "no dictionary, no switch");
     assert!(a11y(&tree, "settings-row-spellcheck").is_none(), "no dictionary, no row");
     let dictionary_row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row is always present");
@@ -394,7 +394,7 @@ fn the_spellcheck_switch_is_enabled_with_a_dictionary_and_persists() {
     let mut runtime = runtime(state);
     runtime.frame(0.0);
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let switch = a11y(&tree, SETTINGS_SPELLCHECK).expect("the spellcheck switch");
     assert_eq!(switch.get("role").and_then(|value| value.as_str()), Some("switch"));
     assert!(!states(switch).contains(&"disabled"), "a dictionary is present: {:?}", states(switch));
@@ -434,7 +434,7 @@ fn a_fallback_dictionary_says_it_stands_in_for_the_interface_language() {
     let mut runtime = runtime(state);
     runtime.frame(0.0);
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let row = a11y(&tree, "settings-row-spellcheck").expect("the spellcheck row");
     assert_eq!(
         row.get("description").and_then(|value| value.as_str()),
@@ -479,7 +479,7 @@ fn choosing_a_dictionary_imports_it_and_refreshes_the_settings_live() {
     assert_eq!(std::fs::read(installed.join("en_US.dic")).unwrap(), std::fs::read(&fixture.dic).unwrap());
     assert_eq!(std::fs::read(installed.join("en_US.aff")).unwrap(), std::fs::read(&fixture.aff).unwrap());
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
     assert_eq!(
         row.get("description").and_then(|value| value.as_str()),
@@ -523,7 +523,7 @@ fn a_dictionary_without_a_sibling_aff_shows_the_failure_notice_and_changes_nothi
     assert!(runtime.state.spell_availability().is_none());
 
     runtime.frame(3.0 / 60.0);
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     assert!(a11y(&tree, SETTINGS_SPELLCHECK).is_none(), "still no dictionary, still no switch");
     let row = a11y(&tree, SETTINGS_SPELL_DICTIONARY_ROW).expect("the dictionary row");
     assert_eq!(row.get("description").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.dictionaryMissing")));
@@ -758,7 +758,7 @@ fn the_default_markdown_row_exists_where_the_action_does() {
 
     // The detail says what a press does here. The button itself is never pressed
     // in a test: on Linux that would rewrite the real ~/.config/mimeapps.list.
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let description = a11y(&tree, SETTINGS_DEFAULT_MD_ROW)
         .and_then(|row| row.get("description"))
         .and_then(|description| description.as_str());

@@ -2,9 +2,9 @@
 //! upload spans already classified during shadow diff, patched slot, and block-hash walks.
 
 use super::block_hash::{
-    BlockDigest, changes_layer_structure, classify_patched_span, classify_shadow_span,
-    diff_with_hashes_with, diff_with_shadow_with, digest_all, hash_block_batch_and_images,
-    index_in_scopes, write_patched_slots_with,
+    BlockDigest, MAX_COALESCE_GAP, changes_layer_structure, classify_patched_span,
+    classify_shadow_span, diff_with_hashes_with, diff_with_shadow_with, digest_all,
+    hash_block_batch_and_images, index_in_scopes, write_patched_slots_with,
 };
 use super::image_fast::{
     SpanImageScan, is_promotable_unit_image, prepare_promoted_subslice_with_scan,
@@ -198,7 +198,7 @@ fn ref_diff_with_shadow(
             outcome.first_changed = Some(first);
         }
         match &mut open {
-            Some(o) if first <= o.end + BLOCK => o.end = last,
+            Some(o) if first <= o.end + MAX_COALESCE_GAP as usize => o.end = last,
             _ => {
                 if let Some(o) = open.replace(first..last) {
                     flush(&mut held, &mut scratch, &mut writes, o, &mut outcome);
@@ -211,7 +211,7 @@ fn ref_diff_with_shadow(
     }
     if next.len() > shared {
         match &mut open {
-            Some(o) if shared <= o.end + BLOCK => o.end = next.len(),
+            Some(o) if shared <= o.end + MAX_COALESCE_GAP as usize => o.end = next.len(),
             _ => {
                 if let Some(o) = open.replace(shared..next.len()) {
                     flush(&mut held, &mut scratch, &mut writes, o, &mut outcome);
@@ -720,22 +720,25 @@ fn renderer_upload_paths_preserve_batch_counts_promotion_and_loss_recovery() {
 
     // 4. Abandoned-encoder / device-loss recovery (`resend_uploads`) re-uploads full list cleanly.
     renderer.resend_uploads(&mut atlas);
+    assert!(!renderer.uploads.globals_fallback_zeroed());
     assert_eq!(renderer.uploads.shadow_capacity(), 0);
     let globals_before = renderer.uploads.globals_writes;
     let sr0 = renderer.uploads.stats();
     renderer.prepare_ui(device, queue, &mut atlas, &geom, viewport);
     let sr1 = renderer.uploads.stats();
     let globals_delta = renderer.uploads.globals_writes - globals_before;
+    assert!(renderer.uploads.globals_fallback_zeroed());
     assert_eq!(globals_delta, 2, "resend_uploads rewrites viewport (8 B) and tail (24 B)");
     assert_eq!(
         sr1.bytes - sr0.bytes,
-        (geom.len() * size_of::<Instance>() + std::mem::size_of::<crate::render::Globals>()) as u64,
-        "full recovery re-upload writes all instances plus reset globals",
+        (geom.len() * size_of::<Instance>() + std::mem::size_of::<crate::render::Globals>()) as u64
+            + rune_render_fx::layers::slab::PROJ_BYTES,
+        "full recovery re-upload writes all instances, reset globals, and 16 B fallback projection",
     );
     assert_eq!(
         sr1.writes - sr0.writes,
-        3 + globals_delta,
-        "full recovery re-upload still promotes [BLOCK+5] in 3 instance writes plus globals",
+        3 + globals_delta + 1,
+        "full recovery re-upload still promotes [BLOCK+5] in 3 instance writes plus globals and fallback projection",
     );
     assert_eq!(renderer.uploads.shadow_len(), geom.len());
     assert_eq!(

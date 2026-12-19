@@ -4,7 +4,8 @@ mod windows {
 
     use crate::el::el;
     use crate::runtime::Runtime;
-    use crate::{Chrome, ChromeInsets, Cx, El, Env, Titlebar};
+    use crate::app::Chrome;
+    use crate::{ChromeInsets, Cx, El, Env, Titlebar};
 
     #[derive(Default)]
     struct State {
@@ -91,7 +92,8 @@ mod macos {
 
     use crate::el::el;
     use crate::runtime::Runtime;
-    use crate::{Chrome, ChromeInsets, Cx, El, Env, Titlebar};
+    use crate::app::Chrome;
+    use crate::{ChromeInsets, Cx, El, Env, Titlebar};
 
     #[derive(Default)]
     struct State {
@@ -162,7 +164,8 @@ fn headless_chrome_clears_traffic_lights_for_borderless_windows() {
 
     use crate::el::el;
     use crate::runtime::Runtime;
-    use crate::{Chrome, ChromeInsets, Cx, El, Env, Titlebar};
+    use crate::app::Chrome;
+    use crate::{ChromeInsets, Cx, El, Env, Titlebar};
 
     #[derive(Default)]
     struct State {
@@ -203,7 +206,8 @@ fn headless_chrome_clears_traffic_lights_for_borderless_windows() {
 fn headless_chrome_current_tracks_dynamic_titlebar_and_ignores_borderless_or_native() {
     use crate::el::el;
     use crate::runtime::Runtime;
-    use crate::{Chrome, Cx, El, Env, Titlebar};
+    use crate::app::Chrome;
+    use crate::{Cx, El, Env, Titlebar};
 
     struct State { phase: usize }
 
@@ -246,7 +250,8 @@ fn headless_chrome_controls_false_hides_system_controls_and_zeroes_edge_insets()
 
     use crate::el::el;
     use crate::runtime::Runtime;
-    use crate::{Chrome, ChromeInsets, Cx, El, Env, Titlebar};
+    use crate::app::Chrome;
+    use crate::{ChromeInsets, Cx, El, Env, Titlebar};
 
     struct State {
         phase: usize,
@@ -329,16 +334,16 @@ fn headless_chrome_controls_false_hides_system_controls_and_zeroes_edge_insets()
     }
 }
 
-fn a11y_find<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn a11y_find<'a>(v: &'a rune_json::Value, key: &str) -> Option<&'a rune_json::Value> {
     if v["key"] == key { return Some(v); }
     v["children"].as_array()?.iter().find_map(|c| a11y_find(c, key))
 }
 
-fn a11y_name<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+fn a11y_name<'a>(v: &'a rune_json::Value, key: &str) -> Option<&'a str> {
     a11y_find(v, key).and_then(|n| n["name"].as_str())
 }
 
-fn a11y_states(v: &serde_json::Value, key: &str) -> Vec<String> {
+fn a11y_states(v: &rune_json::Value, key: &str) -> Vec<String> {
     a11y_find(v, key)
         .and_then(|n| n["states"].as_array())
         .map_or_else(Vec::new, |s| s.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
@@ -400,7 +405,7 @@ fn caption_button_labels_follow_set_labels_across_states_and_edges() {
     let ak_button = |key: &str| {
         ak.nodes.iter().find_map(|(_, n)| (n.author_id() == Some(key)).then_some(n)).expect("caption node")
     };
-    assert_eq!(ak_button("rune-caption-minimize").role(), accesskit::Role::Button);
+    assert_eq!(ak_button("rune-caption-minimize").role(), rune_a11y::Role::Button);
     assert_eq!(ak_button("rune-caption-minimize").label(), Some("Minimaliseren"));
     assert_eq!(ak_button("rune-caption-maximize").label(), Some("Maximaliseren"));
     assert_eq!(ak_button("rune-caption-close").label(), Some("Sluiten"));

@@ -11,7 +11,7 @@ This is the condensed, authoritative implementation design. The long-form design
 | # | Decision |
 |---|---|
 | D1 | **Vendor the whole pinned Rune workspace** under `vendor/rune/` and depend on it by path. Rune's crates use path dependencies internally; patching the text system means owning the tree. |
-| D2 | **Vendor Rune with no local patches.** Upstream supplies inline images with rise/labels, the native-close veto, text multi-caret, the Linux frame and the reusable grid; the root repeats Rune's five `[patch.crates-io]` vendor crates. |
+| D2 | **Vendor Rune with no local patches.** Upstream supplies inline images with rise/labels, the native-close veto, text multi-caret, the Linux frame, the reusable grid, public titlebar chrome hooks and wheel forwarding. Since `efca0b55` Rune retired its forked `vendor/` tree, so the root workspace has no `[patch.crates-io]`. |
 | D3 | **Fork Rune's Markdown module into `lmdv-md` (parser/model, no Rune) and `lmdv-render` (Rune renderer).** Do not use `rune-kit::markdown` in production; the extensions are parser/renderer changes, not decorations. |
 | D4 | **One canonical `Rc<Document>` per file** shared by all tabs/windows; each tab owns only its view state. One **editor lease** per document. |
 | D5 | **Commands are data** (`CommandId` + a static `CommandSpec` table); menus, shortcuts and the palette dispatch by ID. |
@@ -27,7 +27,7 @@ This is the condensed, authoritative implementation design. The long-form design
 
 ```text
 lmdv-rs/
-  Cargo.toml                 # workspace + [patch.crates-io] + lints
+  Cargo.toml                 # workspace + lints (no [patch.crates-io])
   rust-toolchain.toml        # 1.99.1
   PLAN.md  AGENTS.md
   docs/                      # this plan set
@@ -84,7 +84,8 @@ Rules:
 | `Gpu::headless`, `Renderer`, `Offscreen`, `write_png` are public. | PNG export/diagram capture can run in an export worker. |
 | `rune::task::spawn`, `Waker` are public. | Use plain threads/jobs; the waker is the UI wake path. |
 | Headless `--snap/--tree/--script/--trace/--desktop` + virtual clock. | Visual, structural and interaction tests are first-class gates. |
-| Rune provides its own Linux frame (GPU Wayland CSD / native fallback) and Windows custom frame; lmdv draws its own 32 pt title row on all three platforms (ADR-030). | Linux asks Rune for `own_frame(true)` and draws flat captions; `RUNE_LINUX_FRAME=0` native fallback; Windows 11 rounding and caption polarity residuals OI-252/253. |
+| Rune provides its own Linux frame (GPU Wayland CSD / native fallback) and Windows custom frame; lmdv draws its own 32 pt title row on all three platforms (ADR-030). | Linux asks Rune for `own_frame(true)` and draws flat captions; `RUNE_LINUX_FRAME=0` native fallback; Windows 11 rounding and caption polarity verified 2026-12-18 (OI-252/253 fixed). Public `El::modal_exempt(true)` and `SplitView::titlebar(false).window_drag(false)` own the titlebar hooks (OI-251/254 fixed). |
+| `Cx::layout` is unscrolled document layout; `Cx::window_layout` reads re-run the view when scrolling moves the element. | The reader measures headings/tables/footnotes/focus once per view build from unscrolled layout; `poll` derives headings, anchor, section line and footnotes per frame from the scroll offset, and the progress hairline width is a `Live<f32>`. |
 | Wayland has no window positions or `screen_point`; always-on-top is a no-op. | Tear-out placement/cross-window drop/always-on-top are X11-only or substitutes. |
 | Rune's single instance forwards `scheme://` links, not bare paths/cwd. | Own Unix socket with cwd + `--line` + activation token. |
 
@@ -95,24 +96,19 @@ There are no local Rune patches. Upstream retired the four core patches at Rune
 a11y label substitution, inline-image highlight boxes and static Mermaid SVG
 (`render_svg`, `Drawing::to_svg`, `rune_kit::mermaid::svg`). Upstream also
 supplies the close veto, multi-caret, the kit shell behaviors (#6729/#6781),
-the Linux GPU Wayland CSD frame (#7558) and `EditableGrid`/`GridEditState`
-(#7579). lmdv attaches images with `El::inline_image`, exposes `MathImage`, and
+the Linux GPU Wayland CSD frame (#7558), `EditableGrid`/`GridEditState`
+(#7579), `WheelForward`/`Tx::forward_wheel_with` (#10044) and the public
+titlebar chrome hooks `El::modal_exempt(bool)` plus
+`SplitView`/`Page`/`Toolbar` `window_drag(bool)` and `SplitView::titlebar(bool)`
+(#10071). lmdv attaches images with `El::inline_image`, exposes `MathImage`, and
 uses `EditableGrid` for the table grid editor. `scripts/apply-rune-patches.sh --check`
 is a clean no-op that still verifies the pin.
 
-Root `[patch.crates-io]` must repeat Rune's five vendored crates:
-
-```toml
-[patch.crates-io]
-wgpu = { path = "vendor/rune/vendor/wgpu" }
-wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
-naga = { path = "vendor/rune/vendor/naga" }
-winit = { path = "vendor/rune/vendor/winit" }
-parley_engine = { path = "vendor/rune/vendor/parley_engine" }
-```
-
-Rune's accesskit adapters and `resvg`/`usvg` are path dependencies inside Rune's
-own manifests, not root patches.
+At `efca0b55` Rune retired its forked `vendor/` tree, so the root workspace has
+**no `[patch.crates-io]`**; `scripts/check-vendor.sh` rejects references to
+`vendor/rune/vendor/` and verifies the pin. Rune's runtime is split into the
+`rune-el`, `rune-runtime-*`, `rune-render-*`, `rune-layout`, `rune-shell` and
+related crates, which resolve through Rune's normal workspace dependencies.
 
 ## 5. Core domain model
 

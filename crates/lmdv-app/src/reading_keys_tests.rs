@@ -646,7 +646,7 @@ fn a_notched_wheel_glides_and_accumulates_from_its_target() {
     settle(&mut runtime, 4);
     let start = scroll(&runtime);
 
-    runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0));
+    runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0).notch(true));
     runtime.frame(1.0 / 60.0);
     assert_eq!(
         runtime.state.reading_keys.target.map(|target| target.target),
@@ -656,7 +656,7 @@ fn a_notched_wheel_glides_and_accumulates_from_its_target() {
     let mid = scroll(&runtime).offset;
     assert!(mid > start.offset && mid < start.offset + 40.0, "the wheel glides: {mid}");
 
-    runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0));
+    runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0).notch(true));
     runtime.frame(1.0 / 60.0);
     assert_eq!(
         runtime.state.reading_keys.target.map(|target| target.target),
@@ -665,6 +665,59 @@ fn a_notched_wheel_glides_and_accumulates_from_its_target() {
     );
     settle(&mut runtime, 120);
     assert!((scroll(&runtime).offset - (start.offset + 80.0)).abs() < 2.0);
+}
+
+#[test]
+fn a_script_wheel_without_notch_still_glides_natively() {
+    // Scripts and headless scenes construct `WheelEvent::new(...).precise(false)`
+    // with `notch` left false. The app normalizes it so Rune takes its native
+    // notch path instead of its instant `wheel_from` path.
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    scene_reader(&mut state);
+    let mut runtime = open(state);
+    settle(&mut runtime, 4);
+    let start = scroll(&runtime);
+
+    runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0).precise(false));
+    runtime.frame(1.0 / 60.0);
+    assert_eq!(
+        runtime.state.reading_keys.target.map(|target| target.target),
+        Some(start.offset + 40.0),
+        "the app handles the script wheel"
+    );
+    let mid = scroll(&runtime).offset;
+    assert!(mid > start.offset, "the wheel moved the page: {mid}");
+    assert!(mid < start.offset + 40.0, "and glided rather than jumped: {mid}");
+    settle(&mut runtime, 120);
+    assert!((scroll(&runtime).offset - (start.offset + 40.0)).abs() < 2.0);
+}
+
+#[test]
+fn ordinary_notches_do_not_request_a_view_rebuild() {
+    // On a short page the wheel scrolls nothing, so window-layout reads cannot
+    // cause commits either; any commit here would come from the wheel handler.
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.reset_to_start_page();
+    state.open_synthetic("Short", "# One\n\nBody\n");
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    let mut runtime = open(state);
+    settle(&mut runtime, 30);
+    assert_eq!(scroll(&runtime).max, 0.0, "the short page has nothing to scroll");
+    runtime.check_live_only(false);
+
+    for label in ["fresh", "ordinary"] {
+        let commits = runtime.stats.commits;
+        runtime.wheel_event(WheelEvent::new(0.0, -40.0).at(600.0, 400.0).notch(true));
+        runtime.frame(1.0 / 60.0);
+        assert!(runtime.state.reading_keys.target.is_some(), "{label}: the notch was handled");
+        assert_eq!(runtime.stats.commits, commits, "{label}: the wheel handler must not rebuild the view");
+    }
 }
 
 #[test]
@@ -823,6 +876,95 @@ fn the_keys_overlay_closes_on_a_backdrop_click_and_returns_focus() {
 }
 
 #[test]
+fn scrolling_a_heading_heavy_document_rebuilds_no_view() {
+    // OI-201: the reader measures its unscrolled document layout once and the
+    // frame-clock refresh derives headings, anchor, section line and hairline
+    // from it. A wheel burst and its glide over many headings must therefore
+    // not rebuild the view on any moving frame.
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.reset_to_start_page();
+    let mut source = String::from("# Headings\n\n");
+    for section in 0..120 {
+        source.push_str(&format!(
+            "## Section {section}\n\nParagraph {section} with enough words to fill a line and scroll past.\n\n"
+        ));
+    }
+    state.open_synthetic("Headings", &source);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    let mut runtime = open(state);
+    settle(&mut runtime, 4);
+
+    // Start at a heading landing with the hairline already mounted and the
+    // section line hidden by the heading's top band, so no discrete show/hide
+    // commit belongs to the scrolling burst itself.
+    let doc = runtime.state.active_reader().expect("a model");
+    let first = toc_headings(&doc).nth(5).map(|(index, _)| index).expect("a heading to land on");
+    runtime.update(|state, tx| state.jump_to_heading(&heading_key(first), tx));
+    settle(&mut runtime, 140);
+    let start = scroll(&runtime);
+    assert!(start.offset > 100.0, "landed inside the document: {start:?}");
+    assert!(runtime.state.reading.progress_shown.get(), "hairline mounted before the burst");
+    assert!(!runtime.state.section_line.visible(), "a heading owns the top band");
+    let spacing = runtime
+        .state
+        .heading_top(first + 1)
+        .zip(runtime.state.heading_top(first))
+        .map(|(next, top)| next - top)
+        .filter(|spacing| *spacing > 40.0)
+        .expect("heading spacing for the burst");
+    runtime.check_live_only(false);
+
+    let burst = 30usize;
+    let mut burst_max = start.offset;
+    for frame in 0..burst {
+        let commits = runtime.stats.commits;
+        runtime.wheel_event(WheelEvent::new(0.0, -spacing).at(600.0, 400.0).notch(true));
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.stats.commits, commits, "wheel burst frame {frame} must not rebuild the view");
+        burst_max = burst_max.max(scroll(&runtime).offset);
+    }
+    let landed_target = start.offset + spacing * burst as f32;
+    assert!(burst_max > start.offset + spacing * 4.0, "the burst moved the page: {} -> {burst_max}", start.offset);
+
+    let mut glide_moved = false;
+    let mut idle_commits = 0u64;
+    let mut offsets = Vec::new();
+    for _ in 0..90 {
+        let before = scroll(&runtime).offset;
+        let commits = runtime.stats.commits;
+        runtime.frame(1.0 / 60.0);
+        let after = scroll(&runtime).offset;
+        let delta = runtime.stats.commits - commits;
+        offsets.push(after);
+        if (after - before).abs() > 0.001 {
+            glide_moved = true;
+            assert_eq!(delta, 0, "glide frame moved {before} -> {after} and rebuilt the view");
+        } else if delta > 0 {
+            idle_commits += delta;
+        }
+    }
+    assert!(glide_moved, "the wheel's glide moved the page after the burst");
+    assert!(idle_commits <= 1, "at most the post-idle reading-block refresh: {idle_commits} commits");
+    let end = scroll(&runtime);
+    assert!(
+        (end.offset - landed_target).abs() < 3.0,
+        "the burst and glide landed at {}; wanted {landed_target} (offsets {:?})",
+        end.offset,
+        &offsets[offsets.len().saturating_sub(3)..]
+    );
+    assert!(!runtime.state.section_line.visible(), "the landed heading owns the top band");
+    assert!(
+        runtime.state.reading.reader_block_offset.get().is_some_and(|offset| (offset - end.offset).abs() <= 0.01),
+        "the post-idle refresh measured the reading block at the settled offset"
+    );
+}
+
+#[test]
 fn a_fast_wheel_burst_keeps_the_article_and_lands_on_its_target() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
@@ -841,7 +983,7 @@ fn a_fast_wheel_burst_keeps_the_article_and_lands_on_its_target() {
     // Sixty notches at once: the article is reused frame after frame (it has no
     // picture or diagram), and every heading is still drawn after the burst.
     for _ in 0..60 {
-        runtime.wheel_event(WheelEvent::new(0.0, -53.0).at(600.0, 400.0));
+        runtime.wheel_event(WheelEvent::new(0.0, -53.0).at(600.0, 400.0).notch(true));
         runtime.frame(1.0 / 60.0);
     }
     settle(&mut runtime, 60);

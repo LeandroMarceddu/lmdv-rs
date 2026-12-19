@@ -253,13 +253,13 @@ fn canonical_table_is_unique_complete_and_consistent() {
         }
         if let AkRole::Fixed(ak) = row.ak {
             assert!(
-                !(named_from_content(ak) && named_by_accesskit(ak)),
+                !(named_from_content(ak) && named_by_bridge(ak)),
                 "role {ak:?} cannot be named both by Rune and by AccessKit"
             );
         }
     }
-    assert!(!(named_from_content(Role::Button) && named_by_accesskit(Role::Button)));
-    assert!(!(named_from_content(Role::DefaultButton) && named_by_accesskit(Role::DefaultButton)));
+    assert!(!(named_from_content(Role::Button) && named_by_bridge(Role::Button)));
+    assert!(!(named_from_content(Role::DefaultButton) && named_by_bridge(Role::DefaultButton)));
 }
 
 #[test]
@@ -325,6 +325,10 @@ fn canonical_table_preserves_web_and_warning_projections() {
     assert_eq!(container_tag("region"), Some("section"));
     assert_eq!(container_tag("complementary"), Some("aside"));
     assert_eq!(container_tag("list"), Some("ul"));
+    assert_eq!(container_tag("sidebar-list"), Some("ul"));
+    assert_eq!(container_aria("sidebar-list"), None);
+    assert_eq!(container_tag("blockquote"), Some("blockquote"));
+    assert_eq!(container_aria("blockquote"), None);
     assert_eq!(container_tag("listitem"), Some("li"));
     assert_eq!(container_tag("description-list"), Some("dl"));
     assert_eq!(container_aria("description-list"), None);
@@ -361,8 +365,21 @@ fn canonical_table_preserves_web_and_warning_projections() {
     assert_eq!(focus_role(Role::Log), "log");
     assert_eq!(container_aria("table"), Some("table"));
     for role in [
-        "menu", "menubar", "tree", "treegrid", "tabpanel", "toolbar", "grid", "gridcell",
-        "rowgroup", "form", "search",
+        "menu",
+        "menubar",
+        "tree",
+        "treegrid",
+        "tabpanel",
+        "toolbar",
+        "grid",
+        "gridcell",
+        "rowgroup",
+        "form",
+        "search",
+        "note",
+        "code",
+        "separator",
+        "document",
     ] {
         assert_eq!(
             container_tag(role),
@@ -381,6 +398,7 @@ fn canonical_table_preserves_web_and_warning_projections() {
     assert_eq!(web_control_role("slider"), Some("slider"));
     assert_eq!(web_control_role("spinbutton"), Some("spinbutton"));
     assert_eq!(web_control_role("scrollbar"), Some("scrollbar"));
+    assert_eq!(web_control_role("link"), Some("link"));
     assert_eq!(web_control_role("button"), None);
     assert_eq!(focus_role(Role::ScrollBar), "scrollbar");
     assert_eq!(default_live("status"), Some(LiveRegion::Polite));
@@ -394,17 +412,25 @@ fn canonical_table_preserves_web_and_warning_projections() {
     assert_eq!(focus_role(Role::ColumnHeader), "columnheader");
     assert_eq!(focus_role(Role::RowHeader), "rowheader");
     assert_eq!(focus_role(Role::Image), "img");
+    assert_eq!(focus_role(Role::ListBox), "listbox");
+    assert_eq!(focus_role(Role::Menu), "menu");
+    assert_eq!(focus_role(Role::MenuBar), "menubar");
+    assert_eq!(focus_role(Role::Tree), "tree");
+    assert_eq!(focus_role(Role::TabList), "tablist");
+    assert_eq!(focus_role(Role::TabPanel), "tabpanel");
+    assert_eq!(focus_role(Role::RadioGroup), "radiogroup");
+    assert_eq!(focus_role(Role::Toolbar), "toolbar");
+    assert_eq!(focus_role(Role::Grid), "grid");
+    assert_eq!(focus_role(Role::TreeGrid), "treegrid");
+    assert_eq!(focus_role(Role::Document), "document");
     assert_eq!(focus_role(Role::List), "group");
 }
 
 #[test]
 fn separator_role_mapping_keeps_interactive_labelled_or_keyed_and_omits_bare() {
+    assert_eq!(map("separator", &cx()), Some(Role::Splitter), "explicit separator is exposed even when unkeyed and unlabelled");
+    assert_eq!(map("sidebar-grip", &cx()), None, "bare sidebar-grip stays omitted");
     for role_name in ["separator", "sidebar-grip"] {
-        assert_eq!(
-            map(role_name, &cx()),
-            None,
-            "bare {role_name} is decorative"
-        );
         assert_eq!(
             map(
                 role_name,
@@ -466,7 +492,7 @@ fn separator_role_mapping_keeps_interactive_labelled_or_keyed_and_omits_bare() {
 fn separator_nodes_in_accesskit_tree_cover_static_interactive_and_excluded_cases() {
     use super::super::tests_support::{actions, ak_node, find};
     use crate::{Cx, El, Env, Orientation, Runtime, col, el, text};
-    use accesskit::{Action as Ak, Orientation as AkOrientation};
+    use rune_a11y::{Action as Ak, Orientation as AkOrientation};
 
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col()
@@ -493,7 +519,7 @@ fn separator_nodes_in_accesskit_tree_cover_static_interactive_and_excluded_cases
                     .orientation(Orientation::Vertical)
                     .size(1.0, 40.0),
             )
-            // Purely decorative unlabelled unkeyed hairlines (must stay omitted).
+            // Unlabelled unkeyed explicit separators (exposed as static Role::Splitter unless a11y_hidden).
             .child(el().role("separator").size(300.0, 1.0))
             .child(el().role("separator").label("   ").size(300.0, 1.0))
             // Explicitly hidden labelled + keyed separator (must stay omitted).
@@ -558,8 +584,8 @@ fn separator_nodes_in_accesskit_tree_cover_static_interactive_and_excluded_cases
         .collect();
     assert_eq!(
         splitters.len(),
-        6,
-        "bare hairlines and a11y_hidden separator must be omitted"
+        8,
+        "explicit separators (including bare unkeyed ones) are exposed; only a11y_hidden is omitted"
     );
 
     let (_, unread) = ak_node(&tree, "unread-divider");
@@ -607,9 +633,14 @@ fn separator_nodes_in_accesskit_tree_cover_static_interactive_and_excluded_cases
     assert!(interactive.supports_action(Ak::Decrement));
     assert!(interactive.supports_action(Ak::SetValue));
 
+    let bare_static = splitters
+        .iter()
+        .filter(|n| n.author_id().is_none() && n.label().is_none() && !n.supports_action(Ak::Focus))
+        .count();
+    assert_eq!(bare_static, 2, "unkeyed unlabelled explicit separators stay exposed as static Role::Splitter");
     let focus_only = splitters
         .iter()
-        .find(|n| n.author_id().is_none() && n.label().is_none())
+        .find(|n| n.author_id().is_none() && n.label().is_none() && n.supports_action(Ak::Focus))
         .expect("bare focusable separator stays Role::Splitter instead of Role::Group");
     assert!(focus_only.supports_action(Ak::Focus));
     assert!(!focus_only.supports_action(Ak::Click));

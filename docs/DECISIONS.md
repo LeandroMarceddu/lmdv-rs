@@ -34,6 +34,8 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Update 2026-12-15:** pin moved to `f968704` (rune#7579, 448 commits from `6ddd9948`). #7558 retired vendored `sctk-adwaita` for Rune's GPU Wayland CSD frame and #7559 retired `tiny-skia-path`, so the root `[patch.crates-io]` now repeats only `wgpu`, `wgpu-hal`, `naga`, `winit` and `parley_engine`. Rune now writes `TextEdit::focused` on focus sync, so the app follows `Tx::focused()` for the active block instead of inferring it from that flag (see `docs/STATUS.md`).
 
+**Update 2026-12-19:** pin moved to `efca0b55` (#10071 merge, including #10044). Rune split its runtime into `rune-el`, `rune-runtime`, `rune-runtime-a11y`, `rune-runtime-paint`, `rune-render-core`, `rune-render-fx`, `rune-host`, `rune-shell`, `rune-layout`, `rune-shape` and related crates, and retired its forked `vendor/` dependency tree; the root workspace now has no `[patch.crates-io]` and `scripts/check-vendor.sh` verifies that. The pin brings `El::modal_exempt(true)`, `SplitView::titlebar(false)`/`window_drag(false)`, `Page::window_drag`, `Toolbar::window_drag`, `WheelForward` and `Tx::forward_wheel_with`. `Tx::accessibility_json()` now returns `rune::rune_json::Value` (tests convert through `test_support::a11y_json`), and the kit's content-width tab titles use `rest`/`hovered`/`label-rest` nodes.
+
 ---
 
 ## ADR-003 — The behavior specification is the source of truth
@@ -441,29 +443,38 @@ Windows-style on Windows and Linux, native traffic lights on macOS.
   square with no border. Windows and macOS keep their native window shape.
 - Caption symbols are centred in their 46 x 32 hit targets (they had defaulted
   to the top-left corner of each button).
-- Only the 32 pt title row moves the window. The kit Toolbar and SplitView
-  bands are still window drag regions, so the app suppresses them: the
-  toolbar's trailing controls live in one `no_window_drag` rail; transparent
-  `no_window_drag` layer shields cover the rest of the toolbar band and the
-  8 pt strip above the main card; the browser pane is shifted up over
-  SplitView's empty sidebar title band (with a `no_window_drag` root) and
-  grown to reach the bottom, so that band is gone; and tab slots keep their
-  normal click/reorder handlers instead of dragging the window.
+- Only the 32 pt title row moves the window. (Superseded by the 2026-12-19
+  update below: Rune now exposes `SplitView::titlebar(false)`,
+  `SplitView::window_drag(false)` and `Toolbar::window_drag(false)`, so the
+  app requests no shell drag bands or sidebar title band and the old rail
+  wrapper, shields and negative-margin fold are gone.)
+  Initially the kit Toolbar and SplitView bands were still window drag regions,
+  so the app suppressed them: the toolbar's trailing controls lived in one
+  `no_window_drag` rail; transparent `no_window_drag` layer shields covered the
+  rest of the toolbar band and the 8 pt strip above the main card; the browser
+  pane was shifted up over SplitView's empty sidebar title band (with a
+  `no_window_drag` root) and grown to reach the bottom; and tab slots kept
+  their normal click/reorder handlers instead of dragging the window.
 
 **Consequences:** One consistent lmdv titlebar on all three platforms. Windows
 keeps Aero Snap, snap layouts, the window menu and native animations through
 Rune's custom frame; macOS keeps its native traffic lights. Linux ignores the
 desktop button layout and always puts min/max/close at the trailing edge, as
 Windows does. The row costs 32 pt above the 48 pt toolbar (the height a native
-titlebar takes); presentation and full screen reclaim it. The Linux custom
-captions rely on Rune's internal `rune-frame`/`rune-caption` keys for modal
-isolation until upstream exposes a public chrome exemption. The Linux rounded
+titlebar takes); presentation and full screen reclaim it. The Linux rounded
 frame depends on a transparent window surface, so X11 needs a compositing
 manager to show the corners over the desktop; without one the corners fall back
 to square corners (OI-253 fixed 2026-12-18), and Windows 11 rounding of
-Rune's custom frame was runtime-verified 2026-12-18. The drag-region suppression is an app-side workaround around
-SplitView/Toolbar internals (their band geometry, keys and previous-frame
-layout); replace it with a Rune opt-out when upstream exposes one (OI-254).
+Rune's custom frame was runtime-verified 2026-12-18.
+
+**Update 2026-12-19:** Rune #10071 landed the public chrome hooks. The
+`window-titlebar` row carries `El::modal_exempt(true)` (keeping its caption
+controls, `.window_drag()` and a11y live across modals while Tab and initial
+focus stay in the modal), replacing the `rune-frame`/`rune-caption` key
+convention (OI-251 fixed). `SplitView::titlebar(false).window_drag(false)` makes
+the shell omit its sidebar title band and disables drag on the kit bands and
+the unset Toolbar, replacing the rail/shields/sidebar-shift workaround (OI-254
+fixed).
 Windows and macOS runtime behavior was verified on 2026-12-18 (Windows core
 runtime OI-155; the 0.16 titlebar palette caption ink/close hover and Windows 11
 corner rounding; inline media playback and the subtitle overlay on both
@@ -473,3 +484,34 @@ runtime checklist. Headless captures grow the title row and include the transpar
 rounded corners and hairline border. The window-frame behavior rows in
 `docs/BEHAVIOR_SPEC.md`/the parity audit need a re-audit against this chrome
 before any parity claim changes.
+
+---
+
+## ADR-031 — Scroll-invariant reader state on the frame clock
+
+**Status:** Accepted · 2026-12-19
+
+**Context:** `Cx::window_layout` reads in the reader re-run the view on every
+scroll frame, so notched wheel ticks and glides rebuilt the article even after
+Rune's native wheel forwarding landed. The section line, scroll spy, progress
+hairline, footnote jumps and find fallback only need positions relative to the
+current scroll offset.
+
+**Decision:** The reader measures unscrolled heading, table, footnote and
+focus-ring layout once per view build with `Cx::layout` (and
+`Cx::window_layout_with` for the bool focus-ring crossing) and stores the
+document-space rects. `WindowState::poll` runs `refresh_reader_derived` every
+frame to subtract the scroll offset for heading tops, the viewport anchor, the
+section line, footnote positions and tables. The progress hairline is mounted
+by a shown flag and its width is a `Rune Live<f32>` (`live_w_frac`). Ordinary
+wheel notches go through `Tx::forward_wheel_with` with `keep_handler(true)` and
+return `Tx::live_only()` unless they release a heading pin or cancel a landing.
+Discrete changes still commit: section-line path/visibility, hairline
+show/hide, the post-idle reading-block refresh and the outline scroll-spy reveal
+while the outline pane is open.
+
+**Consequences:** Wheel ticks and glides rebuild no view frames on heading-heavy
+documents; the 2k-block headless bench records at most one hairline-show wheel
+commit and zero glide commits, with the outline pane closed. The measurements
+are re-derived only when layout changes (resize, panes, document/mode switch) or
+when a discrete state changes.

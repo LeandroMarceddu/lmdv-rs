@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasherDefault;
 use std::rc::Rc;
 
 use super::{TabOverflow, TabSlot};
@@ -10,6 +11,9 @@ use super::{TabOverflow, TabSlot};
 /// Fallback width (points) used before layout for unbuilt horizontal lazy tabs and for the
 /// incoming drop gap when a horizontal strip has no visible unpinned tabs.
 pub(super) const FALLBACK_CONTENT_WIDTH: f32 = 120.0;
+
+type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<rune_motion::Fx>>;
+type FxHashSet<V> = HashSet<V, BuildHasherDefault<rune_motion::Fx>>;
 
 /// Maximum strip entries kept in the runtime-scoped natural-width cache.
 const KEPT: usize = 64;
@@ -31,15 +35,52 @@ impl CacheEpoch {
 
 struct StripNaturals {
     epoch: CacheEpoch,
+    /// Per-runtime commit generation when this strip's entry was last opened or updated.
+    last_commit: u64,
     /// Unshrunk, unclamped raw `tab::intrinsic_width` per tab id.
-    by_id: HashMap<String, f32>,
+    by_id: FxHashMap<String, f32>,
+}
+
+impl StripNaturals {
+    fn new(epoch: CacheEpoch, last_commit: u64) -> Self {
+        Self { epoch, last_commit, by_id: FxHashMap::default() }
+    }
 }
 
 #[derive(Default)]
-struct NaturalCache(HashMap<String, StripNaturals>);
+struct NaturalCache(FxHashMap<String, StripNaturals>);
+
+fn rest_natural_cache(cache: &mut NaturalCache, commit_gen: u64) {
+    cache.0.retain(|_, entry| commit_gen > 0 && entry.last_commit == commit_gen);
+    for entry in cache.0.values_mut() {
+        if entry.by_id.capacity() > entry.by_id.len().saturating_mul(2).max(64) {
+            entry.by_id.shrink_to_fit();
+        }
+    }
+    if cache.0.is_empty() || cache.0.capacity() > cache.0.len().saturating_mul(2).max(8) {
+        cache.0.shrink_to_fit();
+    }
+}
 
 fn natural_cache() -> Rc<RefCell<NaturalCache>> {
-    rune::runtime_slot(NaturalCache::default, None)
+    rune::runtime_slot(NaturalCache::default, Some(rest_natural_cache))
+}
+
+#[cfg(test)]
+#[derive(Clone)]
+pub(super) struct NaturalCacheProbe(Rc<RefCell<NaturalCache>>);
+
+#[cfg(test)]
+impl NaturalCacheProbe {
+    pub(super) fn current() -> Self {
+        Self(natural_cache())
+    }
+    pub(super) fn contains(&self, key: &str) -> bool {
+        self.0.borrow().0.contains_key(key)
+    }
+    pub(super) fn len(&self) -> usize {
+        self.0.borrow().0.len()
+    }
 }
 
 /// Handle to one strip's runtime-scoped natural-width cache (for `> BAND_PAST` lazy strips).
@@ -52,21 +93,24 @@ pub(super) struct StripNaturalCache {
 impl StripNaturalCache {
     pub(super) fn open(key: &str, epoch: CacheEpoch, slots: &[TabSlot<'_>]) -> Self {
         let cache = natural_cache();
+        let commit = rune::runtime_commit_generation();
         {
             let mut guard = cache.borrow_mut();
             let strips = &mut guard.0;
-            if !strips.contains_key(key) && strips.len() >= KEPT {
-                strips.clear();
-            }
-            let entry = strips
-                .entry(key.to_owned())
-                .or_insert_with(|| StripNaturals { epoch, by_id: HashMap::new() });
-            if entry.epoch != epoch {
-                entry.epoch = epoch;
-                entry.by_id.clear();
-            } else if entry.by_id.len() > slots.len().saturating_mul(2).max(256) {
-                let live: HashSet<&str> = slots.iter().map(|s| s.id.as_ref()).collect();
-                entry.by_id.retain(|id, _| live.contains(id.as_str()));
+            if let Some(entry) = strips.get_mut(key) {
+                entry.last_commit = commit;
+                if entry.epoch != epoch {
+                    entry.epoch = epoch;
+                    entry.by_id.clear();
+                } else if entry.by_id.len() > slots.len().saturating_mul(2).max(256) {
+                    let live: FxHashSet<&str> = slots.iter().map(|s| s.id.as_ref()).collect();
+                    entry.by_id.retain(|id, _| live.contains(id.as_str()));
+                }
+            } else {
+                if strips.len() >= KEPT {
+                    strips.clear();
+                }
+                strips.insert(key.to_owned(), StripNaturals::new(epoch, commit));
             }
         }
         Self { cache, key: key.to_owned(), epoch }
@@ -87,16 +131,25 @@ impl StripNaturalCache {
         if !raw.is_finite() {
             return;
         }
+        let clamped = raw.max(0.0);
+        let commit = rune::runtime_commit_generation();
         let mut guard = self.cache.borrow_mut();
-        let entry = guard
-            .0
-            .entry(self.key.clone())
-            .or_insert_with(|| StripNaturals { epoch: self.epoch, by_id: HashMap::new() });
-        if entry.epoch != self.epoch {
-            entry.epoch = self.epoch;
-            entry.by_id.clear();
+        if let Some(entry) = guard.0.get_mut(&self.key) {
+            entry.last_commit = commit;
+            if entry.epoch != self.epoch {
+                entry.epoch = self.epoch;
+                entry.by_id.clear();
+            }
+            if let Some(slot) = entry.by_id.get_mut(id) {
+                *slot = clamped;
+            } else {
+                entry.by_id.insert(id.to_owned(), clamped);
+            }
+        } else {
+            let mut entry = StripNaturals::new(self.epoch, commit);
+            entry.by_id.insert(id.to_owned(), clamped);
+            guard.0.insert(self.key.clone(), entry);
         }
-        entry.by_id.insert(id.to_owned(), raw.max(0.0));
     }
 }
 
@@ -200,3 +253,7 @@ pub(super) fn apply_shrink_ratio(nat: f32, min_w: f32, ratio: f32) -> f32 {
     let r = if ratio.is_finite() { ratio.clamp(0.0, 1.0) } else { 1.0 };
     if nat <= floor { nat } else { floor + (nat - floor) * r }
 }
+
+#[cfg(test)]
+#[path = "widths_tests.rs"]
+mod tests;

@@ -6,7 +6,10 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use wasmparser::{DefinedDataSymbol, RelocationEntry, RelocationType};
+use wasmparser::{
+    AbstractHeapType, DefinedDataSymbol, FuncType, GlobalType, HeapType, MemoryType, RefType,
+    RelocationEntry, RelocationType, SymbolFlags, TableType, ValType,
+};
 
 use crate::CliError;
 use crate::args::error_fmt;
@@ -44,15 +47,14 @@ pub fn patch_code_relocs(
     for reloc in relocs {
         let off = reloc.body_offset;
         let extent = reloc.entry.ty.extent();
-        let end = off + extent;
-        if end > body_buf.len() {
-            return Err(error_fmt(format_args!(
-                "`reloc.CODE` {:?} range {off}..{end} out of bounds for body length {} in `{}`",
+        let end = off.checked_add(extent).filter(|&e| e <= body_buf.len()).ok_or_else(|| {
+            error_fmt(format_args!(
+                "`reloc.CODE` {:?} range at offset {off} (width {extent}) out of bounds for body length {} in `{}`",
                 reloc.entry.ty,
                 body_buf.len(),
                 maps.module_name
-            )));
-        }
+            ))
+        })?;
 
         match reloc.entry.ty {
             RelocationType::FunctionIndexLeb => {
@@ -102,43 +104,49 @@ pub fn patch_code_relocs(
                 body_buf[off..end].copy_from_slice(&encode_uleb128_u32_padded5(0));
             }
             RelocationType::MemoryAddrLeb => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u32::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("MemoryAddrLeb address {addr} out of u32 range"))
-                })?;
-                body_buf[off..end].copy_from_slice(&encode_uleb128_u32_padded5(v));
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u32::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("MemoryAddrLeb address {addr} out of u32 range"))
+                    })?;
+                    body_buf[off..end].copy_from_slice(&encode_uleb128_u32_padded5(v));
+                }
             }
             RelocationType::MemoryAddrSleb => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = i32::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("MemoryAddrSleb address {addr} out of i32 range"))
-                })?;
-                body_buf[off..end].copy_from_slice(&encode_sleb128_i32_padded5(v));
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = i32::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("MemoryAddrSleb address {addr} out of i32 range"))
+                    })?;
+                    body_buf[off..end].copy_from_slice(&encode_sleb128_i32_padded5(v));
+                }
             }
             RelocationType::MemoryAddrI32 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u32::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("MemoryAddrI32 address {addr} out of u32 range"))
-                })?;
-                body_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u32::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("MemoryAddrI32 address {addr} out of u32 range"))
+                    })?;
+                    body_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                }
             }
             RelocationType::MemoryAddrLeb64 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u64::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("MemoryAddrLeb64 address {addr} out of u64 range"))
-                })?;
-                body_buf[off..end].copy_from_slice(&encode_uleb128_u64_padded10(v));
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u64::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("MemoryAddrLeb64 address {addr} out of u64 range"))
+                    })?;
+                    body_buf[off..end].copy_from_slice(&encode_uleb128_u64_padded10(v));
+                }
             }
             RelocationType::MemoryAddrSleb64 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                body_buf[off..end].copy_from_slice(&encode_sleb128_i64_padded10(addr));
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    body_buf[off..end].copy_from_slice(&encode_sleb128_i64_padded10(addr));
+                }
             }
             RelocationType::MemoryAddrI64 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u64::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("MemoryAddrI64 address {addr} out of u64 range"))
-                })?;
-                body_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u64::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("MemoryAddrI64 address {addr} out of u64 range"))
+                    })?;
+                    body_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                }
             }
             RelocationType::FunctionOffsetI32 | RelocationType::FunctionOffsetI64 => {
                 let old_fn = resolve_func_sym(module, reloc.entry.index)?;
@@ -173,15 +181,14 @@ pub fn patch_data_relocs(
     for reloc in relocs {
         let off = reloc.data_offset;
         let extent = reloc.entry.ty.extent();
-        let end = off + extent;
-        if end > data_buf.len() {
-            return Err(error_fmt(format_args!(
-                "`reloc.DATA` {:?} range {off}..{end} out of bounds for data length {} in `{}`",
+        let end = off.checked_add(extent).filter(|&e| e <= data_buf.len()).ok_or_else(|| {
+            error_fmt(format_args!(
+                "`reloc.DATA` {:?} range at offset {off} (width {extent}) out of bounds for data length {} in `{}`",
                 reloc.entry.ty,
                 data_buf.len(),
                 maps.module_name
-            )));
-        }
+            ))
+        })?;
 
         match reloc.entry.ty {
             RelocationType::TableIndexI32 => {
@@ -193,18 +200,20 @@ pub fn patch_data_relocs(
                 data_buf[off..end].copy_from_slice(&(slot as u64).to_le_bytes());
             }
             RelocationType::MemoryAddrI32 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u32::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("reloc.DATA MemoryAddrI32 {addr} out of u32 range"))
-                })?;
-                data_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u32::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("reloc.DATA MemoryAddrI32 {addr} out of u32 range"))
+                    })?;
+                    data_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                }
             }
             RelocationType::MemoryAddrI64 => {
-                let addr = resolve_memory_addr(module, reloc.entry)?;
-                let v = u64::try_from(addr).map_err(|_| {
-                    error_fmt(format_args!("reloc.DATA MemoryAddrI64 {addr} out of u64 range"))
-                })?;
-                data_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                if let Some(addr) = resolve_memory_addr(module, reloc.entry)? {
+                    let v = u64::try_from(addr).map_err(|_| {
+                        error_fmt(format_args!("reloc.DATA MemoryAddrI64 {addr} out of u64 range"))
+                    })?;
+                    data_buf[off..end].copy_from_slice(&v.to_le_bytes());
+                }
             }
             RelocationType::FunctionIndexI32 => {
                 let old_fn = resolve_func_sym(module, reloc.entry.index)?;
@@ -224,9 +233,11 @@ pub fn patch_data_relocs(
                     "FunctionOffset",
                     maps.module_name,
                 )?;
-                let val = (code_off as i64) + reloc.entry.addend;
-                if matches!(reloc.entry.ty, RelocationType::FunctionOffsetI64) {
-                    data_buf[off..end].copy_from_slice(&(val as u64).to_le_bytes());
+                let is_64 = matches!(reloc.entry.ty, RelocationType::FunctionOffsetI64);
+                let val =
+                    checked_func_offset(code_off, reloc.entry.addend, is_64, maps.module_name)?;
+                if is_64 {
+                    data_buf[off..end].copy_from_slice(&val.to_le_bytes());
                 } else {
                     data_buf[off..end].copy_from_slice(&(val as u32).to_le_bytes());
                 }
@@ -256,15 +267,50 @@ pub fn apply_deferred_func_offsets(
             "FunctionOffset",
             module_name,
         )?;
-        let val = (target_off as i64) + patch.addend;
-        let pos = sec_base + patch.offset;
+        let val = checked_func_offset(target_off, patch.addend, patch.is_64, module_name)?;
+        let width = if patch.is_64 { 8usize } else { 4usize };
+        let pos = sec_base.checked_add(patch.offset).ok_or_else(|| {
+            error_fmt(format_args!(
+                "deferred FunctionOffset offset {sec_base} + {} overflows usize in `{module_name}`",
+                patch.offset
+            ))
+        })?;
+        let end = pos.checked_add(width).filter(|&e| e <= code_sec.len()).ok_or_else(|| {
+            error_fmt(format_args!(
+                "deferred FunctionOffset range at offset {pos} (width {width}) out of bounds for code section length {} in `{module_name}`",
+                code_sec.len()
+            ))
+        })?;
         if patch.is_64 {
-            code_sec[pos..pos + 8].copy_from_slice(&(val as u64).to_le_bytes());
+            code_sec[pos..end].copy_from_slice(&val.to_le_bytes());
         } else {
-            code_sec[pos..pos + 4].copy_from_slice(&(val as u32).to_le_bytes());
+            code_sec[pos..end].copy_from_slice(&(val as u32).to_le_bytes());
         }
     }
     Ok(())
+}
+
+fn checked_func_offset(
+    base_off: u32,
+    addend: i64,
+    is_64: bool,
+    module_name: &str,
+) -> Result<u64, CliError> {
+    let kind = if is_64 { "FunctionOffsetI64" } else { "FunctionOffsetI32" };
+    let sum = i64::from(base_off).checked_add(addend).ok_or_else(|| {
+        error_fmt(format_args!(
+            "{kind} offset {base_off} + addend {addend} overflows i64 in `{module_name}`"
+        ))
+    })?;
+    if is_64 {
+        u64::try_from(sum).map_err(|_| {
+            error_fmt(format_args!("{kind} offset {sum} out of u64 range in `{module_name}`"))
+        })
+    } else {
+        u32::try_from(sum).map(u64::from).map_err(|_| {
+            error_fmt(format_args!("{kind} offset {sum} out of u32 range in `{module_name}`"))
+        })
+    }
 }
 
 fn resolve_func_sym(module: &ParsedModule, sym_idx: u32) -> Result<u32, CliError> {
@@ -290,28 +336,50 @@ fn resolve_table_slot(
     sym_idx: u32,
     maps: &PatchMaps<'_>,
 ) -> Result<u32, CliError> {
-    let old_fn = resolve_func_sym(module, sym_idx)?;
-    lookup(maps.table_slots, old_fn, "TableIndex", maps.module_name)
+    match module.linking.symbols.get(sym_idx as usize) {
+        Some(LinkingSymbol::Func { flags, index, .. }) => {
+            if flags.contains(SymbolFlags::UNDEFINED) && flags.contains(SymbolFlags::BINDING_WEAK) {
+                return Ok(0);
+            }
+            lookup(maps.table_slots, *index, "TableIndex", maps.module_name)
+        }
+        _ => Err(error_fmt(format_args!(
+            "relocation symbol index {sym_idx} is not a function symbol in `linking`"
+        ))),
+    }
 }
 
-fn resolve_memory_addr(module: &ParsedModule, entry: RelocationEntry) -> Result<i64, CliError> {
+fn resolve_memory_addr(
+    module: &ParsedModule,
+    entry: RelocationEntry,
+) -> Result<Option<i64>, CliError> {
     match module.linking.symbols.get(entry.index as usize) {
+        Some(LinkingSymbol::Data { symbol: None, .. }) => Ok(None),
         Some(LinkingSymbol::Data { symbol: Some(DefinedDataSymbol { index, offset, .. }), .. }) => {
-            let seg = module.data_segments.get(*index as usize).ok_or_else(|| {
-                error_fmt(format_args!("data symbol segment index {index} out of range"))
-            })?;
+            let Some(seg) = module.data_segments.get(*index as usize) else {
+                return Ok(None);
+            };
             let base = match seg.kind {
-                ParsedDataKind::Active { offset_const: Some(b), .. } => b as i64,
+                ParsedDataKind::Active { offset_const: Some(b), .. } => i64::from(b),
                 _ => {
                     return Err(error_fmt(format_args!(
                         "MemoryAddr relocation targets non-constant or passive data segment {index}"
                     )));
                 }
             };
-            Ok(base + (*offset as i64) + entry.addend)
+            let addr = base
+                .checked_add(i64::from(*offset))
+                .and_then(|v| v.checked_add(entry.addend))
+                .ok_or_else(|| {
+                    error_fmt(format_args!(
+                        "MemoryAddr relocation address {base} + {offset} + {} overflows i64",
+                        entry.addend
+                    ))
+                })?;
+            Ok(Some(addr))
         }
         _ => Err(error_fmt(format_args!(
-            "MemoryAddr relocation symbol index {} is not a defined data symbol",
+            "MemoryAddr relocation symbol index {} is not a data symbol",
             entry.index
         ))),
     }
@@ -440,7 +508,7 @@ pub(crate) fn read_uleb128_u32(bytes: &[u8], mut pos: usize) -> Result<(u32, usi
             .get(pos)
             .ok_or_else(|| CliError::new("unexpected EOF reading LEB128"))?;
         pos += 1;
-        if shift >= 35 {
+        if shift >= 35 || (shift == 28 && (byte & 0xF0) != 0) {
             return Err(CliError::new("LEB128 u32 overflow"));
         }
         result |= ((byte & 0x7F) as u32) << shift;
@@ -449,4 +517,89 @@ pub(crate) fn read_uleb128_u32(bytes: &[u8], mut pos: usize) -> Result<(u32, usi
         }
         shift += 7;
     }
+}
+
+pub(crate) fn encode_func_type(ty: &FuncType, out: &mut Vec<u8>) -> Result<(), CliError> {
+    out.push(0x60);
+    write_uleb128_u32(ty.params().len() as u32, out);
+    for &p in ty.params() {
+        encode_val_type(p, out)?;
+    }
+    write_uleb128_u32(ty.results().len() as u32, out);
+    for &r in ty.results() {
+        encode_val_type(r, out)?;
+    }
+    Ok(())
+}
+
+fn encode_val_type(vt: ValType, out: &mut Vec<u8>) -> Result<(), CliError> {
+    match vt {
+        ValType::I32 => out.push(0x7F),
+        ValType::I64 => out.push(0x7E),
+        ValType::F32 => out.push(0x7D),
+        ValType::F64 => out.push(0x7C),
+        ValType::V128 => out.push(0x7B),
+        ValType::Ref(rt) => encode_ref_type(rt, out)?,
+    }
+    Ok(())
+}
+
+fn encode_ref_type(rt: RefType, out: &mut Vec<u8>) -> Result<(), CliError> {
+    match (rt.is_nullable(), rt.heap_type()) {
+        (true, HeapType::Abstract { shared: false, ty: AbstractHeapType::Func }) => out.push(0x70),
+        (true, HeapType::Abstract { shared: false, ty: AbstractHeapType::Extern }) => {
+            out.push(0x6F)
+        }
+        _ => {
+            return Err(error_fmt(format_args!(
+                "unsupported WebAssembly reference type `{rt}` in split module"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn encode_table_type(tab: &TableType, out: &mut Vec<u8>) -> Result<(), CliError> {
+    encode_ref_type(tab.element_type, out)?;
+    let mut flags = 0u8;
+    if tab.maximum.is_some() { flags |= 0x01; }
+    if tab.shared { flags |= 0x02; }
+    if tab.table64 { flags |= 0x04; }
+    out.push(flags);
+    if tab.table64 {
+        write_uleb128_u64(tab.initial, out);
+        if let Some(max) = tab.maximum { write_uleb128_u64(max, out); }
+    } else {
+        write_uleb128_u32(tab.initial as u32, out);
+        if let Some(max) = tab.maximum { write_uleb128_u32(max as u32, out); }
+    }
+    Ok(())
+}
+
+pub(crate) fn encode_memory_type(mem: &MemoryType, out: &mut Vec<u8>) {
+    let mut flags = 0u8;
+    if mem.maximum.is_some() { flags |= 0x01; }
+    if mem.shared { flags |= 0x02; }
+    if mem.memory64 { flags |= 0x04; }
+    if mem.page_size_log2.is_some() { flags |= 0x08; }
+    out.push(flags);
+    if mem.memory64 {
+        write_uleb128_u64(mem.initial, out);
+        if let Some(max) = mem.maximum { write_uleb128_u64(max, out); }
+    } else {
+        write_uleb128_u32(mem.initial as u32, out);
+        if let Some(max) = mem.maximum { write_uleb128_u32(max as u32, out); }
+    }
+    if let Some(p) = mem.page_size_log2 {
+        write_uleb128_u32(p, out);
+    }
+}
+
+pub(crate) fn encode_global_type(g: &GlobalType, out: &mut Vec<u8>) -> Result<(), CliError> {
+    encode_val_type(g.content_type, out)?;
+    let mut flags = 0u8;
+    if g.mutable { flags |= 0x01; }
+    if g.shared { flags |= 0x02; }
+    out.push(flags);
+    Ok(())
 }

@@ -13,6 +13,7 @@ use super::feedback::{
 use super::frame::PresentedFrame;
 use super::machine::PresentState;
 use super::threaded::{Command, FrameObserver, Inbox, Published, ThreadedPacing};
+use super::types::ResourceFence;
 
 /// RAII guard ensuring any worker-thread exit (including a panic inside `FrameObserver`) marks
 /// both `inbox` and `published` stopped and wakes every waiting `sync()` call without ever
@@ -48,6 +49,8 @@ pub(super) fn run_worker(
     let _exit_guard = WorkerExitGuard { inbox, published };
     let mut batch = Vec::new();
     let mut emitted_frames: Vec<Arc<PresentedFrame>> = Vec::new();
+    let mut publish_feedback: Vec<PresenterFeedback> = Vec::new();
+    let mut publish_fences: Vec<ResourceFence> = Vec::new();
     let mut worker_wakeups = 0u64;
 
     loop {
@@ -65,14 +68,12 @@ pub(super) fn run_worker(
                 match (pacing, engine.next_wake()) {
                     (ThreadedPacing::DisplayClock { epoch }, Some((attempt, due_s))) => {
                         let cur_s = now().saturating_duration_since(epoch).as_secs_f64();
-                        if cur_s + 1e-6 >= due_s {
+                        if !due_s.is_finite() || cur_s + 1e-6 >= due_s {
                             break (false, Some((attempt, cur_s)));
                         }
-                        let wait_s = (due_s - cur_s).clamp(0.0, 1.0);
-                        let (next_guard, _) = match inbox
-                            .wake
-                            .wait_timeout(guard, Duration::from_secs_f64(wait_s))
-                        {
+                        let wait = Duration::try_from_secs_f64((due_s - cur_s).clamp(0.0, 1.0))
+                            .unwrap_or(Duration::ZERO);
+                        let (next_guard, _) = match inbox.wake.wait_timeout(guard, wait) {
                             Ok(pair) => pair,
                             Err(poisoned) => poisoned.into_inner(),
                         };
@@ -91,7 +92,15 @@ pub(super) fn run_worker(
 
         if shutting_down {
             engine.shutdown();
-            publish_state(&mut engine, published, worker_wakeups, None, true);
+            publish_state(
+                &mut engine,
+                published,
+                worker_wakeups,
+                None,
+                true,
+                &mut publish_feedback,
+                &mut publish_fences,
+            );
             break;
         }
 
@@ -152,6 +161,9 @@ pub(super) fn run_worker(
                 Command::RecordGpuMs { gpu_ms } => {
                     engine.record_gpu_ms(gpu_ms);
                 }
+                Command::SetHistoryCapacity { capacity } => {
+                    engine.set_history_capacity(capacity);
+                }
                 Command::Sync { ticket } => {
                     highest_sync = Some(highest_sync.map_or(ticket, |prev| prev.max(ticket)));
                 }
@@ -174,7 +186,7 @@ pub(super) fn run_worker(
             // Check due ticks after draining burst commands so steady message streams never starve
             // display-paced presentation.
             let cur_s = now().saturating_duration_since(epoch).as_secs_f64();
-            if cur_s + 1e-6 >= due_s
+            if (!due_s.is_finite() || cur_s + 1e-6 >= due_s)
                 && let Some(frame) = engine.tick(attempt, cur_s)
             {
                 emitted_frames.push(frame);
@@ -195,7 +207,23 @@ pub(super) fn run_worker(
             emitted_frames.shrink_to(16);
         }
 
-        publish_state(&mut engine, published, worker_wakeups, highest_sync, false);
+        publish_state(
+            &mut engine,
+            published,
+            worker_wakeups,
+            highest_sync,
+            false,
+            &mut publish_feedback,
+            &mut publish_fences,
+        );
+    }
+}
+
+#[inline]
+pub(crate) fn reset_publish_scratch<T>(buf: &mut Vec<T>) {
+    buf.clear();
+    if buf.capacity() > 64 {
+        buf.shrink_to(64);
     }
 }
 
@@ -205,20 +233,10 @@ fn publish_state(
     worker_wakeups: u64,
     highest_sync: Option<u64>,
     stopped: bool,
+    new_feedback: &mut Vec<PresenterFeedback>,
+    new_fences: &mut Vec<ResourceFence>,
 ) {
-    let mut new_feedback = engine.drain_feedback();
-    let mut new_fences = Vec::new();
-    new_feedback.retain_mut(|item| match item {
-        PresenterFeedback::ResourcesReleased { fences } => {
-            if new_fences.is_empty() {
-                new_fences = std::mem::take(fences);
-            } else {
-                new_fences.extend_from_slice(fences);
-            }
-            false
-        }
-        _ => true,
-    });
+    engine.drain_feedback_and_fences_into(new_feedback, new_fences);
 
     let mut retired_targets = None;
     {
@@ -238,16 +256,18 @@ fn publish_state(
         guard.stats = engine.stats().clone();
         guard.active_fences = engine.active_fence_count();
         guard.worker_wakeups = worker_wakeups;
-        guard
-            .released_fences
-            .push_filtering(new_fences, MAX_RELEASED_FENCES, |f| {
-                engine.fence_ref_count(f) == 0
-            });
+        if !new_fences.is_empty() {
+            guard.released_fences.push_filtering(
+                std::mem::take(new_fences),
+                MAX_RELEASED_FENCES,
+                |f| engine.fence_ref_count(f) == 0,
+            );
+        }
         // Filter out any previously buffered released token that a newer snapshot/patch re-pinned.
         guard
             .released_fences
             .retain(|f| engine.fence_ref_count(f) == 0, MAX_RELEASED_FENCES);
-        for item in new_feedback {
+        for item in new_feedback.drain(..) {
             push_feedback_bounded(&mut guard.feedback, item, MAX_FEEDBACK_QUEUE);
         }
         if let Some(ticket) = highest_sync {
@@ -259,4 +279,6 @@ fn publish_state(
     }
     published.changed.notify_all();
     drop(retired_targets);
+    reset_publish_scratch(new_feedback);
+    reset_publish_scratch(new_fences);
 }

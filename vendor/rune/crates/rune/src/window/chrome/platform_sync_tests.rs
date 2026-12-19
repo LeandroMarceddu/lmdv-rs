@@ -81,83 +81,6 @@ fn macos_cursor_and_help_sync_skip_live_resize_without_poisoning_post_resize_syn
     assert_eq!(sim.help_calls, 1);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn vendored_winit_macos_reset_cursor_rects_preserves_edge_resize_and_patch_matches() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let view = std::fs::read_to_string(
-        manifest.join("../../vendor/winit/src/platform_impl/macos/view.rs"),
-    )
-    .expect("read vendor/winit macOS view.rs")
-    .replace("\r\n", "\n");
-    let delegate = std::fs::read_to_string(
-        manifest.join("../../vendor/winit/src/platform_impl/macos/window_delegate.rs"),
-    )
-    .expect("read vendor/winit macOS window_delegate.rs")
-    .replace("\r\n", "\n");
-    let patch = std::fs::read_to_string(manifest.join("../../vendor/winit.patch"))
-        .expect("read vendor/winit.patch")
-        .replace("\r\n", "\n");
-
-    let start = view
-        .find("fn reset_cursor_rects(&self)")
-        .expect("find WinitView::reset_cursor_rects");
-    let end = view[start..]
-        .find("unsafe impl NSTextInputClient for WinitView")
-        .map_or(view.len(), |offset| start + offset);
-    let body = &view[start..end];
-    assert!(
-        body.contains("let is_default_arrow = cursor_state.visible && cursor_state.cursor == default_cursor();"),
-        "reset_cursor_rects must detect default visible arrowCursor so NSThemeFrame owns edge-resize cursors",
-    );
-    assert!(
-        body.contains("cursor_rect_inset_flags(window.styleMask())"),
-        "reset_cursor_rects must derive edge insets from the hosting window's NSWindowStyleMask",
-    );
-    assert!(
-        body.contains("None => {},")
-            && body.contains("Some((CursorRectKind::Invisible, rect)) => {")
-            && body.contains("self.addCursorRect_cursor(rect, &invisible_cursor());")
-            && body.contains("Some((CursorRectKind::Custom, rect)) => {")
-            && body.contains("self.addCursorRect_cursor(rect, &cursor_state.cursor);"),
-        "reset_cursor_rects must skip default visible arrowCursor while preserving hidden and custom cursor rects",
-    );
-
-    let set_cursor_start = delegate
-        .find("pub fn set_cursor(&self, cursor: Cursor)")
-        .expect("find WindowDelegate::set_cursor");
-    let set_cursor_end = delegate[set_cursor_start..]
-        .find("pub fn set_cursor_grab")
-        .map_or(delegate.len(), |offset| set_cursor_start + offset);
-    let set_cursor_body = &delegate[set_cursor_start..set_cursor_end];
-    assert!(
-        set_cursor_body.contains("if view.cursor_icon() == cursor {")
-            && set_cursor_body.contains("view.set_cursor_icon(cursor);")
-            && set_cursor_body.contains("self.window().invalidateCursorRectsForView(&view);"),
-        "WindowDelegate::set_cursor must invalidate cursor rects on non-arrow -> arrow transitions",
-    );
-
-    for needle in [
-        "+    NSWindowStyleMask,",
-        "+            let is_default_arrow = cursor_state.visible && cursor_state.cursor == default_cursor();",
-        "+                    cursor_rect_inset_flags(window.styleMask())",
-        "+            match cursor_rect_action(",
-        "+                None => {},",
-        "+                Some((CursorRectKind::Invisible, rect)) => {",
-        "+                    self.addCursorRect_cursor(rect, &invisible_cursor());",
-        "+                Some((CursorRectKind::Custom, rect)) => {",
-        "+                    self.addCursorRect_cursor(rect, &cursor_state.cursor);",
-        "+const MACOS_RESIZE_EDGE_INSET: f64 = 4.0;",
-        "+fn cursor_rect_inset_flags(mask: NSWindowStyleMask) -> (bool, bool) {",
-        "+fn cursor_rect_action(",
-    ] {
-        assert!(
-            patch.contains(needle),
-            "vendor/winit.patch must record `{needle}` so scripts/vendor-winit.sh preserves the fix",
-        );
-    }
-}
-
 #[test]
 fn macos_cursor_sync_defers_during_live_resize_and_flushes_once_on_exit() {
     let mut sync = MacosCursorSync::default();
@@ -229,9 +152,9 @@ fn macos_cursor_guard_covers_apply_cursor_core_and_preserves_teardown_paths() {
             .replace("\r\n", "\n")
     };
 
-    let platform_sync = read("src/window/chrome/platform_sync.rs");
+    let platform_sync = read("../rune-host/src/window/chrome/platform_sync.rs");
     let apply_start = platform_sync
-        .find("pub(in crate::window) fn apply_cursor_core(")
+        .find("pub fn apply_cursor_core(")
         .expect("find Win::apply_cursor_core");
     let apply_end = platform_sync[apply_start..]
         .find("fn apply_cursor_core_for_live_resize(")
@@ -244,7 +167,7 @@ fn macos_cursor_guard_covers_apply_cursor_core_and_preserves_teardown_paths() {
     );
 
     let reset_start = platform_sync
-        .find("pub(in crate::window) fn reset_cursor_core(")
+        .find("pub fn reset_cursor_core(")
         .expect("find Win::reset_cursor_core");
     let reset_end = platform_sync[reset_start..]
         .find("fn apply_cursor_core_unchecked(")
@@ -257,113 +180,95 @@ fn macos_cursor_guard_covers_apply_cursor_core_and_preserves_teardown_paths() {
         "Win::reset_cursor_core must reset unconditionally during teardown",
     );
 
-    let close = read("src/window/host/lifecycle/close.rs");
+    let close = read("../rune-host/src/window/host/lifecycle/close.rs");
     assert_eq!(close.matches("reset_cursor_core(").count(), 2, "close and hide paths must use reset_cursor_core");
     assert!(!close.contains("apply_cursor_core("), "close.rs must not go through live-resize-deferred apply_cursor_core");
 
-    let transparency = read("src/window/host/lifecycle/transparency.rs");
+    let transparency = read("../rune-host/src/window/host/lifecycle/transparency.rs");
     assert!(transparency.contains("w.reset_cursor_core(self.app.rt());"));
     assert!(!transparency.contains("apply_cursor_core("));
 
-    let gpu_loss = read("src/window/host/gpu_loss.rs");
+    let gpu_loss = read("../rune-host/src/window/host/gpu_loss.rs");
     assert!(gpu_loss.contains("w.reset_cursor_core(self.app.rt());"));
     assert!(!gpu_loss.contains("apply_cursor_core("));
 
     let any_host = format!(
         "{}\n{}",
-        read("src/window/host/any_host.rs"),
-        read("src/window/host/any_host/turn.rs"),
+        read("../rune-host/src/window/host/any_host.rs"),
+        read("../rune-host/src/window/host/any_host/turn.rs"),
     );
     assert!(any_host.contains("w.reassert_cursor_core();"));
     assert!(any_host.contains("w.flush_deferred_cursor_core(event_loop, self.app.rt());"));
 
-    let os_cursor = read("src/input/cursor/os.rs");
-    assert!(os_cursor.contains("crate::platform::macos::in_live_resize(&window)"));
-
-    let macos_cursor = read("src/platform/macos/cursor.rs");
-    assert!(macos_cursor.contains("sel!(columnResizeCursor)"));
-    assert!(macos_cursor.contains("sel!(rowResizeCursor)"));
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn vendored_winit_macos_installs_mouse_moved_tracking_area_and_patch_matches() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let cargo = std::fs::read_to_string(manifest.join("../../vendor/winit/Cargo.toml"))
-        .expect("read vendor/winit/Cargo.toml")
-        .replace("\r\n", "\n");
-    let view = std::fs::read_to_string(
-        manifest.join("../../vendor/winit/src/platform_impl/macos/view.rs"),
-    )
-    .expect("read vendor/winit macOS view.rs")
-    .replace("\r\n", "\n");
-    let patch = std::fs::read_to_string(manifest.join("../../vendor/winit.patch"))
-        .expect("read vendor/winit.patch")
-        .replace("\r\n", "\n");
-
+    let os_cursor = read("../rune-host/src/input/cursor/os.rs");
     assert!(
-        cargo.contains("\"NSTrackingArea\","),
-        "vendor/winit/Cargo.toml must enable the objc2-app-kit NSTrackingArea feature",
+        !os_cursor.contains("PENDING")
+            && !os_cursor.contains("make_pending")
+            && os_cursor.contains("Cursor::Hidden => clear::set(window),")
+            && os_cursor.contains("CustomCursor::from_source(source)"),
+        "OsCursor must apply hidden cursors directly on demand with no deferred queue bypassing platform_sync",
     );
 
-    let new_start = view
-        .find("pub(super) fn new(")
-        .expect("find WinitView::new");
-    let new_end = view[new_start..]
-        .find("fn window(&self)")
-        .map_or(view.len(), |offset| new_start + offset);
-    let new_body = &view[new_start..new_end];
+    let sync_start = platform_sync
+        .find("pub fn sync_platform_core(")
+        .expect("find sync_platform_core");
+    let sync_end = platform_sync[sync_start..]
+        .find("pub const fn should_skip_macos_cursor_sync(")
+        .expect("find end of sync_platform_core");
+    let sync_body = &platform_sync[sync_start..sync_start + sync_end];
     assert!(
-        new_body.contains("NSTrackingArea::initWithRect_options_owner_userInfo(")
-            && new_body.contains("NSTrackingArea::alloc(),")
-            && new_body.contains("NSRect::ZERO,")
-            && new_body.contains("mouse_moved_tracking_options(),")
-            && new_body.contains("Some(&this),")
-            && new_body.contains("this.addTrackingArea(&tracking_area)"),
-        "WinitView::new must install an NSTrackingArea covering the visible rect for mouseMoved:",
+        sync_body.contains("let in_live_resize = crate::platform::macos::in_live_resize(&l.window);")
+            && sync_body.contains("l.apply_cursor_core_for_live_resize(rt, focused, in_live_resize);"),
+        "sync_platform_core must guard macOS cursor sync on in_live_resize",
     );
 
+    let flush_start = platform_sync
+        .find("pub fn flush_deferred_cursor_core(")
+        .expect("find Win::flush_deferred_cursor_core");
+    let gated_body = &platform_sync[apply_end..flush_start];
     assert!(
-        view.contains("fn mouse_moved_tracking_options() -> NSTrackingAreaOptions")
-            && view.contains("NSTrackingAreaOptions::MouseMoved")
-            && view.contains("NSTrackingAreaOptions::ActiveAlways")
-            && view.contains("NSTrackingAreaOptions::InVisibleRect"),
-        "mouse_moved_tracking_options must combine MouseMoved | ActiveAlways | InVisibleRect",
+        gated_body.contains("self.native.cursor_sync.on_sync(in_live_resize) == CursorSyncAction::Defer")
+            && gated_body.contains("return;"),
+        "Win::apply_cursor_core_for_live_resize must return early when on_sync defers",
+    );
+    let flush_end = platform_sync[flush_start..]
+        .find("pub fn reassert_cursor_core(")
+        .expect("find end of Win::flush_deferred_cursor_core");
+    let flush_body = &platform_sync[flush_start..flush_start + flush_end];
+    assert!(
+        flush_body.contains("crate::platform::macos::in_live_resize(&self.window)")
+            && flush_body.contains("self.native.cursor_sync.on_post_resize_poll(in_live_resize)"),
+        "Win::flush_deferred_cursor_core must re-check in_live_resize before flushing",
     );
 
-    let window = std::fs::read_to_string(
-        manifest.join("../../vendor/winit/src/platform_impl/macos/window.rs"),
-    )
-    .expect("read vendor/winit macOS window.rs")
-    .replace("\r\n", "\n");
+    let reassert_start = flush_start + flush_end;
+    let reassert_end = platform_sync[reassert_start..]
+        .find("pub fn reset_cursor_core(")
+        .expect("find end of Win::reassert_cursor_core");
+    let reassert_body = &platform_sync[reassert_start..reassert_start + reassert_end];
     assert!(
-        view.contains("pub(super) fn mouse_motion_if_changed(&self, event: &NSEvent)"),
-        "WinitView::mouse_motion_if_changed must be pub(super) for WinitWindow::sendEvent: forwarding",
+        reassert_body.contains("crate::platform::macos::in_live_resize(&self.window)")
+            && reassert_body.contains("self.native.cursor_sync.on_reassert(in_live_resize)"),
+        "Win::reassert_cursor_core must defer image-cursor reasserts while in_live_resize",
     );
-    assert!(
-        window.contains("#[unsafe(method(sendEvent:))]")
-            && window.contains("NSEventType::MouseMoved")
-            && window.contains("winit_view.mouse_motion_if_changed(event)"),
-        "WinitWindow::sendEvent: must forward subview MouseMoved events to WinitView::mouse_motion_if_changed",
+    assert_eq!(
+        platform_sync.matches("self.cursor.apply(").count(),
+        1,
+        "platform_sync.rs must funnel OsCursor::apply exclusively through apply_cursor_core_unchecked",
     );
 
-    for needle in [
-        "+    \"NSTrackingArea\",",
-        "+    NSTextInputContext, NSTrackingArea, NSTrackingAreaOptions, NSTrackingRectTag, NSView,",
-        "+            NSTrackingArea::initWithRect_options_owner_userInfo(",
-        "+                mouse_moved_tracking_options(),",
-        "+        this.addTrackingArea(&tracking_area);",
-        "+fn mouse_moved_tracking_options() -> NSTrackingAreaOptions {",
-        "+    NSTrackingAreaOptions::MouseMoved",
-        "+        | NSTrackingAreaOptions::ActiveAlways",
-        "+        | NSTrackingAreaOptions::InVisibleRect",
-        "+    pub(super) fn mouse_motion_if_changed(&self, event: &NSEvent) {",
-        "+        #[unsafe(method(sendEvent:))]",
-        "+                            winit_view.mouse_motion_if_changed(event);",
-    ] {
-        assert!(
-            patch.contains(needle),
-            "vendor/winit.patch must record `{needle}` so scripts/vendor-winit.sh preserves the fix",
-        );
-    }
+    let macos_cursor = read("../rune-host/src/platform/macos/cursor.rs");
+    assert!(
+        macos_cursor
+            .contains("winit::platform::macos::ns_cursor_for_icon(crate::cursor::os::icon(other))"),
+        "platform::macos::cursor must delegate standard icons to rune-window's ns_cursor_for_icon",
+    );
+    let rw_macos_platform = read("../rune-window/src/platform/macos.rs");
+    assert!(
+        rw_macos_platform.contains("crate::macos::cursor::cursor_from_icon(icon)"),
+        "rune-window ns_cursor_for_icon must forward to cursor_from_icon",
+    );
+    let rw_macos_cursor = read("../rune-window/src/macos/cursor.rs");
+    assert!(rw_macos_cursor.contains("sel!(columnResizeCursor)"));
+    assert!(rw_macos_cursor.contains("sel!(rowResizeCursor)"));
 }

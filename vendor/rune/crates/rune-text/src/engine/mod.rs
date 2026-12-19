@@ -1,0 +1,563 @@
+//! First-party `#![forbid(unsafe_code)]` two-stage text shaping and line-breaking engine.
+//!
+//! - **Stage 1 (`Arc<ShapedParagraph>`):** text analysis (UAX #9 bidi, UAX #29 graphemes,
+//!   UAX #14 + Chromium line breaks, OS dictionary word runs), sweep-line span flattening,
+//!   itemization, grapheme font fallback over [`crate::fonts::collection::FontCollection`],
+//!   and `rune-font` / verified-ASCII shaping into immutable, `Send + Sync` flat arrays.
+//! - **Stage 2 (`Rc<BrokenParagraph>`):** width-dependent greedy or `rune-justify` total-fit
+//!   line breaking with a 48-byte `Copy` stack cursor, UAX #9 L2 visual reordering, alignment,
+//!   and fractional vertical line quantization — sharing `Arc<ShapedParagraph>` with zero
+//!   copies across width changes.
+
+#![forbid(unsafe_code)]
+
+pub mod analyze;
+pub mod ascii_table;
+pub mod bidi;
+pub mod break_table;
+pub mod breaker;
+pub(crate) mod incremental;
+pub mod shaped;
+pub mod shaper;
+pub mod spans;
+pub mod unicode;
+pub mod views;
+
+#[cfg(test)]
+mod tests;
+
+use std::ops::Deref;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::fonts::collection::{FamilyId, FontCollection};
+
+pub use analyze::{Analysis, Analyzer, LineBreakConfig, LineBreakStrictness, WordBreakMode};
+pub use breaker::{
+    BreakParams, BrokenGlyph, BrokenParagraph, BrokenRunMeta, LineConstraint, MaskEpochStamp,
+    PackedMask, TotalFitConfig,
+};
+pub use rune_core::Affinity;
+pub use views::{
+    ClusterView, GlyphRunView, InlineBoxView, LineMetrics, LineView, PositionedItem, RunView,
+    VisualClusterItem,
+};
+pub use shaped::{
+    Glyph, LogicalItem, ShapedCluster, ShapedFace, ShapedInlineBox, ShapedParagraph, ShapedRun,
+};
+pub use shaper::Shaper;
+pub use spans::{SpanInput, SpanStyleMetrics, StyleRun};
+pub use unicode::Whitespace;
+
+pub use rune_text_types::engine_types::*;
+
+/// Extracts scaled metrics from `rune_font::ScaledMetrics` matching HarfBuzz / Parley defaults.
+pub(crate) fn font_metrics_from_scaled(metrics: &rune_font::ScaledMetrics, font_size: f32) -> FontMetrics {
+    let fallback_size = font_size / 18.0;
+    let (underline_offset, underline_size) = metrics
+        .underline
+        .map_or((-fallback_size, fallback_size), |u| (u.offset, u.thickness));
+    let (strikethrough_offset, strikethrough_size) = metrics
+        .strikeout
+        .map_or((metrics.ascent / 2.0, fallback_size), |s| (s.offset, s.thickness));
+    FontMetrics {
+        ascent: metrics.ascent,
+        descent: -metrics.descent,
+        leading: metrics.leading,
+        underline_offset,
+        underline_size,
+        strikethrough_offset,
+        strikethrough_size,
+        cap_height: metrics.cap_height,
+        x_height: metrics.x_height,
+    }
+}
+
+impl rune_text_types::EditParagraph for BrokenParagraph {
+    #[inline]
+    fn is_rtl(&self) -> bool {
+        BrokenParagraph::is_rtl(self)
+    }
+
+    #[inline]
+    fn has_rtl_runs(&self) -> bool {
+        self.shaped().runs.iter().any(|r| r.bidi_level.is_rtl())
+    }
+
+    #[inline]
+    fn caret(&self, at: usize, side: Affinity, size: f32) -> BoundingBox {
+        crate::layout::cursor::Cursor::from_byte_index(self, at, side).geometry(self, size)
+    }
+
+    #[inline]
+    fn move_line(&self, byte: usize, down: bool, goal: Option<f32>) -> Option<(usize, f32)> {
+        crate::layout::cursor::move_line(self, byte, down, goal)
+    }
+
+    #[inline]
+    fn line_edge_with_affinity(&self, byte: usize, side: Affinity, end: bool) -> (usize, Affinity) {
+        crate::layout::cursor::line_edge_with_affinity(self, byte, side, end)
+    }
+
+    #[inline]
+    fn visual_step(
+        &self,
+        at: usize,
+        side: Affinity,
+        right: bool,
+        word: bool,
+    ) -> Option<(usize, Affinity)> {
+        crate::layout::cursor::visual_step(self, at, side, right, word)
+    }
+
+    #[inline]
+    fn space_ahead(&self, at: usize, side: Affinity, right: bool) -> bool {
+        crate::layout::cursor::space_ahead(self, at, side, right)
+    }
+}
+
+impl crate::fonts::shaped_runs::ShapedLayoutRuns for BrokenParagraph {
+    fn for_each_visible_run(
+        &self,
+        mut f: impl FnMut(std::ops::Range<usize>, f32, &crate::fonts::blob::FontBlob, u32) -> std::ops::ControlFlow<()>,
+    ) {
+        for line in self.lines() {
+            for run in line.runs() {
+                let font_size = run.font_size();
+                if rune_text_types::is_hidden_size(font_size) {
+                    continue;
+                }
+                let font = run.font();
+                if f(run.text_range(), font_size, &font.blob, font.index).is_break() {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn for_each_nonempty_run(
+        &self,
+        mut f: impl FnMut(std::ops::Range<usize>, &crate::fonts::blob::FontBlob, u32) -> std::ops::ControlFlow<()>,
+    ) {
+        for line in self.lines() {
+            for run in line.runs() {
+                let range = run.text_range();
+                if range.is_empty() {
+                    continue;
+                }
+                let font = run.font();
+                if f(range, &font.blob, font.index).is_break() {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn for_each_uncovered_range(
+        &self,
+        is_platform_blob: fn(u64) -> bool,
+        mut f: impl FnMut(std::ops::Range<usize>) -> std::ops::ControlFlow<()>,
+    ) {
+        for line in self.lines() {
+            for item in line.items() {
+                let PositionedItem::GlyphRun(gr) = item else {
+                    continue;
+                };
+                let run = gr.run();
+                if rune_text_types::is_hidden_size(run.font_size()) {
+                    continue;
+                }
+                if is_platform_blob(run.font().blob.id()) {
+                    if f(run.text_range()).is_break() {
+                        return;
+                    }
+                } else if gr.glyphs().any(|g| g.id == 0) {
+                    for cluster in run.visual_clusters() {
+                        if !cluster.glyphs().any(|g| g.id == 0) {
+                            continue;
+                        }
+                        if f(cluster.text_range()).is_break() {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Stack-inline resolved family stack (up to 8 [`FamilyId`]s inline with zero heap allocation).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FamilyStack {
+    Inline { items: [FamilyId; 8], len: u8, explicit_len: u8 },
+    Heap { items: Vec<FamilyId>, explicit_len: u32 },
+}
+
+impl Default for FamilyStack {
+    fn default() -> Self {
+        Self::Inline { items: [FamilyId::new(0); 8], len: 0, explicit_len: 0 }
+    }
+}
+
+impl FamilyStack {
+    #[inline]
+    pub const fn new() -> Self {
+        Self::Inline { items: [FamilyId::new(0); 8], len: 0, explicit_len: 0 }
+    }
+
+    pub fn from_slice(ids: &[FamilyId]) -> Self {
+        if ids.len() <= 8 {
+            let mut items = [FamilyId::new(0); 8];
+            items[..ids.len()].copy_from_slice(ids);
+            Self::Inline { items, len: ids.len() as u8, explicit_len: ids.len() as u8 }
+        } else {
+            let explicit_len = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+            Self::Heap { items: ids.to_vec(), explicit_len }
+        }
+    }
+
+    pub fn push(&mut self, id: FamilyId) {
+        match self {
+            Self::Inline { items, len, explicit_len } if (*len as usize) < 8 => {
+                let all_explicit = *explicit_len == *len;
+                items[*len as usize] = id;
+                *len += 1;
+                if all_explicit {
+                    *explicit_len = *len;
+                }
+            }
+            Self::Inline { items, len, explicit_len } => {
+                let all_explicit = *explicit_len == *len;
+                let mut vec = Vec::with_capacity(16);
+                vec.extend_from_slice(&items[..*len as usize]);
+                vec.push(id);
+                let next = if all_explicit { vec.len() } else { usize::from(*explicit_len) };
+                *self = Self::Heap { items: vec, explicit_len: u32::try_from(next).unwrap_or(u32::MAX) };
+            }
+            Self::Heap { items, explicit_len } => {
+                let all_explicit = (*explicit_len as usize) == items.len();
+                items.push(id);
+                if all_explicit {
+                    *explicit_len = u32::try_from(items.len()).unwrap_or(u32::MAX);
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[FamilyId] {
+        match self {
+            Self::Inline { items, len, .. } => &items[..*len as usize],
+            Self::Heap { items, .. } => items.as_slice(),
+        }
+    }
+
+    /// Number of leading resolved family IDs explicitly requested (ahead of appended symbol, math,
+    /// on-demand, and platform fallback tails).
+    #[inline]
+    pub fn explicit_len(&self) -> usize {
+        match self {
+            Self::Inline { explicit_len, .. } => usize::from(*explicit_len),
+            Self::Heap { items, explicit_len } => (*explicit_len as usize).min(items.len()),
+        }
+    }
+
+    /// Marks the first `explicit` resolved family IDs (clamped to `self.len()`) as explicit.
+    #[inline]
+    pub fn set_explicit_len(&mut self, explicit: usize) {
+        match self {
+            Self::Inline { len, explicit_len, .. } => {
+                *explicit_len = explicit.min(usize::from(*len)) as u8;
+            }
+            Self::Heap { items, explicit_len } => {
+                *explicit_len = u32::try_from(explicit.min(items.len())).unwrap_or(u32::MAX);
+            }
+        }
+    }
+}
+
+impl Deref for FamilyStack {
+    type Target = [FamilyId];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl FromIterator<FamilyId> for FamilyStack {
+    fn from_iter<T: IntoIterator<Item = FamilyId>>(iter: T) -> Self {
+        let mut stack = Self::new();
+        for id in iter {
+            stack.push(id);
+        }
+        stack
+    }
+}
+
+/// Explicit analysis mode flags (no thread-local state).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AnalysisMode {
+    /// Bypass UAX #9 bidi reordering and keep every character at level 0 (strict byte-order LTR).
+    pub byte_order_ltr: bool,
+    /// Skip word/line/dictionary segmentation for non-wrapping single-line displays while
+    /// preserving grapheme boundaries and bidi levels.
+    pub no_wrap: bool,
+}
+
+/// Reusable scratch buffers for Stage-1 shaping and Stage-2 line breaking.
+#[derive(Default)]
+pub struct EngineScratch {
+    pub analyzer: Analyzer,
+    pub analysis: Analysis,
+    pub shaper: Shaper,
+    pub span_scratch: spans::SpanScratch,
+    pub breaker_scratch: breaker::BreakerScratch,
+    shape_passes: usize,
+}
+
+impl EngineScratch {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Total number of Stage-1 shaping passes executed on this scratch instance.
+    #[doc(hidden)]
+    #[inline]
+    pub const fn shape_passes(&self) -> usize {
+        self.shape_passes
+    }
+
+    /// Runs Stage-1 text analysis into [`Self::analysis`] so repeated shaping passes over the same
+    /// `text` can reuse bidi, grapheme, word, and line-break boundaries without re-analyzing.
+    pub fn analyze_paragraph(
+        &mut self,
+        text: &str,
+        no_wrap_ranges: &[(usize, usize)],
+        base_direction: BaseDirection,
+        mode: AnalysisMode,
+        line_break: LineBreakConfig,
+    ) {
+        self.analyzer.analyze(
+            text,
+            base_direction,
+            mode,
+            line_break,
+            no_wrap_ranges,
+            &mut self.analysis,
+        );
+    }
+
+    /// Shapes `text` into an immutable [`Arc<ShapedParagraph>`] reusing [`Self::analysis`] from a
+    /// prior [`Self::analyze_paragraph`] call for the same `text`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape_analyzed_paragraph(
+        &mut self,
+        text: &str,
+        default_span: &SpanInput<'_>,
+        override_spans: &[SpanInput<'_>],
+        inline_boxes: &[InlineBox],
+        quantize: bool,
+        collection: &FontCollection,
+    ) -> Arc<ShapedParagraph> {
+        self.shape_analyzed_paragraph_with_recycled(
+            text,
+            default_span,
+            override_spans,
+            inline_boxes,
+            quantize,
+            collection,
+            None,
+        )
+    }
+
+    /// Like [`Self::shape_analyzed_paragraph`], reusing a uniquely-owned pooled
+    /// [`Arc<ShapedParagraph>`] and its backing `Vec` capacities when provided.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shape_analyzed_paragraph_with_recycled(
+        &mut self,
+        text: &str,
+        default_span: &SpanInput<'_>,
+        override_spans: &[SpanInput<'_>],
+        inline_boxes: &[InlineBox],
+        quantize: bool,
+        collection: &FontCollection,
+        recycled: Option<Arc<ShapedParagraph>>,
+    ) -> Arc<ShapedParagraph> {
+        self.shape_passes = self.shape_passes.saturating_add(1);
+        debug_assert_eq!(
+            self.analysis.analyzed_text_len(),
+            Some(text.len()),
+            "shape_analyzed_paragraph requires analyze_paragraph for the same text",
+        );
+        let flattened = spans::flatten_spans(
+            text,
+            default_span,
+            override_spans,
+            &mut self.span_scratch,
+        );
+        debug_assert!(
+            flattened.char_style_indices.is_empty()
+                || self.analysis.char_info().len() == flattened.char_style_indices.len(),
+            "analysis char count must match flattened text char count",
+        );
+        let (mut builder, recycled_arc, recycled_boxes, recycled_items) =
+            shaped::ShapedParagraphBuilder::from_recycled(
+                text.len() as u32,
+                self.analysis.paragraph_level(),
+                quantize,
+                recycled,
+            );
+        if !self.analysis.para_byte_levels.is_empty() {
+            builder.para_base_levels.clone_from(&self.analysis.para_byte_levels);
+        }
+        if !text.is_empty() {
+            self.shaper.shape_into(
+                text,
+                &self.analysis,
+                &flattened,
+                inline_boxes,
+                collection,
+                &mut builder,
+            );
+        }
+        spans::finalize_span_metrics(&flattened, collection, &mut builder, quantize);
+        builder.finish_with_graphemes_into(
+            text,
+            self.analysis.char_info(),
+            inline_boxes,
+            recycled_arc,
+            recycled_boxes,
+            recycled_items,
+        )
+    }
+
+    /// Runs Stage 1: analyze + flatten spans + shape into an immutable [`Arc<ShapedParagraph>`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape_paragraph(
+        &mut self,
+        text: &str,
+        default_span: &SpanInput<'_>,
+        override_spans: &[SpanInput<'_>],
+        inline_boxes: &[InlineBox],
+        no_wrap_ranges: &[(usize, usize)],
+        base_direction: BaseDirection,
+        mode: AnalysisMode,
+        line_break: LineBreakConfig,
+        quantize: bool,
+        collection: &FontCollection,
+    ) -> Arc<ShapedParagraph> {
+        self.shape_paragraph_with_recycled(
+            text,
+            default_span,
+            override_spans,
+            inline_boxes,
+            no_wrap_ranges,
+            base_direction,
+            mode,
+            line_break,
+            quantize,
+            collection,
+            None,
+        )
+    }
+
+    /// Like [`Self::shape_paragraph`], reusing a uniquely-owned pooled
+    /// [`Arc<ShapedParagraph>`] and its backing `Vec` capacities when provided.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shape_paragraph_with_recycled(
+        &mut self,
+        text: &str,
+        default_span: &SpanInput<'_>,
+        override_spans: &[SpanInput<'_>],
+        inline_boxes: &[InlineBox],
+        no_wrap_ranges: &[(usize, usize)],
+        base_direction: BaseDirection,
+        mode: AnalysisMode,
+        line_break: LineBreakConfig,
+        quantize: bool,
+        collection: &FontCollection,
+        recycled: Option<Arc<ShapedParagraph>>,
+    ) -> Arc<ShapedParagraph> {
+        self.analyze_paragraph(text, no_wrap_ranges, base_direction, mode, line_break);
+        self.shape_analyzed_paragraph_with_recycled(
+            text,
+            default_span,
+            override_spans,
+            inline_boxes,
+            quantize,
+            collection,
+            recycled,
+        )
+    }
+
+    /// Runs Stage-1 incremental windowed analysis, shaping, guard-collar verification, and
+    /// lossless 21-field `ShapedParagraph` splice. Returns `None` on any fail-closed fallback.
+    pub(crate) fn try_shape_incremental(
+        &mut self,
+        collection: &FontCollection,
+        params: &incremental::IncrementalShapeParams<'_>,
+    ) -> Option<incremental::IncrementalShapeOutcome> {
+        let out = incremental::try_shape_incremental(
+            &mut self.analyzer,
+            &mut self.analysis,
+            &mut self.shaper,
+            collection,
+            params,
+        )?;
+        self.shape_passes = self.shape_passes.saturating_add(1);
+        Some(out)
+    }
+
+    /// Runs Stage 2: break `shaped` into lines without cloning run/cluster/glyph arrays.
+    pub fn break_paragraph(
+        &mut self,
+        shaped: Arc<ShapedParagraph>,
+        params: &BreakParams<'_>,
+    ) -> Rc<BrokenParagraph> {
+        breaker::break_paragraph(shaped, params, &mut self.breaker_scratch)
+    }
+
+    /// Re-breaks `shaped` directly into an existing `BrokenParagraph`, reusing all `Vec`
+    /// capacities with zero heap allocations once warm.
+    pub fn rebreak_into(
+        &mut self,
+        target: &mut BrokenParagraph,
+        shaped: Arc<ShapedParagraph>,
+        params: &BreakParams<'_>,
+    ) {
+        target.rebreak_into(shaped, params, &mut self.breaker_scratch);
+    }
+
+    /// Re-breaks `shaped` into `target` with a caller-supplied per-line constraint callback
+    /// (for indented blocks, `LineLayout`, pretty caps, and multi-pass pill fixup).
+    pub fn rebreak_into_with(
+        &mut self,
+        target: &mut BrokenParagraph,
+        shaped: Arc<ShapedParagraph>,
+        params: &BreakParams<'_>,
+        constraint_for: impl FnMut(usize, usize) -> LineConstraint,
+    ) {
+        target.rebreak_into_with(shaped, params, &mut self.breaker_scratch, constraint_for);
+    }
+
+    /// Enables or disables reusable ASCII edit headroom and segmented dirty-span retention
+    /// (disabled for throwaway `Keep::Secret` scratch so secret paragraphs retain `0 B` extra).
+    #[inline]
+    pub(crate) fn set_ascii_edit_reuse_enabled(&mut self, enabled: bool) {
+        self.analyzer.set_edit_headroom_enabled(enabled);
+        self.shaper.set_ascii_segment_reuse_enabled(enabled);
+    }
+
+    /// Releases cached shaper plans/tables and trims scratch buffers during idle rest.
+    pub fn clear_caches(&mut self) {
+        self.shaper.clear_caches();
+        self.analysis.clear();
+        self.analysis.info.shrink_to(0);
+        self.analysis.levels.shrink_to(0);
+        self.analysis.para_levels.shrink_to(0);
+        self.analysis.para_byte_levels.shrink_to(0);
+        self.span_scratch.clear_and_shrink();
+        self.breaker_scratch.clear_and_shrink();
+    }
+}

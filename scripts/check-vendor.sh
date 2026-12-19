@@ -12,11 +12,6 @@ fail() { echo "FAIL: $*" >&2; rc=1; }
 
 [ -f "$DEST/Cargo.toml" ] || fail "vendor/rune/Cargo.toml is missing"
 [ -f "$DEST/crates/rune/Cargo.toml" ] || fail "vendor/rune/crates/rune is missing"
-[ -f "$DEST/vendor/wgpu/Cargo.toml" ] || fail "vendor/rune/vendor/wgpu is missing"
-[ -f "$DEST/vendor/wgpu-hal/Cargo.toml" ] || fail "vendor/rune/vendor/wgpu-hal is missing"
-[ -f "$DEST/vendor/naga/Cargo.toml" ] || fail "vendor/rune/vendor/naga is missing"
-[ -f "$DEST/vendor/winit/Cargo.toml" ] || fail "vendor/rune/vendor/winit is missing"
-[ -f "$DEST/vendor/parley_engine/Cargo.toml" ] || fail "vendor/rune/vendor/parley_engine is missing"
 
 want="$(sed -n 's/^- Snapshot commit: `\([0-9a-f]*\)`.*/\1/p' "$REF" | head -1)"
 have="$(sed -n 's/^- Pinned rev: `\([0-9a-f]*\)`.*/\1/p' "$DEST/UPSTREAM.md" 2>/dev/null | head -1)"
@@ -24,16 +19,16 @@ if [ -n "$want" ] && [ "$have" != "$want" ]; then
     fail "vendored rev '$have' != reference rev '$want'"
 fi
 
-for crate in wgpu wgpu-hal naga winit parley_engine; do
-    grep -q "path = \"vendor/rune/vendor/$crate\"" "$ROOT/Cargo.toml" \
-        || fail "root Cargo.toml does not patch $crate to vendor/rune/vendor/$crate"
-done
+# Rune retired its forked vendor tree (wgpu/winit/parley_engine etc.); the root
+# workspace uses Rune's own crate dependencies directly.
+if grep -q "vendor/rune/vendor/" "$ROOT/Cargo.toml"; then
+    fail "root Cargo.toml still references Rune's retired vendor tree"
+fi
 
-# Upstream retired sctk-adwaita (#7558, Rune's GPU Wayland CSD frame) and
-# tiny-skia-path (#7559); the root workspace must not reference either.
+# Upstream retired sctk-adwaita (#7558) and tiny-skia-path (#7559).
 for retired in sctk-adwaita tiny-skia-path; do
     if grep -qE "^$retired[[:space:]]*=" "$ROOT/Cargo.toml"; then
-        fail "root Cargo.toml still patches retired crate $retired"
+        fail "root Cargo.toml still references retired crate $retired"
     fi
 done
 

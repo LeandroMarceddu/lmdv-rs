@@ -8,10 +8,10 @@ use std::cell::Cell as StdCell;
 use std::rc::Rc;
 
 use rune::render::KIND_RECT;
+use rune::rune_json::Value;
 use rune::runtime::ElementInfo;
 use rune::{Cx, Direction, El, Env, Runtime, col, el, text};
 use rune_kit::{Cell, Kit, Table, TableColumn, TableState};
-use serde_json::Value;
 
 use crate::support::find_all as find;
 

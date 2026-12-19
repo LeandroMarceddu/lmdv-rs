@@ -1,7 +1,7 @@
 //! Tests for lmdv's 32 pt client-side titlebar.
 
 use lmdv_core::ThemePref;
-use rune::{Color, ElementInfo, Env, Runtime, WindowActions, WindowManagerState};
+use rune::{Color, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, WindowActions, WindowManagerState};
 use tempfile::TempDir;
 
 use crate::test_support;
@@ -48,14 +48,14 @@ fn click(runtime: &mut Runtime<WindowState>, key: &str) {
     runtime.frame(0.0);
 }
 
-fn a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn a11y<'a>(node: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
     if node.get("key").and_then(|value| value.as_str()) == Some(key) {
         return Some(node);
     }
     node.get("children")?.as_array()?.iter().find_map(|child| a11y(child, key))
 }
 
-fn a11y_actions(node: &serde_json::Value) -> Vec<&str> {
+fn a11y_actions(node: &rune::rune_json::Value) -> Vec<&str> {
     node.get("actions")
         .and_then(|value| value.as_array())
         .map(|actions| actions.iter().filter_map(|action| action.as_str()).collect())
@@ -281,6 +281,9 @@ fn the_linux_titlebar_is_a_32_pt_row_with_mark_title_and_three_caption_buttons()
             bar.path,
             kit_root.path
         );
+        assert!(has_key(&elements, "window-captions"), "the app owns its caption cluster key");
+        assert!(!has_key(&elements, "rune-frame"), "the old Rune caption wrapper key is gone");
+        assert!(!has_key(&elements, "rune-caption"), "the old Rune caption key is gone");
 
         let mark = element(&elements, "window-app-mark");
         assert_eq!(mark.rect[2], 16.0, "the app mark is 16 pt: {:?}", mark.rect);
@@ -566,9 +569,39 @@ fn the_titlebar_buttons_stay_live_while_a_modal_is_open() {
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(runtime.state.settings_is_open(), "the settings modal is open");
-    assert!(has_key(&runtime.elements(), "window-titlebar"), "the title row stays outside the modal scrim");
+    assert!(has_key(&runtime.elements(), "window-titlebar"), "the title row stays above the modal scrim");
+
+    // Rune's modal exemption keeps the chrome live while still trapping Tab in
+    // the modal; the titlebar controls never become Tab stops.
+    for _ in 0..24 {
+        runtime.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        runtime.frame(1.0 / 60.0);
+        let focused = runtime.elements().into_iter().find(|element| element.focused).and_then(|element| element.key);
+        assert!(
+            focused.as_deref().is_some_and(|key| key == crate::settings::SETTINGS_KEY || key.starts_with("settings-")),
+            "Tab stays trapped in the settings modal: {focused:?}"
+        );
+    }
+
+    // Dragging the title row still moves the window while the modal is open.
+    let (bar_x, bar_y) = runtime.find("window-titlebar").expect("the title row");
+    runtime.pointer_move(bar_x, bar_y);
+    runtime.pointer_down(bar_x, bar_y);
+    runtime.pointer_move(bar_x + 12.0, bar_y);
+    runtime.frame(1.0 / 60.0);
+    let drag = runtime.take_titlebar_action();
+    runtime.pointer_up(bar_x + 12.0, bar_y);
+    runtime.frame(1.0 / 60.0);
+    assert_eq!(drag, Some(rune::TitlebarAction::Drag), "the title row drags above the modal");
+    assert!(runtime.state.settings_is_open(), "dragging the title row does not dismiss the modal");
+
+    // The caption buttons stay live, do not drag and do not dismiss the modal.
+    click(&mut runtime, "window-caption-minimize");
+    assert_eq!(runtime.take_titlebar_action(), None, "a caption button is no_window_drag");
+    assert!(runtime.state.settings_is_open(), "a caption press does not dismiss the modal");
     click(&mut runtime, "window-caption-close");
     assert!(runtime.state.ui.close_requested, "the window control works above the modal");
+    assert!(runtime.state.settings_is_open(), "closing the window does not dismiss the modal");
 }
 
 #[test]
@@ -586,18 +619,36 @@ fn only_the_titlebar_drags_the_window() {
         }
         let elements = runtime.elements();
         let rect = |key: &str| element(&elements, key).rect;
+        let shell = rect("shell");
         let browser = rect("browser-pane");
+        assert!((shell[1] - TITLEBAR_HEIGHT).abs() < 0.5, "the shell starts below the title row: {shell:?}");
         assert!(
-            browser[1].abs() <= TITLEBAR_HEIGHT + 0.5,
-            "the sidebar content starts under the titlebar: {browser:?}"
+            (browser[1] - TITLEBAR_HEIGHT).abs() <= 0.5,
+            "the sidebar content starts under the titlebar with no sidebar-titlebar band: {browser:?}"
         );
         assert!((browser[1] + browser[3] - 760.0).abs() < 1.5, "the sidebar content reaches the bottom: {browser:?}");
         let toolbar = rect("toolbar");
+        let main = rect("main-pane");
+        assert!(
+            toolbar[1] >= TITLEBAR_HEIGHT - 0.5 && toolbar[1] - TITLEBAR_HEIGHT <= 8.5,
+            "the toolbar starts below the title row without an empty band: {toolbar:?}"
+        );
+        assert!(
+            main[1] >= TITLEBAR_HEIGHT - 0.5 && main[1] - TITLEBAR_HEIGHT <= 8.5,
+            "the main pane starts below the title row without an empty band: {main:?}"
+        );
         let rail = rect("toolbar-rail");
         let strip = rect("titlebar-strip");
-        assert!(has_key(&elements, "toolbar-drag-shield-leading"));
-        assert!(has_key(&elements, "toolbar-drag-shield-trailing"));
-        assert!(has_key(&elements, "titlebar-strip-drag-shield"));
+        assert!(has_key(&elements, "window-titlebar"));
+        assert!(has_key(&elements, "window-captions"));
+        assert!(has_key(&elements, "titlebar-strip"));
+        assert!(!has_key(&elements, "sidebar-titlebar"), "SplitView::titlebar(false) omits the sidebar band");
+        assert!(!has_key(&elements, "sidebar-titlebar-clear"));
+        assert!(!has_key(&elements, "rune-frame"));
+        assert!(!has_key(&elements, "rune-caption"));
+        assert!(!has_key(&elements, "toolbar-drag-shield-leading"));
+        assert!(!has_key(&elements, "toolbar-drag-shield-trailing"));
+        assert!(!has_key(&elements, "titlebar-strip-drag-shield"));
 
         // Linux defers a drag press until the pointer moves past its threshold;
         // move 12 pt after the press and read the emitted titlebar action.
@@ -612,19 +663,25 @@ fn only_the_titlebar_drags_the_window() {
             action
         };
 
-        // The title row is the only drag region.
+        // The title row is the only drag region; caption buttons are no_window_drag.
         assert_eq!(press(&mut runtime, 500.0, TITLEBAR_HEIGHT / 2.0), Some(TitlebarAction::Drag), "titlebar drags");
-        // The toolbar's blank middle (covered by the leading shield).
+        let minimize = rect("window-caption-minimize");
+        assert_eq!(
+            press(&mut runtime, minimize[0] + minimize[2] / 2.0, minimize[1] + minimize[3] / 2.0),
+            None,
+            "a caption button must not drag"
+        );
+        // The toolbar's blank middle is not a drag region.
         let blank = ((toolbar[0] + 40.0 + rail[0]) / 2.0, toolbar[1] + toolbar[3] / 2.0);
         assert!(blank.0 > toolbar[0] && blank.0 < rail[0]);
         assert_eq!(press(&mut runtime, blank.0, blank.1), None, "toolbar blank must not drag");
-        // The gap between two toolbar controls lives in the no-drag rail.
+        // The gap between two toolbar controls does not drag either.
         let save = rect("save-toolbar");
         let reading = rect("reading-settings-toolbar");
         let gap_x = (save[0] + save[2] + reading[0]) / 2.0;
         let gap_y = save[1] + save[3] / 2.0;
         assert_eq!(press(&mut runtime, gap_x, gap_y), None, "a toolbar gap must not drag");
-        // The strip above the main pane and the sidebar's top band must not drag.
+        // The strip above the main pane and the sidebar's top band do not drag.
         assert_eq!(press(&mut runtime, strip[0] + strip[2] / 2.0, strip[1] + strip[3] / 2.0), None, "strip");
         assert_eq!(press(&mut runtime, 150.0, TITLEBAR_HEIGHT + 8.0), None, "sidebar band");
         // A single tab's slot no longer drags the window either.

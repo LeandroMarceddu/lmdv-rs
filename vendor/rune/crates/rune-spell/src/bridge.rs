@@ -68,7 +68,7 @@ type Completion = Box<dyn FnOnce(Result<Vec<u8>, GuestError>)>;
 /// Defers dropping retired `wasm_bindgen::Closure` objects onto the next microtask so callbacks
 /// that synchronously dispose or replace their owner never free their own active JS->Wasm frame.
 fn defer_drop<T: 'static>(value: T) {
-    wasm_bindgen_futures::spawn_local(async move {
+    rune_core::web_promise::spawn_local(async move {
         drop(value);
     });
 }
@@ -688,6 +688,17 @@ pub(crate) fn load_dict_fallback(
         }
     }
     Ok(handle)
+}
+
+pub(crate) fn read_stamped_spell_url() -> Option<String> {
+    let window = web_sys::window()?;
+    let map = js_sys::Reflect::get(&window, &JsValue::from_str("__runeAssetUrls")).ok()?;
+    if !map.is_object() {
+        return None;
+    }
+    js_sys::Reflect::get(&map, &JsValue::from_str("spell.wasm"))
+        .ok()
+        .and_then(|v| v.as_string())
 }
 
 pub(crate) fn browser_preferred_languages() -> Vec<String> {

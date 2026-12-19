@@ -1,0 +1,792 @@
+//! Windows UI Automation [`Adapter`] lifecycle state machine (`Inactive` -> `Placeholder` ->
+//! `Active`), `WM_GETOBJECT` handling, idle deactivation, drop teardown, and [`QueuedEvents`].
+
+use std::fmt::{Debug, Formatter};
+use std::ptr;
+use std::sync::{Arc, atomic::Ordering};
+use std::time::Duration;
+
+use rune_core::com::{ComPtr, HResult};
+use rune_core::time::{Instant, now};
+use rune_win32::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    System::Variant::VARIANT,
+    UI::{
+        Accessibility::{
+            AutomationIdentifierType_Property, ControlType_Property_GUID, StructureChangeType,
+            UIA_EVENT_ID, UIA_PROPERTY_ID, UiaClientsAreListening, UiaDisconnectProvider,
+            UiaLookupId, UiaRaiseAutomationEvent, UiaRaiseAutomationPropertyChangedEvent,
+            UiaRaiseStructureChangedEvent, UiaReturnRawElementProvider, UiaRootObjectId,
+        },
+        WindowsAndMessaging::{IsWindow, OBJID_CLIENT},
+    },
+};
+
+use crate::{
+    A11yTree, ActionHandler, ActionRequest, ActivationHandler, BridgeChangeHandler,
+    NoopChangeHandler, Node, NodeId, Role, SharedA11yTree, TreeId, TreeInfo, TreeUpdate,
+    UpdateKind,
+};
+
+use super::changes::{
+    AdapterChangeHandler, UiaRaiseNotificationEventFn, focus_event, raise_notification_with,
+    resolve_uia_raise_notification_event,
+};
+use super::com::IRawElementProviderSimple;
+use super::context::{
+    ActionBatchHandler, ActionHandlerNoMut, ActionHandlerWrapper, Context, PartialScrollOffset,
+    ReactivateHandler, ScrollOffsetHandler, UiaRaiseGuard, WindowHandle, in_uia_raise,
+};
+use super::node::{PlatformNodeHandle, RUNTIME_ID_SIZE};
+use super::util::QueuedEvent;
+
+/// Shortened idle-deactivation grace for bare root-only `WM_GETOBJECT` probes (Windows Shell,
+/// Taskbar, Snap Assist, PowerToys) that never traversed children, hit-tested, inspected
+/// non-root nodes, or invoked actions/patterns.
+pub(crate) const PROBE_DEACTIVATE_GRACE: Duration = Duration::from_secs(2);
+
+const PLACEHOLDER_ROOT_ID: NodeId = NodeId(0);
+
+enum State {
+    Inactive {
+        hwnd: WindowHandle,
+        is_window_focused: bool,
+        action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
+    },
+    Placeholder {
+        context: Arc<Context>,
+        activated_at: Instant,
+    },
+    Active {
+        context: Arc<Context>,
+        activated_at: Instant,
+    },
+}
+
+impl Debug for State {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            State::Inactive {
+                hwnd,
+                is_window_focused,
+                action_handler: _,
+            } => f
+                .debug_struct("Inactive")
+                .field("hwnd", hwnd)
+                .field("is_window_focused", is_window_focused)
+                .field("action_handler", &"ActionHandler")
+                .finish(),
+            State::Placeholder { context, .. } => {
+                f.debug_tuple("Placeholder").field(context).finish()
+            }
+            State::Active { context, .. } => f.debug_tuple("Active").field(context).finish(),
+        }
+    }
+}
+
+/// Windows UI Automation provider adapter for a single Win32 `HWND`.
+#[derive(Debug)]
+pub struct Adapter {
+    state: State,
+    scroll_offset_handler: Option<ScrollOffsetHandler>,
+    action_batch_handler: Option<ActionBatchHandler>,
+    reactivate_handler: Option<ReactivateHandler>,
+}
+
+impl Adapter {
+    /// Query-silence duration before a traversed adapter without an active OS screen reader
+    /// (`SPI_GETSCREENREADER == FALSE`) enters `Dormant`.
+    pub const DORMANT_QUERY_SILENCE: Duration = Duration::from_secs(15);
+
+    /// Creates a new Windows platform adapter.
+    ///
+    /// Must be called before handling `WM_GETOBJECT` so UI Automation initializes ahead of any
+    /// nested `WM_GETOBJECT` query.
+    pub fn new(
+        hwnd: HWND,
+        is_window_focused: bool,
+        action_handler: impl 'static + ActionHandler + Send,
+    ) -> Self {
+        Self::with_wrapped_action_handler(
+            hwnd,
+            is_window_focused,
+            Arc::new(ActionHandlerWrapper::new(action_handler)),
+        )
+    }
+
+    pub(crate) fn with_wrapped_action_handler(
+        hwnd: HWND,
+        is_window_focused: bool,
+        action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
+    ) -> Self {
+        init_uia();
+
+        let state = State::Inactive {
+            hwnd: hwnd.into(),
+            is_window_focused,
+            action_handler,
+        };
+        Self {
+            state,
+            scroll_offset_handler: None,
+            action_batch_handler: None,
+            reactivate_handler: None,
+        }
+    }
+
+    /// Installs a per-axis scroll-offset handler for `IScrollProvider::SetScrollPercent` calls
+    /// carrying `UIA_ScrollPatternNoScroll` (`-1.0`) on one axis, so the host runtime leaves the
+    /// untouched axis at its live offset instead of writing back a stale snapshot coordinate.
+    pub fn with_scroll_offset_handler(
+        mut self,
+        handler: impl Fn(PartialScrollOffset) + Send + Sync + 'static,
+    ) -> Self {
+        self.scroll_offset_handler = Some(ScrollOffsetHandler::new(handler));
+        self
+    }
+
+    /// Installs a batch action handler for multi-action UIA calls (such as two-axis
+    /// `IScrollProvider::Scroll`) so all generated `ActionRequest`s are enqueued atomically
+    /// before waking the host thread.
+    pub fn with_action_batch_handler(
+        mut self,
+        handler: impl Fn(Vec<ActionRequest>) + Send + Sync + 'static,
+    ) -> Self {
+        self.action_batch_handler = Some(ActionBatchHandler::new(handler));
+        self
+    }
+
+    /// Installs a wake callback invoked when an external UIA query atomically flips a dormant
+    /// context back to active (`true -> false`) so the host publishes a fresh snapshot.
+    pub fn with_reactivate_handler(mut self, handler: impl Fn() + Send + Sync + 'static) -> Self {
+        self.reactivate_handler = Some(ReactivateHandler::new(handler));
+        self
+    }
+
+    /// Runs `f` inside the thread-local `IN_UIA_RAISE` guard so self-triggered re-entrant queries
+    /// during host `NotifyWinEvent` calls never renew query recency or wake a dormant context.
+    pub fn with_uia_raise_guard<R>(f: impl FnOnce() -> R) -> R {
+        let _guard = UiaRaiseGuard::enter();
+        f()
+    }
+
+    /// Returns whether this thread is currently inside [`Self::with_uia_raise_guard`].
+    #[inline]
+    pub fn in_uia_raise() -> bool { in_uia_raise() }
+
+    #[inline]
+    fn context(&self) -> Option<&Arc<Context>> {
+        match &self.state {
+            State::Inactive { .. } => None,
+            State::Placeholder { context, .. } | State::Active { context, .. } => Some(context),
+        }
+    }
+
+    /// Applies a tree update if the adapter is `Placeholder` or `Active`, returning any UIA
+    /// events to raise outside locks via [`QueuedEvents::raise`].
+    pub fn update_if_active(
+        &mut self,
+        update_factory: impl FnOnce() -> TreeUpdate,
+    ) -> Option<QueuedEvents> {
+        match &self.state {
+            State::Inactive { .. } => None,
+            State::Placeholder { context, activated_at } => {
+                if context.is_dormant() {
+                    return None;
+                }
+                let update = update_factory();
+                update.tree.as_ref()?;
+                let activated_at = *activated_at;
+                let is_window_focused = context.read_tree().is_host_focused();
+                let tree = A11yTree::new(update, is_window_focused);
+                context.with_write_tree_full(true, |t| {
+                    *t = tree;
+                    context.clear_pending_scroll_offsets();
+                    context.is_placeholder.store(false, Ordering::SeqCst);
+                });
+                let result = context
+                    .read_tree()
+                    .focus()
+                    .and_then(|node| focus_event(context, node.id()))
+                    .map(|ev| QueuedEvents(vec![ev]));
+                self.state = State::Active { context: Arc::clone(context), activated_at };
+                result
+            }
+            State::Active { context, .. } => {
+                if context.is_dormant() {
+                    return None;
+                }
+                let update = update_factory();
+                let full = update.tree.is_some() || update.kind == UpdateKind::Full;
+                let mut handler = AdapterChangeHandler::new(context);
+                context.with_write_tree_full(full, |tree| {
+                    tree.apply_update(update, &mut handler);
+                    context.clear_pending_scroll_offsets();
+                    handler.finish(tree);
+                });
+                Some(QueuedEvents(handler.queue))
+            }
+        }
+    }
+
+    /// Commits a full tree build directly onto the shared [`A11yTree`], binding `*shared` to
+    /// the live COM `Context`'s `SharedA11yTree` on `Placeholder -> Active`.
+    pub fn commit_shared_full(
+        &mut self,
+        shared: &mut SharedA11yTree,
+        apply_reset: &mut dyn FnMut(&mut A11yTree),
+        apply_diff: &mut dyn FnMut(&mut A11yTree, &mut dyn BridgeChangeHandler),
+    ) -> Option<QueuedEvents> {
+        match &self.state {
+            State::Inactive { .. } => {
+                apply_reset(&mut shared.write());
+                None
+            }
+            State::Placeholder { context, activated_at } => {
+                if context.is_dormant() {
+                    apply_reset(&mut shared.write());
+                    return None;
+                }
+                let activated_at = *activated_at;
+                *shared = context.tree.clone();
+                context.with_write_tree_full(true, |tree| {
+                    let is_window_focused = tree.is_host_focused();
+                    apply_reset(tree);
+                    tree.set_host_focused(is_window_focused);
+                    context.clear_pending_scroll_offsets();
+                    context.is_placeholder.store(false, Ordering::SeqCst);
+                });
+                let result = context
+                    .read_tree()
+                    .focus()
+                    .and_then(|node| focus_event(context, node.id()))
+                    .map(|ev| QueuedEvents(vec![ev]));
+                self.state = State::Active { context: Arc::clone(context), activated_at };
+                result
+            }
+            State::Active { context, .. } => {
+                if context.is_dormant() {
+                    apply_reset(&mut shared.write());
+                    return None;
+                }
+                if !context.tree.ptr_eq(shared) {
+                    *shared = context.tree.clone();
+                }
+                let mut handler = AdapterChangeHandler::new(context);
+                context.with_write_tree_full(true, |tree| {
+                    apply_diff(tree, &mut handler);
+                    context.clear_pending_scroll_offsets();
+                    handler.finish(tree);
+                });
+                Some(QueuedEvents(handler.queue))
+            }
+        }
+    }
+
+    /// Commits an incremental, scroll-only, or focus-only transaction directly onto `shared`.
+    /// Refuses to feed an incremental delta into a `Placeholder` COM context.
+    pub fn commit_shared_delta(
+        &mut self,
+        shared: &mut SharedA11yTree,
+        apply: &mut dyn FnMut(&mut A11yTree, &mut dyn BridgeChangeHandler),
+    ) -> Option<QueuedEvents> {
+        match &self.state {
+            State::Inactive { .. } | State::Placeholder { .. } => {
+                apply(&mut shared.write(), &mut NoopChangeHandler);
+                None
+            }
+            State::Active { context, .. } => {
+                if context.is_dormant() {
+                    apply(&mut shared.write(), &mut NoopChangeHandler);
+                    return None;
+                }
+                if !context.tree.ptr_eq(shared) {
+                    *shared = context.tree.clone();
+                }
+                let mut handler = AdapterChangeHandler::new(context);
+                {
+                    let mut tree = context.write_tree();
+                    apply(&mut tree, &mut handler);
+                    context.clear_pending_scroll_offsets();
+                    handler.finish(&tree);
+                }
+                Some(QueuedEvents(handler.queue))
+            }
+        }
+    }
+
+    /// Updates the tree state based on whether the host window holds keyboard focus.
+    pub fn update_window_focus_state(&mut self, is_focused: bool) -> Option<QueuedEvents> {
+        match &mut self.state {
+            State::Inactive {
+                is_window_focused, ..
+            } => {
+                *is_window_focused = is_focused;
+                None
+            }
+            State::Placeholder { context, .. } => {
+                context.write_tree().set_host_focused(is_focused);
+                None
+            }
+            State::Active { context, .. } => {
+                if context.is_dormant() {
+                    context.write_tree().set_host_focused(is_focused);
+                    return None;
+                }
+                let mut handler = AdapterChangeHandler::new(context);
+                let mut tree = context.write_tree();
+                tree.update_host_focus(is_focused, &mut handler);
+                handler.finish(&tree);
+                Some(QueuedEvents(handler.queue))
+            }
+        }
+    }
+
+    /// Handles `WM_GETOBJECT`, lazily activating the accessibility tree via `activation_handler`.
+    ///
+    /// Returns a deferred `Into<LRESULT>` so callers can release any borrow guarding `self`
+    /// before calling `UiaReturnRawElementProvider`, which may re-enter `WM_GETOBJECT`.
+    pub fn handle_wm_getobject<H: ActivationHandler + ?Sized>(
+        &mut self,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        activation_handler: &mut H,
+    ) -> Option<impl Into<LRESULT> + use<H>> {
+        let objid = normalize_objid(lparam);
+        if objid < 0 && objid != UiaRootObjectId && objid != OBJID_CLIENT {
+            return None;
+        }
+
+        let now = now();
+        let (hwnd, platform_node) = match &mut self.state {
+            State::Inactive {
+                hwnd,
+                is_window_focused,
+                action_handler,
+            } => match activation_handler.request_initial_tree() {
+                Some(initial_state) => {
+                    let hwnd = *hwnd;
+                    let tree = A11yTree::new(initial_state, *is_window_focused);
+                    let context = Context::new_with_all_handlers(
+                        hwnd,
+                        tree,
+                        Arc::clone(action_handler),
+                        self.scroll_offset_handler.clone(),
+                        self.action_batch_handler.clone(),
+                        self.reactivate_handler.clone(),
+                        false,
+                    );
+                    context.note_uia_query();
+                    let node_id = context.read_tree().root_id();
+                    let platform_node = context.get_or_create_platform_node(node_id).ok()?;
+                    self.state = State::Active {
+                        context,
+                        activated_at: now,
+                    };
+                    (hwnd, platform_node)
+                }
+                None => {
+                    let hwnd = *hwnd;
+                    let placeholder_update = TreeUpdate {
+                        nodes: vec![(PLACEHOLDER_ROOT_ID, Node::new(Role::Window))],
+                        tree: Some(TreeInfo::new(PLACEHOLDER_ROOT_ID)),
+                        tree_id: TreeId::ROOT,
+                        focus: PLACEHOLDER_ROOT_ID,
+                        kind: UpdateKind::Full,
+                    };
+                    let placeholder_tree = A11yTree::new(placeholder_update, *is_window_focused);
+                    let context = Context::new_with_all_handlers(
+                        hwnd,
+                        placeholder_tree,
+                        Arc::clone(action_handler),
+                        self.scroll_offset_handler.clone(),
+                        self.action_batch_handler.clone(),
+                        self.reactivate_handler.clone(),
+                        true,
+                    );
+                    context.note_uia_query();
+                    let platform_node = context.get_or_create_placeholder_root().ok()?;
+                    self.state = State::Placeholder {
+                        context,
+                        activated_at: now,
+                    };
+                    (hwnd, platform_node)
+                }
+            },
+            State::Placeholder { context, activated_at }
+            | State::Active { context, activated_at } => {
+                let woke = context.note_uia_query();
+                if !in_uia_raise() && !context.is_dormant() {
+                    *activated_at = now;
+                }
+                if woke && self.reactivate_handler.is_none() {
+                    let _ = activation_handler.request_initial_tree();
+                }
+                let node = if context.is_placeholder.load(Ordering::SeqCst) {
+                    context.get_or_create_placeholder_root().ok()?
+                } else {
+                    let node_id = context.read_tree().root_id();
+                    context.get_or_create_platform_node(node_id).ok()?
+                };
+                (context.hwnd, node)
+            }
+        };
+        let el = platform_node.into_simple();
+        Some(WmGetObjectResult {
+            hwnd,
+            wparam,
+            lparam,
+            el,
+        })
+    }
+
+    /// Returns whether this adapter currently holds a `Placeholder` or `Active` UIA tree context.
+    pub fn is_active(&self) -> bool {
+        !matches!(self.state, State::Inactive { .. })
+    }
+
+    /// Returns whether this adapter is waiting for a full initial tree (`State::Placeholder`).
+    pub fn is_placeholder(&self) -> bool {
+        matches!(self.state, State::Placeholder { .. })
+    }
+
+    /// Returns whether a UIA client has traversed children, hit-tested, inspected non-root nodes,
+    /// or invoked actions/patterns on the active UIA context.
+    pub fn has_tree_traversed(&self) -> bool {
+        self.context().is_some_and(|c| c.has_tree_traversed())
+    }
+
+    /// Returns whether the live UIA context is in query-silence dormancy (`Dormant`).
+    pub fn is_dormant(&self) -> bool {
+        self.context().is_some_and(|c| c.is_dormant())
+    }
+
+    /// Elapsed monotonic time since the most recent external UIA query on this adapter's context.
+    pub fn last_uia_query_elapsed(&self) -> Option<Duration> {
+        self.context()?.last_uia_query_elapsed()
+    }
+
+    /// Deterministic seam returning elapsed time since the most recent external UIA query at `at`.
+    #[doc(hidden)]
+    pub fn last_uia_query_elapsed_at(&self, at: Instant) -> Option<Duration> {
+        self.context()?.last_uia_query_elapsed_at(at)
+    }
+
+    /// Wakes a dormant context without invoking `reactivate_handler`; returns `true` if woken.
+    pub fn wake_from_dormant(&self) -> bool {
+        self.context().is_some_and(|c| c.wake_from_dormant())
+    }
+
+    /// Checks dormancy eligibility at `now` and invokes `commit` with an atomic latch closure so
+    /// the host can hold its inbox lock while flipping `dormant = true`. Returns `Ok(true)` on
+    /// transition, `Ok(false)` when ineligible, or `Err(remaining)` to re-arm after recent queries.
+    pub fn try_enter_dormant_at(
+        &self,
+        now: Instant,
+        screen_reader_active: bool,
+        min_silence: Duration,
+        commit: impl FnOnce(&mut dyn FnMut() -> bool),
+    ) -> Result<bool, Duration> {
+        match &self.state {
+            State::Placeholder { context, activated_at }
+            | State::Active { context, activated_at } => {
+                context.try_enter_dormant_at(now, *activated_at, screen_reader_active, min_silence, commit)
+            }
+            State::Inactive { .. } => Ok(false),
+        }
+    }
+
+    /// Deterministic test seam marking the active UIA context as traversed without requiring a
+    /// real Win32 `HWND` for `UiaReturnRawElementProvider`.
+    #[doc(hidden)]
+    pub fn mark_tree_traversed_for_test(&self) {
+        if let Some(c) = self.context() {
+            c.mark_tree_traversed();
+        }
+    }
+
+    /// Deterministic test seam recording an incoming UIA query on the active context.
+    #[doc(hidden)]
+    pub fn note_uia_query_for_test(&self) -> bool {
+        self.context().is_some_and(|c| c.note_uia_query())
+    }
+
+    /// Deterministic test seam simulating an external COM action on the active context.
+    #[doc(hidden)]
+    pub fn submit_action_for_test(&self, request: ActionRequest) -> bool {
+        self.context().is_some_and(|c| c.submit_action_for_test(request))
+    }
+
+    /// Returns the number of cached COM `PlatformNode`s currently held by this adapter.
+    #[doc(hidden)]
+    pub fn cached_platform_node_count(&self) -> usize {
+        self.context().map_or(0, |c| c.platform_node_count())
+    }
+
+    /// Resets to `Inactive` when idle with no live UIA clients or external COM references,
+    /// returning a deferred closure that calls `UiaDisconnectProvider` outside all locks.
+    pub fn try_deactivate_idle(&mut self, min_idle: Duration) -> Option<impl FnOnce() + use<>> {
+        let nodes = self.take_idle_nodes(now(), min_idle, || {
+            // SAFETY: queries UI Automation's process-wide client-listener flag; takes no arguments.
+            unsafe { UiaClientsAreListening() != 0 }
+        })?;
+        Some(move || {
+            for node in nodes {
+                disconnect_platform_node(node);
+            }
+        })
+    }
+
+    /// Deterministic seam for headless tests (avoids wall-clock sleeps and host UIA client state).
+    #[doc(hidden)]
+    pub fn try_deactivate_idle_at(
+        &mut self,
+        now: Instant,
+        min_idle: Duration,
+        clients_listening: bool,
+    ) -> Option<impl FnOnce() + use<>> {
+        let nodes = self.take_idle_nodes(now, min_idle, || clients_listening)?;
+        Some(move || {
+            for node in nodes {
+                disconnect_platform_node(node);
+            }
+        })
+    }
+
+    fn take_idle_nodes(
+        &mut self,
+        now: Instant,
+        min_idle: Duration,
+        clients_listening: impl FnOnce() -> bool,
+    ) -> Option<Vec<PlatformNodeHandle>> {
+        let (State::Placeholder {
+            context,
+            activated_at,
+        }
+        | State::Active {
+            context,
+            activated_at,
+        }) = &self.state
+        else {
+            return None;
+        };
+        let elapsed = now.saturating_duration_since(*activated_at);
+        let nodes = if !context.has_tree_traversed() {
+            if elapsed < min_idle.min(PROBE_DEACTIVATE_GRACE) {
+                return None;
+            }
+            match context.try_take_if_unreferenced_when(false) {
+                Some(nodes) => nodes,
+                None => {
+                    // Abort unless a concurrent AT traversal flipped `tree_traversed` to `true`
+                    // before disconnect committed; if it did, fall through to the full `min_idle`
+                    // + `UiaClientsAreListening()` path.
+                    if !context.has_tree_traversed() || elapsed < min_idle || clients_listening() {
+                        return None;
+                    }
+                    context.try_take_if_unreferenced()?
+                }
+            }
+        } else {
+            if elapsed < min_idle || clients_listening() {
+                return None;
+            }
+            context.try_take_if_unreferenced()?
+        };
+        let hwnd = context.hwnd;
+        let is_window_focused = context.read_tree().is_host_focused();
+        let action_handler = Arc::clone(&context.action_handler);
+        self.state = State::Inactive {
+            hwnd,
+            is_window_focused,
+            action_handler,
+        };
+        Some(nodes)
+    }
+}
+
+fn disconnect_platform_node(node: PlatformNodeHandle) {
+    let _guard = UiaRaiseGuard::enter();
+    let el = node.into_simple();
+    // SAFETY: `el` is a live COM `IRawElementProviderSimple` backed by `PlatformNodeCom`, and no
+    // `Context` mutex or tree lock is held while UI Automation disconnects it.
+    let _ = unsafe { UiaDisconnectProvider(el.as_raw()) };
+}
+
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        let _guard = UiaRaiseGuard::enter();
+        let (State::Placeholder { context, .. } | State::Active { context, .. }) = &self.state
+        else {
+            return;
+        };
+        // Atomically quiesce the cache under its mutex so no concurrent MTA thread can insert
+        // a new `PlatformNode` or placeholder root after teardown drains it.
+        let providers = context.disconnect_and_take_all_providers();
+        // SAFETY: `IsWindow` accepts any handle; `UiaReturnRawElementProvider` with a null
+        // provider is only called while the HWND is still live, on the window's owning thread,
+        // with no adapter, context, or tree lock held.
+        unsafe {
+            if IsWindow(context.hwnd.0) != 0 {
+                let _ = UiaReturnRawElementProvider(context.hwnd.0, 0, 0, ptr::null_mut());
+            }
+        }
+        for node in providers {
+            disconnect_platform_node(node);
+        }
+    }
+}
+
+pub(crate) fn init_uia() {
+    // SAFETY: `UiaLookupId` cheaply initializes UI Automation before any `WM_GETOBJECT` arrives.
+    unsafe {
+        UiaLookupId(
+            AutomationIdentifierType_Property,
+            &ControlType_Property_GUID,
+        )
+    };
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn normalize_objid(lparam: LPARAM) -> i32 {
+    (lparam & 0xFFFF_FFFF) as _
+}
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn normalize_objid(lparam: LPARAM) -> i32 {
+    lparam as _
+}
+
+struct WmGetObjectResult {
+    hwnd: WindowHandle,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    el: ComPtr<IRawElementProviderSimple>,
+}
+
+impl From<WmGetObjectResult> for LRESULT {
+    fn from(this: WmGetObjectResult) -> Self {
+        // SAFETY: `this.hwnd` is the window receiving `WM_GETOBJECT` and `this.el` is a live COM
+        // `IRawElementProviderSimple` backed by `PlatformNodeCom`.
+        unsafe {
+            UiaReturnRawElementProvider(this.hwnd.0, this.wparam, this.lparam, this.el.as_raw())
+        }
+    }
+}
+
+/// UI Automation events generated by a tree update.
+#[must_use = "events must be explicitly raised"]
+pub struct QueuedEvents(Vec<QueuedEvent>);
+
+impl QueuedEvents {
+    #[cfg(test)]
+    pub(crate) fn from_events(events: Vec<QueuedEvent>) -> Self {
+        Self(events)
+    }
+
+    /// Raises all queued events synchronously on the window's owning thread outside locks.
+    ///
+    /// Non-fatal `HRESULT` failures (such as a closing `HWND`, removed node, or
+    /// `RPC_E_DISCONNECTED`) are discarded so one failing event never panics across `WndProc`
+    /// or drops subsequent events in the batch.
+    pub fn raise(self) {
+        self.raise_with(
+            |element, event_id| {
+                // SAFETY: `element` is a live `IRawElementProviderSimple`.
+                HResult(unsafe { UiaRaiseAutomationEvent(element.as_raw(), event_id) })
+            },
+            |element, property_id, old_value, new_value| {
+                // SAFETY: `element` is a live `IRawElementProviderSimple` and both `Variant`s
+                // remain owned and cleared on drop after the synchronous call borrows them.
+                HResult(unsafe {
+                    UiaRaiseAutomationPropertyChangedEvent(
+                        element.as_raw(),
+                        property_id,
+                        old_value,
+                        new_value,
+                    )
+                })
+            },
+            resolve_uia_raise_notification_event(),
+            |element, change_type, mut runtime_id| {
+                let (id_ptr, id_len) = match &mut runtime_id {
+                    Some(ids) => (ids.as_mut_ptr(), ids.len() as i32),
+                    None => (ptr::null_mut(), 0),
+                };
+                // SAFETY: `element` is a live `IRawElementProviderSimple`; `id_ptr` is null with
+                // `id_len == 0` or points to `id_len` valid `i32`s for this synchronous FFI call.
+                HResult(unsafe {
+                    UiaRaiseStructureChangedEvent(element.as_raw(), change_type, id_ptr, id_len)
+                })
+            },
+        );
+    }
+
+    pub(crate) fn raise_with(
+        self,
+        mut raise_event: impl FnMut(&ComPtr<IRawElementProviderSimple>, UIA_EVENT_ID) -> HResult,
+        mut raise_property_changed: impl FnMut(
+            &ComPtr<IRawElementProviderSimple>,
+            UIA_PROPERTY_ID,
+            VARIANT,
+            VARIANT,
+        ) -> HResult,
+        raise_notification: Option<UiaRaiseNotificationEventFn>,
+        mut raise_structure_changed: impl FnMut(
+            &ComPtr<IRawElementProviderSimple>,
+            StructureChangeType,
+            Option<[i32; RUNTIME_ID_SIZE]>,
+        ) -> HResult,
+    ) {
+        let _guard = UiaRaiseGuard::enter();
+        for event in self.0 {
+            match event {
+                QueuedEvent::Simple { element, event_id } => {
+                    let _ = raise_event(&element, event_id);
+                }
+                QueuedEvent::PropertyChanged {
+                    element,
+                    property_id,
+                    old_value,
+                    new_value,
+                } => {
+                    let _ = raise_property_changed(
+                        &element,
+                        property_id,
+                        *old_value.as_raw(),
+                        *new_value.as_raw(),
+                    );
+                }
+                QueuedEvent::Notification {
+                    element,
+                    kind,
+                    processing,
+                    display_string,
+                    activity_id,
+                } => {
+                    raise_notification_with(
+                        &element,
+                        kind,
+                        processing,
+                        &display_string,
+                        &activity_id,
+                        raise_notification,
+                        |el, event_id| raise_event(el, event_id).ok(),
+                    )
+                    .ok();
+                }
+                QueuedEvent::StructureChanged {
+                    element,
+                    change_type,
+                    runtime_id,
+                } => match raise_structure_changed(&element, change_type, runtime_id).ok() {
+                    Ok(()) | Err(_) => {}
+                },
+            }
+        }
+    }
+}
+
+// SAFETY: `QueuedEvents` only holds free-threaded UIA provider COM interfaces (`PlatformNodeCom`)
+// and owned `Variant`/`BStr` values, safe to move across threads before `raise`.
+unsafe impl Send for QueuedEvents {}

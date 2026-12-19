@@ -55,17 +55,17 @@ impl From<FrameSummary> for EmbedFrame {
 }
 
 pub(crate) struct PreparedEmbedFrame {
-    frame: wgpu::SurfaceTexture,
-    target: wgpu::TextureView,
-    encoder: wgpu::CommandEncoder,
+    frame: rune_gpu::SurfaceTexture,
+    target: rune_gpu::TextureView,
+    encoder: rune_gpu::CommandEncoder,
     size: (u32, u32),
-    format: wgpu::TextureFormat,
+    format: rune_gpu::TextureFormat,
     capture: Option<crate::frame::capture::GpuCaptureBatch>,
 }
 
 struct AttachedSurface {
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
+    surface: rune_gpu::Surface<'static>,
+    config: rune_gpu::SurfaceConfiguration,
     pending_resize_px: Option<(u32, u32)>,
     #[cfg(target_vendor = "apple")]
     copy_src: crate::window::MetalCopySrc,
@@ -102,7 +102,7 @@ impl LayerHostCore {
     #[allow(clippy::too_many_arguments)]
     fn configure_embed_surface(
         gpu: &Gpu,
-        surface: &wgpu::Surface<'static>,
+        surface: &rune_gpu::Surface<'static>,
         viewport: (f32, f32),
         scale: f32,
         requested_srgb_blend: bool,
@@ -112,7 +112,7 @@ impl LayerHostCore {
         transparent: bool,
         frame_latency: Option<u32>,
         unsupported_msg: &'static str,
-    ) -> Result<(wgpu::SurfaceConfiguration, embed_frame::EmbedViewport, bool), EmbedError> {
+    ) -> Result<(rune_gpu::SurfaceConfiguration, embed_frame::EmbedViewport, bool), EmbedError> {
         let vp = embed_frame::sanitize_embed_viewport(viewport, scale, gpu.device.limits().max_texture_dimension_2d);
         let resolved_latency = crate::window::frame_latency(frame_latency);
         let (mut config, _) = crate::window::surface_config_with_latency(
@@ -138,9 +138,9 @@ impl LayerHostCore {
     #[allow(clippy::too_many_arguments)]
     fn finish_from_configured(
         gpu: Arc<Gpu>,
-        surface: wgpu::Surface<'static>,
+        surface: rune_gpu::Surface<'static>,
         #[cfg(target_vendor = "apple")] layer: *mut std::ffi::c_void,
-        config: wgpu::SurfaceConfiguration,
+        config: rune_gpu::SurfaceConfiguration,
         vp: embed_frame::EmbedViewport,
         srgb_blend: bool,
         wide_color: bool,
@@ -190,7 +190,7 @@ impl LayerHostCore {
     #[allow(clippy::too_many_arguments)]
     fn from_gpu_and_surface(
         gpu: Arc<Gpu>,
-        surface: wgpu::Surface<'static>,
+        surface: rune_gpu::Surface<'static>,
         #[cfg(target_vendor = "apple")] layer: *mut std::ffi::c_void,
         viewport: (f32, f32),
         scale: f32,
@@ -234,7 +234,7 @@ impl LayerHostCore {
         let Some(attached) = &self.surface else { return };
         if crate::window::is_wide_color_config(&attached.config)
             && (self.wide_color_blend == crate::WideColorBlend::Linear
-                || attached.config.color_space == wgpu::SurfaceColorSpace::ExtendedSrgbLinear)
+                || attached.config.color_space == rune_gpu::SurfaceColorSpace::ExtendedSrgbLinear)
         {
             rt.set_srgb_blend(false);
         }
@@ -261,7 +261,7 @@ impl LayerHostCore {
     fn attach_surface(
         &mut self,
         rt: &mut RuntimeCore,
-        surface: wgpu::Surface<'static>,
+        surface: rune_gpu::Surface<'static>,
         #[cfg(target_vendor = "apple")] layer: *mut std::ffi::c_void,
         viewport: (f32, f32),
         scale: f32,
@@ -357,7 +357,7 @@ impl LayerHostCore {
 
     /// Acquires the next drawable, reconfiguring and retrying once on `Outdated`/`Lost`
     /// (recovering a lost shared Metal GPU on Apple).
-    fn acquire(&mut self, rt: &mut RuntimeCore, on_release_gpu: &mut dyn FnMut()) -> Acquire<wgpu::SurfaceTexture> {
+    fn acquire(&mut self, rt: &mut RuntimeCore, on_release_gpu: &mut dyn FnMut()) -> Acquire<rune_gpu::SurfaceTexture> {
         let Some(attached) = &self.surface else { return Acquire::Missed(Missed::Unconfigured); };
         if attached.config.width == 0 || attached.config.height == 0 { return Acquire::Missed(Missed::Occluded); }
         if self.recover_if_lost(rt, None, "before acquire", on_release_gpu) == Some(false) { return Acquire::Missed(Missed::Unconfigured); }
@@ -366,8 +366,8 @@ impl LayerHostCore {
         loop {
             let current = self.surface.as_ref().expect("surface").surface.get_current_texture();
             match current {
-                wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => return Acquire::Ready(f),
-                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                rune_gpu::CurrentSurfaceTexture::Success(f) | rune_gpu::CurrentSurfaceTexture::Suboptimal(f) => return Acquire::Ready(f),
+                rune_gpu::CurrentSurfaceTexture::Outdated | rune_gpu::CurrentSurfaceTexture::Lost => {
                     self.damage.reset();
                     let configured = match self.recover_if_lost(rt, None, "during acquire", on_release_gpu) {
                         Some(ok) => ok,
@@ -417,10 +417,10 @@ impl LayerHostCore {
         self.recover_if_lost(rt, None, "during reblend", on_release_gpu).unwrap_or(false)
     }
 
-    fn prepare_draw(&mut self, rt: &mut RuntimeCore, frame: wgpu::SurfaceTexture, has_compositor: bool) -> PreparedEmbedFrame {
+    fn prepare_draw(&mut self, rt: &mut RuntimeCore, frame: rune_gpu::SurfaceTexture, has_compositor: bool) -> PreparedEmbedFrame {
         let attached = self.surface.as_ref().expect("surface attached when drawable was acquired");
         let target_format = crate::window::blend_target(attached.config.format, rt.srgb_blend());
-        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+        let target = frame.texture.create_view(&rune_gpu::TextureViewDescriptor {
             format: (target_format != attached.config.format).then_some(target_format),
             ..Default::default()
         });
@@ -509,7 +509,7 @@ impl<S: 'static> LayerHost<S> {
     }
 
     pub(crate) fn set_boxed_compositor(&mut self, compositor: Box<dyn Compositor<S>>) {
-        crate::gpu::register_metal_wgsl_compiler();
+        crate::gpu::register_wgsl_compiler();
         self.rt.track_marks = true;
         self.compositor = Some(compositor);
     }
@@ -560,12 +560,6 @@ impl<S: 'static> LayerHost<S> {
         self.frame_capture.receive_core(self.rt.core_mut())
     }
 
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-    pub(crate) fn cancel_frame_captures(&mut self, error: crate::CaptureError) {
-        let (rt, mut app) = self.rt.split_mut();
-        rt.cancel_frame_captures(&mut app, error);
-    }
-
     pub fn runtime(&self) -> &Runtime<S> {
         &self.rt
     }
@@ -598,6 +592,10 @@ impl<S: 'static> LayerHost<S> {
     /// (`UIApplicationDidReceiveMemoryWarningNotification` on iOS). Never acquires a swapchain
     /// drawable or blocks on the GPU.
     pub fn trim_memory(&mut self, all: bool) {
+        let comp_dropped = self
+            .compositor
+            .as_mut()
+            .is_some_and(|c| c.trim_caches(crate::compose::CacheTrim::Rest { all }));
         let rt = self.rt.core_mut();
         if all {
             rt.drop_images();
@@ -610,14 +608,14 @@ impl<S: 'static> LayerHost<S> {
         let released_damage = self.core.renderer.give_back(all, &mut rt.text.atlas.resident_caches, &rt.images);
         if all {
             self.core.damage.reset();
-            rune_gpu::health::poll(&self.core.gpu.device, wgpu::PollType::Poll).ok();
+            rune_gpu::health::poll(&self.core.gpu.device, rune_gpu::PollType::Poll).ok();
             self.core.renderer.trim_uploads();
-        } else if released_damage {
-            rune_gpu::health::poll(&self.core.gpu.device, wgpu::PollType::Poll).ok();
+        } else if released_damage || comp_dropped {
+            rune_gpu::health::poll(&self.core.gpu.device, rune_gpu::PollType::Poll).ok();
         }
     }
 
-    fn frame_inner(&mut self, target: Option<Instant>) -> EmbedFrame {
+    fn frame_inner(&mut self, target: Option<Instant>) -> FrameSummary {
         #[cfg(target_os = "ios")]
         {
             let cached = crate::platform::text_scale::cached();
@@ -633,21 +631,22 @@ impl<S: 'static> LayerHost<S> {
         }
         _ = self.receive_clipboard();
         _ = self.receive_frame_captures();
-        let out: EmbedFrame = embed_frame::run_embed_frame_at(self, target).into();
+        let out = embed_frame::run_embed_frame_at(self, target);
         self.flush_clipboard();
         out
     }
 
     /// Steps animations and layout to `Instant::now()` and presents one frame, following the
     /// shared `frame::host_step` order. Returns `drew: false` when suspended or detached.
-    pub fn frame(&mut self) -> EmbedFrame { self.frame_inner(None) }
+    pub fn frame(&mut self) -> EmbedFrame { self.frame_inner(None).into() }
 
     /// Steps animations to display-link target `at` (`CADisplayLink.targetTimestamp`) and presents.
-    pub fn frame_at(&mut self, at: Instant) -> EmbedFrame { self.frame_inner(Some(at)) }
+    pub fn frame_at(&mut self, at: Instant) -> EmbedFrame { self.frame_inner(Some(at)).into() }
+
 }
 
 impl<S: 'static> EmbedSurface for LayerHost<S> {
-    type Drawable = wgpu::SurfaceTexture;
+    type Drawable = rune_gpu::SurfaceTexture;
     type Prepared = PreparedEmbedFrame;
 
     fn suspended(&self) -> bool {
@@ -656,7 +655,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     }
     #[cfg(target_vendor = "apple")]
     fn steps_before_acquire(&self) -> bool {
-        self.core.gpu.backend() == wgpu::Backend::Metal && !self.core.gpu.is_lost()
+        self.core.gpu.backend() == rune_gpu::Backend::Metal && !self.core.gpu.is_lost()
     }
     fn scope_frame_stages(&mut self) -> crate::frame::stage::StageScopeGuard {
         let seq = (!self.suspended() && self.observability.wants_stages()).then(|| {
@@ -677,7 +676,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
         let comp = &mut self.compositor;
         self.core.reblend(self.rt.core_mut(), &mut || if let Some(c) = comp.as_mut() { c.release_gpu(); })
     }
-    fn acquire(&mut self) -> Acquire<wgpu::SurfaceTexture> {
+    fn acquire(&mut self) -> Acquire<rune_gpu::SurfaceTexture> {
         let comp = &mut self.compositor;
         self.core.acquire(self.rt.core_mut(), &mut || if let Some(c) = comp.as_mut() { c.release_gpu(); })
     }
@@ -707,7 +706,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     }
     #[cfg(target_vendor = "apple")]
     fn settle_copy_src(&mut self) { apple::settle_embed_copy_src(self.core.surface.as_mut().map(|a| (&a.config, &mut a.copy_src)), &self.rt.core().instances, self.compositor.is_some(), self.core.had_pending_captures); }
-    fn prepare(&mut self, drawable: wgpu::SurfaceTexture) -> PreparedEmbedFrame {
+    fn prepare(&mut self, drawable: rune_gpu::SurfaceTexture) -> PreparedEmbedFrame {
         #[cfg(target_vendor = "apple")]
         { self.core.had_pending_captures = self.rt.core().has_pending_frame_captures(); }
         self.core.prepare_draw(self.rt.core_mut(), drawable, self.compositor.is_some())
@@ -729,7 +728,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
         };
         let captures = self.rt.core_mut().take_frame_captures();
         if !captures.is_empty() {
-            let can_copy = self.core.surface.as_ref().is_some_and(|a| a.config.usage.contains(wgpu::TextureUsages::COPY_SRC));
+            let can_copy = self.core.surface.as_ref().is_some_and(|a| a.config.usage.contains(rune_gpu::TextureUsages::COPY_SRC));
             let scale = self.rt.core().env.scale;
             let srgb_blend = self.rt.core().srgb_blend();
             prepared.capture = crate::frame::capture::encode_gpu_captures(
@@ -772,13 +771,17 @@ use options::select_embed_alpha_mode;
 mod apple;
 #[cfg(target_vendor = "apple")]
 pub use apple::prewarm;
+#[cfg(target_os = "ios")]
+mod erased;
+#[cfg(target_os = "ios")]
+pub(crate) use erased::ErasedLayerHost;
 
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
 pub(crate) use android::create_android_surface;
 
-#[cfg(desktop_embed)]
+#[cfg(all(not(target_arch = "wasm32"), any(target_os = "windows", all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))))]
 mod desktop;
 
 #[cfg(all(test, target_os = "macos"))]

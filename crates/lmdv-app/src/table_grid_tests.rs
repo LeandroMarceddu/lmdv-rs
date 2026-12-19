@@ -1004,7 +1004,7 @@ fn the_scene_draws_grid_roles_indices_and_the_edited_cell_committed_back() {
     let focused = elements.iter().find(|element| element.focused).map(|element| element.role);
     assert_eq!(focused, Some("textbox"));
 
-    let tree = runtime.accessibility_json();
+    let tree = crate::test_support::a11y_json(&runtime);
     let grid_node = a11y_role(&tree, "grid").expect("grid in the a11y tree");
     assert_eq!(grid_node.get("rowCount").and_then(|value| value.as_u64()), Some(4));
     assert_eq!(grid_node.get("columnCount").and_then(|value| value.as_u64()), Some(3));
@@ -1102,7 +1102,7 @@ fn the_grid_toolbar_exposes_every_structure_action_with_labels_help_and_disabled
             assert_eq!(button.disabled, disabled, "{key} disabled at the header cell (0,0)");
         }
 
-        let tree = runtime.accessibility_json();
+        let tree = crate::test_support::a11y_json(&runtime);
         let toolbar_node = a11y(&tree, TABLE_GRID_STRUCTURE).expect("toolbar in a11y tree");
         assert_eq!(toolbar_node.get("role").and_then(|value| value.as_str()), Some("toolbar"));
         assert_eq!(toolbar_node.get("description").and_then(|value| value.as_str()), Some(hint));

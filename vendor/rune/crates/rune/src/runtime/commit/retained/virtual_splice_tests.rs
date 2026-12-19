@@ -122,7 +122,7 @@ fn byte_x<S: 'static>(rt: &Runtime<S>, key: &str, byte: usize) -> f32 {
     if byte == 0 { return left + 0.5; }
     let scale = rt.core().env.scale;
     let flow = n.text_layout().expect("laid-out text").view();
-    left + flow.range_boxes(0, byte, true).into_iter().map(|(bb, _)| bb.x1 as f32 / scale).fold(0.0f32, f32::max)
+    left + flow.range_boxes(0, byte, true).into_iter().map(|(bb, _)| bb.x1 / scale).fold(0.0f32, f32::max)
 }
 
 fn drag_select_pair<S: 'static>(rt_iso: &mut Runtime<S>, rt_full: &mut Runtime<S>, key: &str, from: usize, to: usize) {
@@ -137,7 +137,7 @@ fn drag_select_pair<S: 'static>(rt_iso: &mut Runtime<S>, rt_full: &mut Runtime<S
     }
 }
 
-fn find_json_key<'a>(val: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_json_key<'a>(val: &'a rune_json::Value, key: &str) -> Option<&'a rune_json::Value> {
     if val.get("key").and_then(|k| k.as_str()) == Some(key) { return Some(val); }
     val.get("children").and_then(|c| c.as_array()).and_then(|a| a.iter().find_map(|c| find_json_key(c, key)))
 }
@@ -291,6 +291,7 @@ fn virtual_rows_cols_grid_and_virtualize_splice_equivalence() {
 // 2. Splice -> Scroll `Remount` (`LayoutBoundary`) -> Splice round-trip on 1,000 `virtual_rows`.
 #[test]
 fn splice_remount_layout_boundary_splice_round_trip() {
+    let _verify = crate::memo::verify::guard_region_verify(crate::memo::MemoVerifyMode::WARN);
     struct State { tag: u32, count: usize, region: RetainedRegion, root_views: Arc<AtomicUsize> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         s.root_views.fetch_add(1, Ordering::Relaxed);

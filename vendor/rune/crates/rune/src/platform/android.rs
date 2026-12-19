@@ -25,6 +25,8 @@ mod bridge_tests;
 pub(crate) mod credentials_jni;
 #[cfg(test)]
 mod capture_exclusion_tests;
+#[cfg(test)]
+mod color_scheme_tests;
 pub(crate) mod commit_content;
 #[cfg(test)]
 mod commit_content_tests;
@@ -37,12 +39,22 @@ mod document;
 pub(crate) mod editor;
 #[cfg(test)]
 mod editor_tests;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "android/host/first_frame.rs"]
+mod host_first_frame;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "android/host/ime.rs"]
+mod host_ime;
+#[cfg(test)]
+mod first_frame_tests;
 #[cfg(test)]
 mod frame_hooks_tests;
 pub(crate) mod haptics;
 #[cfg(target_os = "android")]
 mod host;
 pub(crate) mod ime_window;
+#[cfg(test)]
+mod ime_sync_tests;
 #[cfg(test)]
 mod ime_window_tests;
 pub(crate) mod input;
@@ -94,13 +106,55 @@ pub(crate) mod surface;
 pub(crate) mod touch;
 #[cfg(test)]
 mod touch_tests;
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod widget;
+#[cfg(test)]
+mod widget_tests;
 
 #[cfg(target_os = "android")]
 pub(crate) use bridge::open_url;
 #[cfg(target_os = "android")]
 pub use dirs::{cache_dir, files_dir, set_app_dirs, set_cache_dir, set_files_dir};
 #[cfg(target_os = "android")]
+pub use widget::{notify_widget_view_data_changed, request_widget_update};
+#[cfg(target_os = "android")]
 #[doc(hidden)]
 pub use host::jni_on_load;
 #[cfg(target_os = "android")]
+#[allow(unused_imports)]
 pub(crate) use host::{notify_opened, run, run_windows};
+
+/// Publishes companion Android clipboard/credential hooks and the Android callbacks in
+/// `platform::target_hooks`.
+///
+/// Companion tables are published strictly before `TargetHostHooks` so no reader observes
+/// `TargetHostHooks` while Android clipboard or credential hooks remain empty.
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+pub(crate) fn ensure_target_host_hooks() {
+    rune_transfer::clipboard::android::register_hooks(
+        rune_transfer::clipboard::android::AndroidClipboardHooks {
+            available: bridge::clipboard_available,
+            write_text: bridge::clipboard_write_text,
+            write_image: bridge::clipboard_write_image,
+            write_html: bridge::clipboard_write_html,
+            read_text: bridge::clipboard_read_text,
+            read_content: bridge::clipboard_read_content,
+            revision: bridge::clipboard_revision,
+            clear: bridge::clipboard_clear,
+        },
+    );
+    #[cfg(feature = "desktop-shell")]
+    crate::credentials::android::register_hooks(crate::credentials::android::AndroidCredHooks {
+        get: credentials_jni::get,
+        set: credentials_jni::set,
+        delete: credentials_jni::delete,
+        delete_prefix: credentials_jni::delete_prefix,
+        list: credentials_jni::list,
+    });
+    crate::platform::target_hooks::register(crate::platform::target_hooks::TargetHostHooks {
+        android_run_windows: host::run_windows,
+        android_notify_opened: host::notify_opened,
+        android_open_url: open_url,
+    });
+}

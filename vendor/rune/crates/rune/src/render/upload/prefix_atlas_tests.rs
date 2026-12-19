@@ -457,9 +457,9 @@ fn disjoint_fade_fold_matches_isolated_layer_render_parity() {
 
     // On unquantized Rgba16Float targets, verify algebraic parity across the entire fade ramp.
     let render_f16 = |stream: &[Instance]| -> Vec<u8> {
-        let mut r = Renderer::new(device, wgpu::TextureFormat::Rgba16Float);
+        let mut r = Renderer::new(device, rune_gpu::TextureFormat::Rgba16Float);
         r.attach_gpu(&gpu);
-        let target = Offscreen::with_format(device, size.0, size.1, wgpu::TextureFormat::Rgba16Float);
+        let target = Offscreen::with_format(device, size.0, size.1, rune_gpu::TextureFormat::Rgba16Float);
         let mut local_atlas = Atlas::new();
         r.prepare(device, queue, &mut local_atlas, stream, size);
         let mut enc = device.create_command_encoder(&Default::default());
@@ -600,7 +600,7 @@ fn between_custom_layer_draws_certifies_and_admits_depth_zero_clean_span() {
     rt_ref.frame(0.0);
     let _ = render_pair(&mut rt_fast, &mut rt_ref, &mut fast, &mut ref_r);
     assert_eq!(
-        fast.layers.plan.iter().filter(|l| l.mask.is_some()).count(),
+        fast.layers_fx().plan.iter().filter(|l| l.mask.is_some()).count(),
         2,
         "scene must contain both top and bottom custom mask draws",
     );

@@ -5,19 +5,19 @@ use std::rc::Rc;
 #[cfg(test)]
 use super::LAYOUT_CX_RESETS;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-use super::LayoutCxScratch;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 use super::evict::{
     COLD_TRIM_ELISION_BYTES, COLD_TRIM_RUN_BYTES, COLD_TRIM_STALE_BYTES, TRIM_MAX_AGE_COMMITS,
     evict_stale_to,
 };
+use super::culled::CULLED_SHAPE_ACTIVE_SOFT_BYTES;
 use super::{
-    Cache, CachedElision, Entry, LayoutCxScratchEffect, LayoutCxScratchEvent, PREPARED_MASK,
+    Cache, CachedElision, Entry, PREPARED_MASK,
     SHAPES_RETAIN_DEBT, STALE_BYTES, STALE_ELISION_BYTES, STALE_RUN_BYTES, evict_shared_slru,
     evict_to, retain_shapes,
 };
 use crate::layout::shaper_gauge;
-use crate::{Ink, Layout, ParagraphLayout, TextStyle, TextSystem, shape_key};
+use crate::{BrokenParagraph, ParagraphLayout, TextStyle, TextSystem, shape_key};
 
 /// Maximum commits a steady-state [`TextSystem::touch_kept_layouts`] scan may be deferred before
 /// running a full pass.
@@ -44,12 +44,12 @@ enum TrimMode {
     /// pre-elision layouts, and idle-deferred overscan layouts evict immediately.
     IdleRestHeldOnly,
     /// Periodic active soft trim (`TextSystem::trim_unused`): enforces stale byte budgets and
-    /// commit-age bounds while keeping normal `layout_cx` / `parley_engine` caches warm on native
+    /// commit-age bounds while keeping normal `engine_scratch` caches warm on native
     /// desktop; drops unreferenced stale entries aggressively on `wasm32`, `ios`, and `android`.
     ActiveSoft,
     /// Explicit post-close cold trim (`TextSystem::trim_after_view_close` / `Tx::request_cold_trim`):
     /// immediately evicts unreferenced stale layouts down to `COLD_TRIM_STALE_BYTES` (`512 KiB` on
-    /// desktop, `0` on mobile/web) and resets oversized `layout_cx` scratch while keeping mounted
+    /// desktop, `0` on mobile/web) and resets oversized `engine_scratch` while keeping mounted
     /// and last-commit layouts warm.
     ColdTrim,
     /// Thread-local fallback worker measurer (`TextSystem::trim_unused_local`): drops
@@ -66,7 +66,7 @@ impl TextSystem {
         self.superseded
             .insert(super::super::hash::mix_family_features_hash(
                 shape,
-                self.family_features_hash,
+                self.font_state.family_features_hash,
             ));
     }
 
@@ -86,9 +86,12 @@ impl TextSystem {
     /// (`STALE_ELISION_BYTES`, `STALE_RUN_BYTES`).
     pub fn end_commit(&mut self) {
         let g = self.generation;
+        let had_retired_before = self.layouts.has_retired_paragraphs();
         // Release per-commit paragraph cross-width helper before eviction so evicted
-        // `ParagraphLayout`s have `Rc::strong_count == 1` and recycle their inner `Layout<Ink>`s.
-        self.last_paragraphs = None;
+        // `ParagraphLayout`s have `Rc::strong_count == 1` and recycle their inner `BrokenParagraph`s.
+        if let Some(last) = self.last_paragraphs.take() {
+            self.retire_paragraph_layout(last);
+        }
         self.last_diff = None;
         self.line_scan = None;
         if !self.superseded.is_empty() {
@@ -97,12 +100,12 @@ impl TextSystem {
             let gone = &self.superseded;
             if self.layouts.len() > 0 {
                 let mut used_direct = false;
-                if gone.len() <= SUPERSEDED_DIRECT_LIMIT && self.shapes.is_exact(self.layouts.len())
+                if gone.len() <= SUPERSEDED_DIRECT_LIMIT && self.shape_index.is_exact(self.layouts.len())
                 {
                     let mut desynced = false;
                     let mut evicted = false;
                     for &shape in gone {
-                        let Some(&key) = self.shapes.get(&shape) else {
+                        let Some(&key) = self.shape_index.get(&shape) else {
                             continue;
                         };
                         match self.layouts.get(&key) {
@@ -110,9 +113,7 @@ impl TextSystem {
                                 if e.used != g
                                     && self.layouts.remove_recycling_deferred(
                                         &key,
-                                        &mut self.shapes,
-                                        &mut self.layout_ids,
-                                        &mut self.glyph_cache,
+                                        &mut self.shape_index,
                                     )
                                 {
                                     evicted = true;
@@ -125,15 +126,13 @@ impl TextSystem {
                         }
                     }
                     if evicted {
-                        self.layouts.finish_recycling_batch(&mut self.glyph_cache);
+                        self.layouts.finish_recycling_batch();
                     }
                     used_direct = !desynced;
                 }
                 if !used_direct {
                     self.layouts.retain_evicting(
-                        &mut self.shapes,
-                        &mut self.layout_ids,
-                        &mut self.glyph_cache,
+                        &mut self.shape_index,
                         true,
                         |_, e| e.used == g || !gone.contains(&e.shape),
                     );
@@ -152,15 +151,14 @@ impl TextSystem {
             if self.paragraphs.len() > 0 {
                 self.paragraphs.retain_evicting(
                     &mut self.layouts,
-                    &mut self.layout_ids,
-                    &mut self.glyph_cache,
                     true,
                     |_, e| e.used == g || !gone.contains(&e.shape),
                 );
             }
+            self.layouts.remove_superseded_culled_shapes(gone);
             self.superseded.clear();
         }
-        if self.shapes.has_pending_kept_touch()
+        if self.shape_index.has_pending_kept_touch()
             && (self.layouts.has_probationary()
                 || self.paragraphs.has_probationary()
                 || self
@@ -176,9 +174,7 @@ impl TextSystem {
         evict_shared_slru(
             &mut self.layouts,
             &mut self.paragraphs,
-            &mut self.shapes,
-            &mut self.layout_ids,
-            &mut self.glyph_cache,
+            &mut self.shape_index,
             g,
             STALE_BYTES,
             None,
@@ -186,19 +182,19 @@ impl TextSystem {
         );
         // Individual streaming evictions remove their own `shapes` entry in O(1); amortise the
         // full `retain_shapes` repointing sweep behind `SHAPES_RETAIN_DEBT`.
-        if self.shapes.evict_debt() >= SHAPES_RETAIN_DEBT {
-            retain_shapes(&mut self.shapes, &self.layouts);
+        if self.shape_index.evict_debt() >= SHAPES_RETAIN_DEBT {
+            retain_shapes(&mut self.shape_index, &self.layouts);
         }
         evict_to(&mut self.elisions, g, STALE_ELISION_BYTES);
         evict_to(&mut self.runs, g, STALE_RUN_BYTES);
-        if self.layout_cx_scratch.step(LayoutCxScratchEvent::EndCommit)
-            == LayoutCxScratchEffect::ResetLayoutCx
-        {
+        if self.engine_scratch.end_commit() {
             #[cfg(test)]
             LAYOUT_CX_RESETS.with(|c| c.set(c.get() + 1));
-            self.layout_cx.reset();
         } else {
             shaper_gauge::sync_shaper_gauge();
+        }
+        if had_retired_before {
+            self.layouts.step_retired_end_commit_fallback();
         }
         self.generation = g.wrapping_add(1);
     }
@@ -207,23 +203,6 @@ impl TextSystem {
     /// shrinks sparse cache tables and scratch buffers, evicts cold glyph runs not painted on
     /// the latest frame, and caps retained glyph cache storage. Active stale LRU retention stays
     /// in `end_commit` within `STALE_BYTES`; at rest only what redraws the current screen stays cached.
-    /// Marks cached glyph runs belonging to `layout` as used on the current frame so an upcoming
-    /// [`Self::rest`] preserves them even when the last frame reused `PaintKeep` or `TextQuads`.
-    #[doc(hidden)]
-    pub fn touch_glyph_cache_layout(&mut self, layout: &crate::TextLayout) {
-        self.glyph_cache.touch_text_layouts(std::iter::once(layout));
-    }
-
-    /// Marks cached glyph runs belonging to any visible `TextLayout` in `layouts` as used on the
-    /// current frame in a single pass before [`Self::rest`].
-    #[doc(hidden)]
-    pub fn touch_glyph_cache_layouts<'a>(
-        &mut self,
-        layouts: impl Iterator<Item = &'a crate::TextLayout>,
-    ) {
-        self.glyph_cache.touch_text_layouts(layouts);
-    }
-
     #[doc(hidden)]
     pub fn rest(&mut self) -> bool {
         self.trim_caches(TrimMode::IdleRest)
@@ -260,7 +239,7 @@ impl TextSystem {
     /// Explicit post-close cold trim (`Tx::request_cold_trim` / `RuntimeCore::trim_after_view_close`):
     /// immediately evicts unreferenced stale layouts down to `512 KiB` on desktop (`0` on
     /// mobile/web) while keeping last-commit and live mounted (`Rc::strong_count > 1`) layouts
-    /// intact, resets oversized `parley::LayoutContext` scratch, and trims sparse tables and glyph
+    /// intact, resets oversized `EngineScratch`, and trims sparse tables and glyph
     /// caches without waiting for `REST_AFTER` or hitting `STALE_BYTES`.
     #[doc(hidden)]
     pub fn trim_after_view_close(&mut self) -> bool {
@@ -280,7 +259,7 @@ impl TextSystem {
             floor: usize,
         ) {
             let cap = (m.len().saturating_mul(2)).max(floor);
-            if m.capacity() > cap {
+            if m.capacity() > crate::hash_usable_cap(cap) {
                 m.shrink_to(cap);
             }
         }
@@ -301,10 +280,13 @@ impl TextSystem {
         let clear_probe_and_pool = mode != TrimMode::ActiveSoft;
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         let clear_probe_and_pool = true;
+        self.last_plain_hit = None;
+        self.layouts.clear_ephemeral();
         if clear_probe_and_pool {
             self.layouts.clear_hints();
             self.layouts.clear_recycled();
             self.paragraphs.clear_ghost();
+            self.incremental_edit.clear();
         }
         let layouts_before = self.layouts.len();
         if self.generation > 0 {
@@ -313,9 +295,9 @@ impl TextSystem {
             match mode {
                 TrimMode::IdleRest => {
                     self.layouts
-                        .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
+                        .retain_broken(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
                     if self.layouts.len() < layouts_before {
-                        self.shapes.mark_untracked();
+                        self.shape_index.mark_untracked();
                     }
                     self.paragraphs
                         .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
@@ -325,9 +307,9 @@ impl TextSystem {
                         .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
                 }
                 TrimMode::IdleRestHeldOnly => {
-                    self.layouts.retain(|_, e| Rc::strong_count(&e.value) > 1);
+                    self.layouts.retain_broken(|_, e| Rc::strong_count(&e.value) > 1);
                     if self.layouts.len() < layouts_before {
-                        self.shapes.mark_untracked();
+                        self.shape_index.mark_untracked();
                     }
                     self.paragraphs.retain(|_, e| Rc::strong_count(&e.value) > 1);
                     self.elisions
@@ -336,9 +318,9 @@ impl TextSystem {
                 }
                 TrimMode::LocalMeasurer => {
                     self.layouts
-                        .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
+                        .retain_broken(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
                     if self.layouts.len() < layouts_before {
-                        self.shapes.mark_untracked();
+                        self.shape_index.mark_untracked();
                     }
                     self.paragraphs
                         .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
@@ -360,13 +342,13 @@ impl TextSystem {
                         } else {
                             (STALE_BYTES, STALE_ELISION_BYTES, STALE_RUN_BYTES, true)
                         };
-                    self.last_paragraphs = None;
+                    if let Some(last) = self.last_paragraphs.take() {
+                        self.retire_paragraph_layout(last);
+                    }
                     evict_shared_slru(
                         &mut self.layouts,
                         &mut self.paragraphs,
-                        &mut self.shapes,
-                        &mut self.layout_ids,
-                        &mut self.glyph_cache,
+                        &mut self.shape_index,
                         g,
                         shared_budget,
                         Some(TRIM_MAX_AGE_COMMITS),
@@ -386,12 +368,15 @@ impl TextSystem {
                 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
                 TrimMode::ActiveSoft | TrimMode::ColdTrim => {
                     self.layouts
-                        .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
+                        .retain_broken(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
                     if self.layouts.len() < layouts_before {
-                        self.shapes.mark_untracked();
+                        self.shape_index.mark_untracked();
                     }
-                    self.paragraphs
-                        .retain(|_, e| e.used == g || Rc::strong_count(&e.value) > 1);
+                    self.paragraphs.retain_evicting(
+                        &mut self.layouts,
+                        false,
+                        |_, e| e.used == g || Rc::strong_count(&e.value) > 1,
+                    );
                     self.elisions
                         .retain(|_, e| e.used == g || Rc::strong_count(&e.value.layout) > 1);
                     self.runs
@@ -401,25 +386,42 @@ impl TextSystem {
         }
         match mode {
             TrimMode::IdleRest | TrimMode::IdleRestHeldOnly | TrimMode::LocalMeasurer => {
-                self.grid_layouts.trim_idle()
+                self.grid_layouts.trim_idle();
+                self.layouts.clear_culled_shapes();
             }
-            TrimMode::ColdTrim => self.grid_layouts.trim_cold(),
-            TrimMode::ActiveSoft => self.grid_layouts.trim_active_soft(),
+            TrimMode::ColdTrim => {
+                self.grid_layouts.trim_cold();
+                self.layouts.clear_culled_shapes();
+            }
+            TrimMode::ActiveSoft => {
+                self.grid_layouts.trim_active_soft();
+                self.layouts.trim_culled_shapes(CULLED_SHAPE_ACTIVE_SOFT_BYTES);
+            }
         }
+        let keep_live_aux = mode == TrimMode::ActiveSoft;
+        self.tabular.trim(keep_live_aux);
         fn shrink_cache<T>(c: &mut Cache<T>, floor: usize) {
             let cap = c.len().saturating_add(c.len() >> 2).max(floor);
-            if c.capacity() > cap {
+            if c.capacity() > crate::hash_usable_cap(cap) {
                 c.shrink_to(cap);
             }
         }
         if self.layouts.len() < layouts_before
-            || self.shapes.evict_debt() > 0
-            || self.shapes.is_untracked()
+            || self.shape_index.evict_debt() > 0
+            || self.shape_index.is_untracked()
         {
-            retain_shapes(&mut self.shapes, &self.layouts);
+            retain_shapes(&mut self.shape_index, &self.layouts);
         }
         self.superseded.clear();
-        self.last_paragraphs = None;
+        if let Some(last) = self.last_paragraphs.take() {
+            self.retire_paragraph_layout(last);
+        }
+        if matches!(
+            mode,
+            TrimMode::IdleRest | TrimMode::IdleRestHeldOnly | TrimMode::LocalMeasurer
+        ) {
+            self.layouts.flush_retired();
+        }
         self.last_diff = None;
         self.line_scan = None;
         if mode == TrimMode::IdleRest {
@@ -432,50 +434,43 @@ impl TextSystem {
         shrink_cache(&mut self.paragraphs, 32);
         shrink_cache(&mut self.elisions, 32);
         shrink_cache(&mut self.runs, 32);
-        self.shapes.shrink_to_floor(64);
+        self.shape_index.shrink_to_floor(64);
         if self.ascii.len() > 64 {
             self.ascii.clear();
         }
         shrink_map(&mut self.ascii, 32);
-        if self.primary_traks.len() > 64 {
-            self.primary_traks.clear();
+        if self.font_state.primary_traks.len() > 64 {
+            self.font_state.primary_traks.clear();
         }
-        shrink_map(&mut self.primary_traks, 32);
-        if self.primary_axes.len() > 64 {
-            self.primary_axes.clear();
+        shrink_map(&mut self.font_state.primary_traks, 32);
+        if self.font_state.primary_axes.len() > 64 {
+            self.font_state.primary_axes.clear();
         }
-        shrink_map(&mut self.primary_axes, 32);
-        if self.primary_family_features.len() > 64 {
-            self.primary_family_features.clear();
+        shrink_map(&mut self.font_state.primary_axes, 32);
+        if self.font_state.primary_family_features.len() > 64 {
+            self.font_state.primary_family_features.clear();
         }
-        shrink_map(&mut self.primary_family_features, 32);
-        if self.family_feature_blobs.len() > 64 {
-            self.family_feature_blobs.clear();
+        shrink_map(&mut self.font_state.primary_family_features, 32);
+        if self.font_state.family_feature_blobs.len() > 64 {
+            self.font_state.family_feature_blobs.clear();
         }
-        shrink_map(&mut self.family_feature_blobs, 32);
+        shrink_map(&mut self.font_state.family_feature_blobs, 32);
         if self.superseded.capacity() > 64 {
             self.superseded.shrink_to(0);
         }
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-        if !matches!(mode, TrimMode::ActiveSoft | TrimMode::ColdTrim) {
-            self.layout_cx.reset();
-            parley_engine::trim_thread_caches();
-            self.layout_cx_scratch.step(LayoutCxScratchEvent::Cleared);
-        } else if self.layout_cx_scratch != LayoutCxScratch::Normal {
-            self.layout_cx.reset();
-            self.layout_cx_scratch.step(LayoutCxScratchEvent::Cleared);
+        if !matches!(mode, TrimMode::ActiveSoft | TrimMode::ColdTrim) || self.engine_scratch.is_oversized() {
+            self.engine_scratch.reset();
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
-            self.layout_cx.reset();
-            parley_engine::trim_thread_caches();
-            self.layout_cx_scratch.step(LayoutCxScratchEvent::Cleared);
+            self.engine_scratch.reset();
         }
         self.cluster_scratch.clear();
-        self.ink_spans.clear();
+        self.raster.ink_spans.clear();
         self.coords_scratch.clear();
         shrink_vec(&mut self.cluster_scratch, 64);
-        shrink_vec(&mut self.ink_spans, 64);
+        shrink_vec(&mut self.raster.ink_spans, 64);
         shrink_vec(&mut self.coords_scratch, 32);
         let reclaimed_atlas_pages = if matches!(
             mode,
@@ -486,59 +481,40 @@ impl TextSystem {
             false
         };
         self.atlas.trim_unused();
-        if idle_rest && self.color_bytes > crate::atlas::COLOR_GLYPH_IDLE_BUDGET {
+        if idle_rest && self.raster.color_bytes > crate::atlas::COLOR_GLYPH_IDLE_BUDGET {
             self.evict_unused_color_glyphs(true);
         }
-        shrink_map(&mut self.color_glyphs, 16);
-        shrink_vec(&mut self.color_pixels, 16);
-        shrink_vec(&mut self.color_used, 16);
+        shrink_map(&mut self.raster.color_glyphs, 16);
+        shrink_vec(&mut self.raster.color_pixels, 16);
+        shrink_vec(&mut self.raster.color_used, 16);
         self.trim_masks(idle_rest);
-        self.paths.trim();
+        self.raster.paths.trim();
         crate::outline::trim_thread_scratch(idle_rest);
         if idle_rest {
-            crate::icon::area::shrink_idle_scratch();
+            crate::measure::ink::clear_cache();
+            crate::icon::shrink_idle_scratch();
             crate::raster::effects::shrink_idle_scratch();
+            crate::raster::synthetic_bold::shrink_idle_scratch();
         }
-        self.windows.trim(idle_rest);
-        self.apple.trim();
+        self.raster.windows.trim(idle_rest);
+        self.raster.apple.trim();
         self.family_stacks.clear();
-        self.color_icons.trim();
-        self.animated_icons.trim(keep_held);
-        self.dynamic_icons.trim();
-        if idle_rest || self.glyph_cache.is_empty() {
-            self.glyph_cache.trim(idle_rest);
-        } else {
-            let mut cache_only = rune_core::HashSet::default();
-            for e in self.layouts.values() {
-                if Rc::strong_count(&e.value) == 1 && Rc::weak_count(&e.value) > 0 {
-                    cache_only.insert(Rc::as_ptr(&e.value).addr());
-                }
-            }
-            for e in self.elisions.values() {
-                if Rc::strong_count(&e.value.layout) == 1 && Rc::weak_count(&e.value.layout) > 0 {
-                    cache_only.insert(Rc::as_ptr(&e.value.layout).addr());
-                }
-            }
-            for e in self.grid_layouts.values() {
-                if Rc::strong_count(&e.value) == 1 && Rc::weak_count(&e.value) > 0 {
-                    cache_only.insert(Rc::as_ptr(&e.value).addr());
-                }
-            }
-            self.glyph_cache
-                .trim_with(false, |ptr| cache_only.contains(&ptr));
-        }
+        self.font_state.active_ids.clear();
+        self.raster.color_icons.trim_with_mode(keep_held);
+        self.raster.animated_icons.trim(keep_held);
+        self.raster.dynamic_icons.trim();
         if idle_rest {
             self.feature_cache.clear();
-            self.color_faces.clear();
-            if !self.isolated {
+            self.raster.color_faces.clear();
+            if !self.font_state.isolated {
                 crate::fonts::system_fonts::rest_platform();
             }
         }
-        if !self.isolated {
+        if !self.font_state.isolated {
             crate::fonts::system_fonts::blobs::trim_idle();
         }
         self.sync_fonts_gauge();
-        self.shapes.reset_kept_touch();
+        self.shape_index.reset_kept_touch();
         if trim_measurer {
             crate::measure::rest();
         }
@@ -573,7 +549,7 @@ impl TextSystem {
                 added += 1;
             }
         }
-        let held = |e: &Entry<Rc<Layout<Ink>>>| Rc::strong_count(&e.value) > 1;
+        let held = |e: &Entry<Rc<BrokenParagraph>>| Rc::strong_count(&e.value) > 1;
         let mut loose: Vec<(u32, u64, usize)> = self
             .layouts
             .iter()
@@ -588,21 +564,19 @@ impl TextSystem {
             .collect();
         let mut total: usize = loose.iter().map(|l| l.2).sum();
         // Oldest pass first: the largest age.
-        loose.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.2.cmp(&a.2)));
+        rune_core::sort::small_sort_unstable_by(&mut loose, |a, b| b.0.cmp(&a.0).then(b.2.cmp(&a.2)).is_lt());
         for (_, k, cost) in loose {
             if total <= budget {
                 break;
             }
             self.layouts.remove_recycling(
                 &k,
-                &mut self.shapes,
-                &mut self.layout_ids,
-                &mut self.glyph_cache,
-            );
+                &mut self.shape_index,
+                );
             total -= cost;
         }
-        if self.shapes.evict_debt() >= SHAPES_RETAIN_DEBT {
-            retain_shapes(&mut self.shapes, &self.layouts);
+        if self.shape_index.evict_debt() >= SHAPES_RETAIN_DEBT {
+            retain_shapes(&mut self.shape_index, &self.layouts);
         }
         added
     }
@@ -625,21 +599,27 @@ impl TextSystem {
 
     /// A live run owns its latest layout; don't retain every timer tick in the commit cache.
     #[doc(hidden)]
-    pub fn layout_live(&mut self, text: &str, style: TextStyle, scale: f32) -> Rc<Layout<Ink>> {
+    pub fn layout_live(&mut self, text: &str, style: TextStyle, scale: f32) -> Rc<BrokenParagraph> {
         let key = shape_key(text, &[], style, scale, false, &[]);
         let cached = self.layouts.contains_key(&key);
-        let prev_shape = self.shapes.get(&key).copied();
+        let prev_shape = self.shape_index.get(&key).copied();
         let layout = self.layout_rich(text, &[], style, scale, None);
         if !cached {
             self.layouts.remove(&key);
             match prev_shape {
-                // `layout_rich` can move an unheld stale layout out of `prev` during in-place re-break.
                 Some(prev) if self.layouts.contains_key(&prev) => {
-                    self.shapes.insert(key, prev);
+                    self.shape_index.insert(key, prev);
                 }
                 _ => {
-                    self.shapes.remove(&key);
+                    self.shape_index.remove(&key);
                 }
+            }
+        }
+        if layout.cache_shape_key.get() != 0 {
+            if Rc::strong_count(&layout) == 1 {
+                layout.cache_shape_key.set(0);
+            } else {
+                return Rc::new(BrokenParagraph::clone(&layout));
             }
         }
         layout
@@ -661,11 +641,11 @@ impl TextSystem {
         });
         self.runs
             .touch_where(g, |v, used| in_window(used) || Rc::strong_count(v) > 1);
-        self.shapes.mark_kept_touch_fresh(g);
+        self.shape_index.mark_kept_touch_fresh(g);
     }
 
     fn flush_pending_kept_touch(&mut self) {
-        if let Some((last_gen, pending_g)) = self.shapes.take_pending_kept_touch() {
+        if let Some((last_gen, pending_g)) = self.shape_index.take_pending_kept_touch() {
             self.run_kept_touch(pending_g, Some(last_gen));
         }
     }
@@ -687,7 +667,7 @@ impl TextSystem {
                 .saturating_add(self.paragraphs.heap_bytes())
                 <= (STALE_BYTES * 3) / 4
             && self
-                .shapes
+                .shape_index
                 .try_defer_kept_touch(g, KEPT_TOUCH_DEFER_MAX_COMMITS)
         {
             return;

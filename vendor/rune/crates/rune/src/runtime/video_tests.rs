@@ -1,4 +1,3 @@
-use crate::native_surface::Format;
 use crate::{PlayerState, Video};
 #[cfg(all(target_os = "macos", feature = "macos-media"))]
 use crate::Player;
@@ -29,7 +28,7 @@ fn scrolled(v: &Video, _: &mut crate::Cx<Video>) -> crate::El {
 }
 
 #[test]
-fn failures_draw_a_placeholder_and_stop_drawing() {
+fn failures_leave_surface_empty_and_stop_drawing() {
     let v = Video::file("/nonexistent/clip.mp4");
     let mut rt = crate::Runtime::new(v.clone(), view, (32.0, 18.0), crate::Env::new(true, 2.0));
     rt.frame(0.0);
@@ -49,8 +48,7 @@ fn failures_draw_a_placeholder_and_stop_drawing() {
     );
     #[cfg(not(any(all(target_os = "macos", feature = "macos-media"), target_os = "ios", all(target_os = "windows", feature = "windows-media"), target_os = "linux")))]
     assert_eq!(message, "video playback isn't supported on this platform yet");
-    let frame = v.surface().latest().expect("placeholder frame");
-    assert_eq!((frame.size, frame.format), ([32, 18], Format::Bgra));
+    assert!(v.surface().latest().is_none(), "a failed video leaves its surface empty");
     rt.frame(0.1);
     assert!(!rt.frame(0.1), "a failed video requests no frames");
 }
@@ -281,7 +279,7 @@ mod headless {
         let clip = tree["elements"].as_array().unwrap().iter().find(|e| e["key"] == "clip").unwrap();
         assert_eq!(clip["video"]["state"], "playing");
         assert_eq!(clip["video"]["time"], 0.6);
-        assert_eq!(clip["video"]["size"], serde_json::json!([64, 36]));
+        assert_eq!(clip["video"]["size"], rune_json::json!([64, 36]));
         assert_eq!(clip["video"]["muted"], true);
 
         rt.frame(0.3);
@@ -434,7 +432,7 @@ fn headless_audio_time_follows_the_virtual_clock() {
     let heard = ends.clone();
     let clip = a.clone();
     a.set_waker(Arc::new(move || {
-        if clip.surface().video().is_some_and(|v| v.snapshot().state == PlayerState::Ended) {
+        if clip.surface().video_snapshot().is_some_and(|s| s.state == PlayerState::Ended) {
             heard.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }));
@@ -491,7 +489,7 @@ fn enable_video_playback_decoupled_from_video_hook_child() {
     assert!(!crate::video::playback_enabled(), "fresh process must start headless");
     assert!(crate::runtime::hooks::video().is_none(), "VIDEO_HOOK must start unregistered");
 
-    crate::runtime::hooks::enable_video_playback();
+    crate::render::runtime_hooks::enable_video_playback();
     assert!(
         crate::video::playback_enabled(),
         "enable_video_playback must enable live playback immediately without waiting for El::video",

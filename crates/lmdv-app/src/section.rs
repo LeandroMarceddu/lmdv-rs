@@ -20,14 +20,15 @@
 //! page runs faster than 2.4 points a millisecond, for 120 ms after the last
 //! fast frame, or for 250 ms after an outline jump. A new path waits for the
 //! page to settle before it is shown. One rule of the original is approximated
-//! and reported as an open item: the keyboard's focus ring under the line
-//! (Rune has no per-frame focus query for the view; OI-141's accepted
-//! substitute).
+//! and reported as an open item: the keyboard's focus ring under the line is
+//! tracked with `Cx::window_layout_with`'s bool projection, so the view re-runs
+//! only when the ring crosses the line (OI-141's accepted substitute).
 //!
-//! Geometry is measured once a frame from the window's last layout: every drawn
-//! h1–h6 heading's top and bottom relative to the article viewport, and every
-//! top-level table block's. Scrolling re-runs the reader view anyway (its anchor
-//! reads the headings), so the line moves with the page without a new timer.
+//! Geometry is measured once per view build from Rune's unscrolled `Cx::layout`:
+//! every drawn h1–h6 heading's top and bottom and every top-level table block's,
+//! stored in document space. The reading refresh subtracts the current scroll
+//! offset on every frame, so scrolling never re-runs the view through these
+//! reads and the line still moves with the page without a new timer.
 
 use std::cell::{Cell, RefCell};
 
@@ -36,7 +37,7 @@ use lmdv_render::heading_key;
 use rune::{Cx, El, TextStyle, Tx, el, row, text};
 use rune_kit::Kit;
 
-use crate::reader::{ARTICLE_SCROLL_KEY, READER_MAX_WIDTH, ScrollSnapshot, column_padding, has_toc_headings};
+use crate::reader::{READER_MAX_WIDTH, ScrollSnapshot, column_padding, has_toc_headings};
 use crate::window::WindowState;
 
 /// The section line's root key.
@@ -320,19 +321,16 @@ impl SectionLineState {
 impl WindowState {
     /// Drains the section line's due timers; schedules the next one.
     ///
-    /// Returns whether the view must run: a suppression ended, or a waiting path
-    /// reached its settle time. The wakes themselves are scheduled when the
-    /// scroll is observed ([`crate::reading`]) and when an outline jump starts;
-    /// this keeps the newest deadline on the runtime's clock.
+    /// The line itself is settled and published by the reading refresh every
+    /// frame (including the frame a wake comes due), which returns whether the
+    /// drawn frame changed; this only clears spent timers and keeps the newest
+    /// deadline on the runtime's clock.
     pub(crate) fn poll_section_line(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let changed = self.section_line.needs_frame(now);
-        if changed {
-            self.section_line.tick(now);
-        }
+        self.section_line.tick(now);
         if let Some(at) = self.section_line.next_wake(now) {
             tx.wake_at(at);
         }
-        changed
+        false
     }
 
     /// The reader pane's section line, when it draws one.
@@ -407,21 +405,24 @@ impl WindowState {
     }
 
     /// The reading progress hairline, when the document scrolls (R-03).
+    ///
+    /// The refresh owns whether the overlay is mounted at all (hidden at the
+    /// top and on short documents) and publishes the width fraction as a
+    /// [`rune::Live`] value, so continuous scrolling moves the fill without a
+    /// view rebuild.
     pub(crate) fn progress_overlay(&self, kit: &Kit) -> Option<El> {
-        let width = progress_width(self.scroll_snapshot())?;
-        // A top-of-document offset can be a tiny non-zero value after a
-        // restore; a subpixel fill is not a hairline.
-        if width <= 0.001 {
+        if !self.reading.progress_shown.get() {
             return None;
         }
         Some(
-            row()
-                .key(PROGRESS_KEY)
-                .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(2.0)
-                .w_full()
-                .a11y_hidden()
-                .child(el().key(PROGRESS_FILL_KEY).h(2.0).w_frac(width).fill(kit.c.bg_accent)),
+            row().key(PROGRESS_KEY).pin(Some(0.0), Some(0.0), Some(0.0), None).h(2.0).w_full().a11y_hidden().child(
+                el().key(PROGRESS_FILL_KEY)
+                    .h(2.0)
+                    .w_full()
+                    .origin(0.0, 0.5)
+                    .fill(kit.c.bg_accent)
+                    .live_w_frac(&self.reading.progress),
+            ),
         )
     }
 
@@ -545,33 +546,35 @@ pub fn wanted(doc: &MdDoc, headings: &[MeasuredHeading], tables: &[MeasuredTable
     (!path.is_empty()).then_some(path)
 }
 
-/// Every drawn heading's top and bottom relative to the article viewport's top.
+/// Every drawn heading's top and bottom in unscrolled document space, relative
+/// to the article viewport's top at scroll offset zero.
 ///
-/// The reader view publishes this list each frame in the reading mode so the
-/// Back/Forward jump rule can tell a jump that would move the page from one that
-/// lands where the heading already is (O-12). A frame without a viewport yet
-/// measures nothing.
-pub(crate) fn measure_headings(cx: &Cx<WindowState>, doc: &MdDoc) -> Vec<MeasuredHeading> {
-    let Some(viewport) = cx.window_layout(ARTICLE_SCROLL_KEY) else { return Vec::new() };
-    measure_headings_from(cx, doc, viewport[1])
+/// The reader view stores this list once per build; the reading refresh derives
+/// the live relative tops by subtracting the current scroll offset, so the
+/// Back/Forward jump rule and the section line follow scrolling without a view
+/// run (O-12/O-09).
+pub(crate) fn measure_headings(cx: &Cx<WindowState>, doc: &MdDoc, viewport_top: f32) -> Vec<MeasuredHeading> {
+    measure_headings_from(cx, doc, viewport_top)
 }
 
 /// Whether the keyboard's focus ring is under the line (O-09, OI-141).
 ///
 /// Rune answers `Tx::focused()` in a poll, so the window records the focused key
-/// and whether the keyboard put it there (`focus-visible`); this reads that
-/// element's last layout. The element must overlap the article horizontally — a
-/// focused outline row or toolbar button at the same height is not under the
-/// line — and reach into the line's 30 points plus the ring's reach.
-fn focus_under_line(state: &WindowState, cx: &Cx<WindowState>, viewport: [f32; 4]) -> bool {
+/// and whether the keyboard put it there (`focus-visible`). The view reads the
+/// focused element's window rect through `window_layout_with` with a bool
+/// projection: the view re-runs only when the ring crosses the line, not every
+/// scroll frame. The element must overlap the article horizontally — a focused
+/// outline row or toolbar button at the same height is not under the line — and
+/// reach into the line's 30 points plus the ring's reach.
+pub(crate) fn measure_focus_under_line(state: &WindowState, cx: &Cx<WindowState>, viewport: Option<[f32; 4]>) -> bool {
     if !state.ui.focus_visible {
         return false;
     }
+    let Some(viewport) = viewport else { return false };
     let Some(key) = state.ui.focused_key.as_deref().filter(|key| !key.is_empty() && !key.starts_with('#')) else {
         return false;
     };
-    let Some(rect) = cx.window_layout(key) else { return false };
-    focus_rect_hits(rect, viewport)
+    cx.window_layout_with(key, move |rect| focus_rect_hits(rect, viewport)).unwrap_or(false)
 }
 
 /// Whether `rect` reaches the line's band and overlaps the article horizontally.
@@ -588,12 +591,13 @@ fn focus_rect_hits(rect: [f32; 4], viewport: [f32; 4]) -> bool {
     rect[1] + rect[3] > top && rect[1] < bottom
 }
 
-/// The top-level tables' edges relative to the article viewport's top.
+/// The top-level tables' edges in unscrolled document space, relative to the
+/// article viewport's top at scroll offset zero.
 ///
 /// The header row's height is measured from the drawn table (under the app's
 /// `TableWire` wrapper, `b7/table-block-b7/table/head`, or `…/scroll/table/head`
 /// when the table scrolls sideways) so a jump that lands under a stuck header
-/// can clear it (L-01).
+/// can clear it (L-01). The reading refresh subtracts the current offset.
 pub(crate) fn measure_tables(cx: &Cx<WindowState>, doc: &MdDoc, viewport_top: f32) -> Vec<MeasuredTable> {
     let mut tables = Vec::new();
     for (index, block) in doc.blocks.iter().enumerate() {
@@ -601,13 +605,13 @@ pub(crate) fn measure_tables(cx: &Cx<WindowState>, doc: &MdDoc, viewport_top: f3
             continue;
         }
         let Some(key) = doc.block_key(index) else { continue };
-        let Some(rect) = cx.window_layout(key) else { continue };
+        let Some(rect) = cx.layout(key) else { continue };
         if !rect[3].is_finite() || rect[3] <= 0.0 {
             continue;
         }
         let header = crate::editor::scroll_sync::table_head_paths(key)
             .iter()
-            .find_map(|path| cx.window_layout(path))
+            .find_map(|path| cx.layout(path))
             .filter(|rect| rect[3].is_finite() && rect[3] > 0.0)
             .map_or(0.0, |rect| rect[3]);
         tables.push(MeasuredTable { top: rect[1] - viewport_top, bottom: rect[1] + rect[3] - viewport_top, header });
@@ -621,7 +625,7 @@ fn measure_headings_from(cx: &Cx<WindowState>, doc: &MdDoc, viewport_top: f32) -
         if heading.block == usize::MAX {
             continue;
         }
-        let Some(rect) = cx.window_layout(&heading_key(index)) else { continue };
+        let Some(rect) = cx.layout(&heading_key(index)) else { continue };
         if !rect[3].is_finite() || rect[3] <= 0.0 {
             continue;
         }
@@ -630,39 +634,29 @@ fn measure_headings_from(cx: &Cx<WindowState>, doc: &MdDoc, viewport_top: f32) -
     headings
 }
 
-/// Computes and publishes this frame's line from the last layout.
+/// Settles and publishes the section line from the reading refresh's current
+/// relative measurements (O-07–O-10).
 ///
-/// Called by the reader view; a viewing tab with the outline out of sight and
-/// headings gets a path once the page has settled (O-07/O-09). `headings` is the
-/// frame's measurement, which the reader view already took for O-12 and
-/// publishes for the Back/Forward jump rule.
-pub(crate) fn compute(
-    state: &WindowState,
-    cx: &Cx<WindowState>,
-    doc: &MdDoc,
-    headings: &[MeasuredHeading],
-) -> SectionLineFrame {
-    let now = state.ui.last_now;
+/// Called by the reading refresh every frame, including a frame where the view
+/// does not re-run because of a scroll. Returns whether the published frame
+/// changed (shown, hidden or a different path), so `poll` commits only those
+/// discrete changes.
+pub(crate) fn refresh_section_line(state: &WindowState, doc: &MdDoc, now: f64) -> bool {
     state.section_line.observe_scroll(state.scroll_snapshot(), now);
-    // L-01: this frame's tables are measured for the jump's sticky-header
-    // cover whether or not the line itself is on screen.
-    let Some(viewport) = cx.window_layout(ARTICLE_SCROLL_KEY) else {
-        state.section_line.set_tables(Vec::new());
-        return SectionLineFrame::default();
-    };
-    let tables = measure_tables(cx, doc, viewport[1]);
-    state.section_line.set_tables(tables.clone());
     // The outline out of sight: hidden, or folded away without peeking over the
-    // text. Never while editing (this view is the reading view), nor without
-    // headings (O-07).
+    // text. Never while editing (this refresh only runs for the reading view),
+    // nor without headings (O-07).
     let enabled = !state.right.is_open() && !state.right.is_peeking() && has_toc_headings(doc);
     if !enabled {
+        let changed = state.section_line.frame() != SectionLineFrame::default();
         state.section_line.clear();
-        return SectionLineFrame::default();
+        return changed;
     }
+    let headings = state.reading.heading_tops.borrow();
+    let tables = state.section_line.tables();
     // O-09: an element with the keyboard's focus ring under the line owns it.
-    let clear_of_focus = !focus_under_line(state, cx, viewport);
-    let want = wanted(doc, headings, &tables).filter(|_| clear_of_focus);
+    let clear_of_focus = !state.reading.focus_under_line.get();
+    let want = wanted(doc, &headings, &tables).filter(|_| clear_of_focus);
     let segments = state
         .section_line
         .settle(want, now)
@@ -673,8 +667,9 @@ pub(crate) fn compute(
         })
         .unwrap_or_default();
     let frame = SectionLineFrame { segments };
-    state.section_line.publish(frame.clone());
-    frame
+    let changed = state.section_line.frame() != frame;
+    state.section_line.publish(frame);
+    changed
 }
 
 #[cfg(test)]

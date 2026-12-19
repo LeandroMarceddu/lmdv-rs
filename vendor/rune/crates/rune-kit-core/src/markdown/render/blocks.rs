@@ -3,6 +3,7 @@
 
 mod copy;
 mod estimate;
+mod list_chunks;
 mod stack;
 mod window;
 
@@ -10,6 +11,8 @@ use super::super::*;
 use super::chunks::{BlockCursor, ChunkIndex};
 use super::{Renderer, collapsed_bottom, collapsed_top, rendered_keys};
 use stack::RenderFrame;
+#[cfg(test)]
+pub(in crate::markdown) use estimate::{estimate_top_block_height, style_estimates_digest};
 pub(crate) use window::WINDOW_BLOCKS_MIN;
 
 impl Renderer<'_> {
@@ -47,9 +50,7 @@ impl Renderer<'_> {
             return self.windowed_top_level_blocks(blocks, pre, chunks, maps, starts, keys, copy_src);
         }
         if top_level
-            && self.streaming
             && keys.is_empty()
-            && blocks.len() > super::LEAF_SIZE
             && let (Some(pre), Some(chunks)) = (pre, chunks)
             && pre.len() == blocks.len()
         {
@@ -104,7 +105,7 @@ impl Renderer<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn task_item_body(&self, (k, n): (usize, usize), indent: f32, item: &[Block], item_body: El, item_idx: usize, state: TaskState) -> El {
+    fn task_item_body(&self, (k, set_size): (usize, Option<usize>), indent: f32, item: &[Block], item_body: El, item_idx: usize, state: TaskState) -> El {
         let t = &self.s.task;
         let interactive = self.on_task.is_some() && !self.tasks_read_only;
         let checked = state == TaskState::Done;
@@ -119,38 +120,63 @@ impl Renderer<'_> {
             None => icon(t.check, t.size * 0.625).key("mark").color(t.mark).opacity(if checked { 1.0 } else { 0.0 }),
         };
         let (ml, mr) = self.s.task_margins(indent);
-        let mut control = el()
+        let control = el()
             .key("control")
+            .role("checkbox")
+            .label(item_label(item))
             .size(t.size, t.size)
             .ml(ml)
             .mr(mr)
-            .mt(t.top.unwrap_or(((self.s.body.line_height - t.size) * 0.5).max(0.0)))
+            .mt(t.top.unwrap_or(((self.s.list_body().line_height - t.size) * 0.5).max(0.0)))
             .center()
             .radius(t.radius)
             .fill(fill)
             .border(1.0, border)
             .token_motion(t.motion)
             .focus_ring(1.0, 0.0, t.focus_ring)
-            .child(mark)
-            .a11y_hidden();
+            .child(mark.a11y_hidden());
+        let mut control = if active.is_some() {
+            control.checked_mixed().description_static("In progress")
+        } else {
+            control.checked(checked)
+        }
+        .read_only(!interactive)
+        .focus_selected(checked)
+        .focusable(interactive);
         if interactive {
             control = control.hover(t.hover);
             if let Some((enter, exit)) = t.hover_motion {
                 control = control.token_hover_motion(enter, exit);
             }
         }
-        let r = row().key(format!("i{k}")).role("checkbox").label(item_label(item));
-        let mut r = if active.is_some() { r.checked_mixed().description_static("In progress") } else { r.checked(checked) }
-            .read_only(!interactive)
-            .position_in_set(k + 1, n)
-            .focus_selected(checked)
-            .focusable(interactive)
+        let task_handler = self
+            .on_task
+            .as_ref()
+            .filter(|_| !self.tasks_read_only)
+            .map(|on_task| (on_task, self.current_block_key.borrow().clone()));
+        if let Some((on_task, block_key)) = &task_handler {
+            // An open or in-progress box checks; a checked one unchecks.
+            control = on_task(
+                control.cursor(Cursor::Pointer),
+                block_key.clone(),
+                item_idx,
+                !checked,
+            );
+        }
+        let mut r = row()
+            .key(format!("i{k}"))
+            .role("listitem")
             .w_full()
             .child(control)
             .child(item_body.shrink());
-        if let Some(on_task) = self.on_task.as_ref().filter(|_| !self.tasks_read_only) {
-            let block_key = self.current_block_key.borrow().clone();
-            // An open or in-progress box checks; a checked one unchecks.
+        if let Some(sz) = set_size {
+            r = r.position_in_set(k + 1, sz);
+        }
+        if let Some((on_task, block_key)) = task_handler {
+            // Keep the full-row pointer hit target on the listitem while keeping `role("checkbox")`
+            // and keyboard focus solely on `control`. `Action::Press` runs only on the single
+            // topmost primary target, so clicking `control`, an inline link, or a nested task item
+            // never double-toggles or bubbles into the enclosing row.
             r = on_task(r.cursor(Cursor::Pointer), block_key, item_idx, !checked);
         }
         r
@@ -158,13 +184,14 @@ impl Renderer<'_> {
 
     fn list_marker(&self, start: Option<u64>, k: usize, indent: f32, space: &mut Option<f32>) -> El {
         let s = &self.s;
+        let body = s.list_body();
         if start.is_none() && s.list_outside {
-            el().w(indent).h(s.body.line_px()).child(el().outside_list_disc(s.body).fill(s.muted))
+            el().w(indent).h(body.line_px()).child(el().outside_list_disc(body).fill(s.muted))
         } else {
             let words = start.map_or_else(|| "•".into(), |num| format!("{}.", num.saturating_add(k as u64)));
             // CSS Lists Level 3 / Blink UA stylesheet sets `::marker { font-variant-numeric: tabular-nums; }`
             // so `1.` aligns with `2.` and `3.`.
-            let font = if start.is_some() { TextStyle { features: table::with_tnum(s.body.features), ..s.body } } else { s.body };
+            let font = if start.is_some() { TextStyle { features: table::with_tnum(body.features), ..body } } else { body };
             let marker = text(words).font(font).color(s.muted).exact_lines().w(indent);
             if s.list_outside {
                 let sp = *space.get_or_insert_with(|| s.list_marker_space());
@@ -200,18 +227,29 @@ impl Renderer<'_> {
             _ => None,
         };
         match b {
-            Block::Para(inl) => self.para(InlineBlockKind::Paragraph, inl, inl_map, s.body, self.flow.get().ink.unwrap_or(s.text), self.para_justify(open_tail, block_key, inl_map, &inl.text)),
-            Block::Heading(l, inl) => self
-                .para(
-                    InlineBlockKind::Heading(*l),
-                    inl,
-                    inl_map,
-                    s.headings[(*l as usize).clamp(1, 4) - 1],
-                    s.heading_color.unwrap_or(if *l >= 4 { s.muted } else { s.text }),
-                    super::inline::ParaJustify::Ragged,
-                )
-                .role("heading")
-                .level(u32::from(*l)),
+            Block::Para(inl) => {
+                let flow = self.flow.get();
+                let font = if flow.lists > 0 { s.list_body() } else { s.body };
+                self.para(InlineBlockKind::Paragraph, inl, inl_map, font, flow.ink.unwrap_or(s.text), self.para_justify(open_tail, block_key, inl_map, &inl.text))
+            }
+            Block::Heading(l, inl) => {
+                let idx = (*l as usize).clamp(1, 6) - 1;
+                let mut h = self
+                    .para(
+                        InlineBlockKind::Heading(*l),
+                        inl,
+                        inl_map,
+                        s.headings[idx],
+                        s.heading_ink(*l),
+                        super::inline::ParaJustify::Ragged,
+                    )
+                    .role("heading")
+                    .level(u32::from(l.saturating_add(self.heading_level_offset).min(6)));
+                if let Some((color, pad)) = s.heading_rule[idx] {
+                    h = h.pb(pad).border_sides([0.0, 0.0, 1.0, 0.0], color).border_layout();
+                }
+                h
+            }
             Block::Code(code) => {
                 let n = self.next_source.get();
                 self.next_source.set(n + 1);
@@ -264,16 +302,19 @@ impl Renderer<'_> {
                     }
                 }
                 let wrapped = self.wraps_code(n, code);
+                // Cache only the unkeyed, unwrapped card; `"card"` and any outer language group
+                // attach outside `memo::cached`, and `inline_lang` separates the `scroll_wide`
+                // inline-group card from a bare framed card.
+                let cached_card = |inline_lang: bool| match self.settled_code_card_digest(code, source, code_map, wrapped, inline_lang) {
+                    Some(digest) => rune::memo::cached(digest, || {
+                        memo::note_block_build();
+                        self.code_card(code, source, code_map, wrapped, inline_lang)
+                    }),
+                    None => self.code_card(code, source, code_map, wrapped, inline_lang),
+                };
                 match self.code_frame.as_ref().and_then(|w| w.frame.as_ref()) {
-                    Some(f) => {
-                        let card = match self.settled_code_card_digest(code, source, code_map, wrapped) {
-                            Some(digest) => rune::memo::cached(digest, || {
-                                memo::note_block_build();
-                                self.code(code, source, code_map, wrapped).key("card")
-                            }),
-                            None => self.code(code, source, code_map, wrapped).key("card"),
-                        };
-                        f(card, &CodeFrame {
+                    Some(f) => super::code::wrap_code_lang(
+                        f(cached_card(false).key("card"), &CodeFrame {
                             index: n,
                             source: code,
                             language: source.and_then(|s| s.lang.as_deref()),
@@ -284,15 +325,14 @@ impl Renderer<'_> {
                             text_width: eff_w,
                             inset: self.flow.get().inset,
                             pad_x: self.s.code_block_pad[0],
-                        })
-                    }
-                    None if self.code_frame.as_ref().is_some_and(|w| w.wrap.is_some()) => match self.settled_code_card_digest(code, source, code_map, wrapped) {
-                        Some(digest) => rune::memo::cached(digest, || {
-                            memo::note_block_build();
-                            self.code(code, source, code_map, wrapped)
                         }),
-                        None => self.code(code, source, code_map, wrapped),
-                    },
+                        source,
+                    ),
+                    None if self.code_frame.as_ref().is_some_and(|w| w.wrap.is_some()) => {
+                        let inline_lang = self.scroll_wide && super::code::code_lang(source).is_some();
+                        let card = cached_card(inline_lang);
+                        if inline_lang { card } else { super::code::wrap_code_lang(card, source) }
+                    }
                     None => self.code(code, source, code_map, wrapped),
                 }
             }
@@ -305,13 +345,13 @@ impl Renderer<'_> {
                         let card = match self.settled_diff_card_digest(src, open, code_map) {
                             Some(digest) => rune::memo::cached(digest, || {
                                 memo::note_block_build();
-                                self.diff(src, code_map).key("card")
+                                self.diff(src, open, code_map).key("card")
                             }),
-                            None => self.diff(src, code_map).key("card"),
+                            None => self.diff(src, open, code_map).key("card"),
                         };
                         f(card, &DiffFrame { index: n, source: src, open })
                     }
-                    None => self.diff(src, code_map),
+                    None => self.diff(src, open, code_map),
                 }
             }
             Block::Mermaid(src) => {
@@ -329,7 +369,7 @@ impl Renderer<'_> {
             }
             Block::Image { src, alt, title } => self.image(src, alt, title),
             Block::Rule if s.rule.a <= 0.0 => el().w_full().h(0.0),
-            Block::Rule => el().w_full().h(0.5).fill(s.rule),
+            Block::Rule => el().role("separator").w_full().h(0.5).fill(s.rule),
             Block::List { .. } | Block::Quote(_) => unreachable!(),
         }
     }
@@ -373,16 +413,21 @@ fn item_label(blocks: &[Block]) -> String {
     for b in blocks {
         let text = match b {
             Block::Para(inl) | Block::Heading(_, inl) => unpadded_cow(&inl.text),
-            Block::Code(s) | Block::Diff(s) | Block::Mermaid(s) => std::borrow::Cow::Borrowed(s.as_str()),
+            Block::Code(s) | Block::Diff(s) | Block::Mermaid(s) if out.is_empty() => {
+                std::borrow::Cow::Borrowed(s.as_str())
+            }
             Block::Image { alt, .. } => std::borrow::Cow::Borrowed(alt.as_str()),
             _ => continue,
         };
-        if !text.is_empty() {
+        if !text.trim().is_empty() {
             if !out.is_empty() {
                 out.push('\n');
             }
             out.push_str(&text);
         }
+    }
+    if out.is_empty() {
+        return String::from("Task");
     }
     out
 }

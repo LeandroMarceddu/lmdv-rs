@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 mod handles;
 mod seqlock;
 mod source;
-pub use handles::{LiveRev, LiveShape};
+pub use handles::LiveRev;
 use seqlock::{KIND_MOVING, KIND_SET, KIND_SNAP, Snapshot};
 pub use source::{Source, Subscription, Wake};
 
@@ -55,30 +55,35 @@ struct Linear {
     starts: Mutex<Vec<(Weak<()>, f64)>>,
 }
 impl Linear {
-    fn start(&self, clock: &Arc<()>, now: f64) -> f64 {
+    fn start(&self, clock: &Arc<()>, now: f64) -> Option<f64> {
         let mut starts = lock_unpoisoned(&self.starts);
         starts.retain(|(clock, _)| clock.strong_count() > 0);
         let clock = Arc::downgrade(clock);
         if let Some((_, start)) = starts.iter().find(|(c, _)| c.ptr_eq(&clock)) {
-            return *start;
+            return Some(*start);
+        }
+        if !now.is_finite() {
+            return None;
         }
         starts.push((clock, now));
-        now
+        Some(now)
     }
-    fn peek_start(&self, clock: &Arc<()>, now: f64) -> f64 {
+    fn peek_start(&self, clock: &Arc<()>, now: f64) -> Option<f64> {
         let starts = lock_unpoisoned(&self.starts);
         let clock = Arc::downgrade(clock);
-        starts
-            .iter()
-            .find(|(c, _)| c.ptr_eq(&clock))
-            .map_or(now, |&(_, s)| s)
+        if let Some(&(_, start)) = starts.iter().find(|(c, _)| c.ptr_eq(&clock)) {
+            return Some(start);
+        }
+        now.is_finite().then_some(now)
     }
-    fn sample(&self, to: u128, elapsed: f64) -> (u128, bool) {
-        let t = if self.duration == 0.0 {
-            1.0
-        } else {
-            (elapsed / self.duration).clamp(0.0, 1.0)
+    fn sample(&self, to: u128, elapsed: Option<f64>) -> (u128, bool) {
+        if !self.duration.is_finite() || self.duration <= 0.0 {
+            return (to, false);
+        }
+        let Some(elapsed) = elapsed.filter(|e| e.is_finite()) else {
+            return (self.from, false);
         };
+        let t = (elapsed / self.duration).clamp(0.0, 1.0);
         if t >= 1.0 {
             return (to, false);
         }
@@ -454,6 +459,20 @@ impl Property {
         matches!(self, Property::Width | Property::Height)
     }
 }
+/// Upper clamp (logical points) for `live_width`, `live_height`, and declarative animated sizes.
+#[doc(hidden)]
+pub const MAX_LIVE_SIZE: f32 = 1_000_000.0;
+
+#[inline]
+fn encode_declarative_size(value: f32) -> u128 {
+    if value.is_finite() {
+        let c = value.clamp(0.0, MAX_LIVE_SIZE);
+        (if c == 0.0 { 0.0 } else { c }).to_bits() as u128
+    } else {
+        f32::NAN.to_bits() as u128
+    }
+}
+
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct Bound {
@@ -466,6 +485,11 @@ pub struct Bound {
     pub seen: Option<(u128, u64)>,
 }
 impl Bound {
+    pub const MODE_LIVE: u8 = 0;
+    pub const MODE_DECL: u8 = 1;
+    pub const MODE_AUTO_CLOSED: u8 = 2;
+    pub const MODE_AUTO_OPEN: u8 = 3;
+
     pub fn new<T: LiveValue>(binding: impl Into<Binding<T>>, property: Property) -> Self {
         let b = binding.into();
         Self {
@@ -476,9 +500,120 @@ impl Bound {
             seen: None,
         }
     }
+    /// Creates a declarative layout-size binding (`El::animated_width` / `El::animated_height`).
+    pub fn declarative_f32(value: f32, anim: Anim, property: Property) -> Self {
+        Self {
+            source: Source::new_with_kind_and_mode(
+                encode_declarative_size(value),
+                KIND_SET,
+                Self::MODE_DECL,
+            ),
+            property,
+            enter: Some(anim),
+            leave: None,
+            seen: None,
+        }
+    }
+    /// Creates a declarative `0 <-> auto` size binding (`El::animated_height_auto`).
+    pub fn declarative_auto(open: bool, anim: Anim, property: Property) -> Self {
+        let bits = if open {
+            f32::NAN.to_bits() as u128
+        } else {
+            0.0_f32.to_bits() as u128
+        };
+        let mode = if open {
+            Self::MODE_AUTO_OPEN
+        } else {
+            Self::MODE_AUTO_CLOSED
+        };
+        Self {
+            source: Source::new_with_kind_and_mode(bits, KIND_SET, mode),
+            property,
+            enter: Some(anim),
+            leave: None,
+            seen: None,
+        }
+    }
+    /// Binding mode stored inside `Source`: external `Live`/`Tween` (`0`), declarative length
+    /// (`1`), or declarative `0 <-> auto` collapsible height (closed `2`, open `3`).
+    #[inline]
+    pub fn mode(&self) -> u8 {
+        self.source.mode()
+    }
+    #[inline]
+    pub fn is_declarative(&self) -> bool {
+        self.mode() != Self::MODE_LIVE
+    }
+    #[inline]
+    pub fn is_auto_size(&self) -> bool {
+        matches!(self.mode(), Self::MODE_AUTO_CLOSED | Self::MODE_AUTO_OPEN)
+    }
+    #[inline]
+    pub fn is_auto_open(&self) -> bool {
+        self.mode() == Self::MODE_AUTO_OPEN
+    }
+    /// Whether `self` and `other` represent the same logical binding on a reconciled node.
+    #[inline]
+    pub fn same_identity(&self, other: &Self) -> bool {
+        if self.property != other.property {
+            return false;
+        }
+        let (a, b) = (self.mode(), other.mode());
+        if self.is_auto_size() && other.is_auto_size() {
+            true
+        } else if a == Self::MODE_DECL && b == Self::MODE_DECL {
+            true
+        } else {
+            a == Self::MODE_LIVE
+                && b == Self::MODE_LIVE
+                && Arc::ptr_eq(&self.source, &other.source)
+        }
+    }
+    /// Value-aware equality for memo verification diffs.
+    #[inline]
+    pub fn matches_for_diff(&self, other: &Self) -> bool {
+        let mode = self.mode();
+        if self.property != other.property
+            || self.enter != other.enter
+            || self.leave != other.leave
+            || mode != other.mode()
+        {
+            return false;
+        }
+        if mode == Self::MODE_LIVE {
+            Arc::ptr_eq(&self.source, &other.source)
+        } else {
+            self.source.load_value() == other.source.load_value()
+        }
+    }
+    #[inline]
+    pub fn raw_value_bits(&self) -> u128 {
+        self.source.load_value()
+    }
+    #[inline]
+    pub fn mark_seen_current(&mut self) {
+        let snap = self.source.snapshot();
+        self.seen = Some((snap.value, snap.op_seq));
+    }
+    /// Arms `Bound::read` to emit `LatchOp::Set` instead of `LatchOp::Snap` on the next latch.
+    #[inline]
+    pub fn mark_pending_set(&mut self) {
+        self.seen = Some((0, u64::MAX));
+    }
+    /// Replaces a freshly built declarative binding's target with a freshly measured intrinsic size
+    /// without mutating any cached `Source`, preserving the binding mode.
+    #[inline]
+    pub fn replace_target_f32(&mut self, value: f32) {
+        let bits = if value.is_finite() {
+            encode_declarative_size(value)
+        } else {
+            0
+        };
+        self.source = Source::new_with_kind_and_mode(bits, KIND_SET, self.mode());
+    }
     pub fn attach(&self, clock: &Arc<()>, now: f64) {
         if let Some(linear) = &self.source.linear {
-            linear.start(clock, now);
+            let _start = linear.start(clock, now);
         }
     }
     /// Current resting scalar value for a non-tween `f32` binding, without advancing `seen`.
@@ -493,7 +628,8 @@ impl Bound {
     pub fn peek_f32_at(&self, clock: &Arc<()>, now: f64) -> f32 {
         let bits = self.source.load_value();
         if let Some(linear) = &self.source.linear {
-            let (sampled, _) = linear.sample(bits, now - linear.peek_start(clock, now));
+            let elapsed = linear.peek_start(clock, now).map(|start| now - start);
+            let (sampled, _) = linear.sample(bits, elapsed);
             return f32::decode(sampled);
         }
         f32::decode(bits)
@@ -508,7 +644,8 @@ impl Bound {
     pub fn peek_read(&self, clock: &Arc<()>, now: f64) -> (Option<LatchOp>, bool) {
         let snap = self.source.snapshot();
         if let Some(linear) = &self.source.linear {
-            let (bits, active) = linear.sample(snap.value, now - linear.peek_start(clock, now));
+            let elapsed = linear.peek_start(clock, now).map(|start| now - start);
+            let (bits, active) = linear.sample(snap.value, elapsed);
             return (
                 (self.seen != Some((bits, snap.op_seq))).then_some(LatchOp::Snap(bits)),
                 active,
@@ -542,7 +679,8 @@ impl Bound {
     pub fn read(&mut self, clock: &Arc<()>, now: f64) -> (Option<LatchOp>, bool) {
         let snap = self.source.snapshot();
         if let Some(linear) = &self.source.linear {
-            let (bits, active) = linear.sample(snap.value, now - linear.start(clock, now));
+            let elapsed = linear.start(clock, now).map(|start| now - start);
+            let (bits, active) = linear.sample(snap.value, elapsed);
             if self.seen == Some((bits, snap.op_seq)) {
                 return (None, active);
             }

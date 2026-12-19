@@ -96,7 +96,20 @@ pub(super) fn resolve_spans(
                     let (a, b) = (s.start as usize, s.end as usize);
                     a < b && b <= code.len() && code.is_char_boundary(a) && code.is_char_boundary(b)
                 });
-                raw.sort_by_key(|s| s.start);
+                if !raw.is_sorted_by_key(|s| s.start) {
+                    let mut order: Vec<usize> = (0..raw.len()).collect();
+                    rune_core::sort::small_sort_unstable_by(&mut order, |&a, &b| (raw[a].start, a) < (raw[b].start, b));
+                    for start in 0..order.len() {
+                        let mut cur = start;
+                        while order[cur] != start {
+                            let next = order[cur];
+                            order[cur] = cur;
+                            raw.swap(cur, next);
+                            cur = next;
+                        }
+                        order[cur] = cur;
+                    }
+                }
                 (SharedSource::new(code), raw.into(), false)
             });
         }

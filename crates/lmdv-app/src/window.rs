@@ -4729,6 +4729,11 @@ impl WindowState {
         changed |= self.poll_theme_io();
         changed |= self.reap_transfers();
         changed |= self.pump_timers(now);
+        // OI-201: scrolling no longer re-runs the reader view through
+        // `Cx::window_layout`; the stored unscrolled layout derives every
+        // scroll-dependent reading value here. Only discrete changes (the
+        // section line's frame or the hairline's visibility) ask for a commit.
+        changed |= self.refresh_reader_derived();
         // H-02: the start page drops recents whose file is gone when it is
         // drawn, not only when `recents.json` is loaded. The sweep is throttled
         // and only runs while the start page is in front; a headless gate never
@@ -7557,7 +7562,7 @@ mod tests {
             elements.iter().any(|element| element.key.as_deref() == Some(&format!("tab-saved-{}", tab_key(tab)))),
             "H-08: the check draws in the tab's leading slot, not only in the toolbar"
         );
-        let tree = runtime.accessibility_json();
+        let tree = crate::test_support::a11y_json(&runtime);
         let status = a11y_node(&tree, "notice-text").expect("the notice's accessible text");
         assert_eq!(status.get("role").and_then(|value| value.as_str()), Some("status"));
         assert!(
@@ -7610,11 +7615,16 @@ mod tests {
             !elements.iter().any(|element| element.key.as_deref() == Some("start-page-scroll")),
             "H-09: a failed open never falls back to the home page"
         );
-        let title_path = format!("t-{}/pill/title/label", tab_key(tab));
+        // A content-width tab with an empty close slot draws the resting title as
+        // `pill/title/rest/label-rest` and keeps `pill/title/hovered/label` for hover.
+        let title_prefix = format!("t-{}/pill/title/", tab_key(tab));
         let tab_title = elements
             .iter()
-            .find(|element| element.path.ends_with(&title_path))
-            .unwrap_or_else(|| panic!("no title element at {title_path}"));
+            .find(|element| {
+                element.path.contains(&title_prefix)
+                    && element.key.as_deref().is_some_and(|key| key == "label" || key == "label-rest")
+            })
+            .unwrap_or_else(|| panic!("no title element under {title_prefix}"));
         // Rune wraps bidi contexts in U+2068/U+2069 in the laid-out text.
         let drawn = tab_title.text.as_deref().unwrap_or("").replace(['\u{2068}', '\u{2069}'], "");
         assert_eq!(drawn.as_str(), title, "the tab shows its name only, no time");

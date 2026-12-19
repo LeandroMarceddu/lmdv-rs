@@ -6,6 +6,7 @@ use rune::{Align, Color, TextStyle};
 use super::connector::{self, label_box, title_box};
 use super::layered::{GCluster, GEdge, Graph, Spacing, layout};
 use super::route::Ctx;
+use crate::canvas::model::sanitize_font;
 use crate::canvas::parts::{Kind, Part};
 use crate::canvas::shape;
 pub(crate) use crate::canvas::shape::{NodeShape, RECT_RADIUS, boundary, node_size, outline, outline_with_radius};
@@ -320,7 +321,12 @@ fn draw_in(dir: Dir, p: &Parts, turned: bool) -> Option<Canvas> {
     };
     let mut title_boxes = Vec::with_capacity(clusters.len());
     let mut order: Vec<usize> = (0..clusters.len()).collect();
-    order.sort_by_key(|&i| depth_of(Some(i)));
+    crate::sort::small_sort_unstable_by(&mut order, |&a, &b| {
+        depth_of(Some(a))
+            .cmp(&depth_of(Some(b)))
+            .then_with(|| a.cmp(&b))
+            .is_lt()
+    });
     for i in order {
         let b = placed.clusters[i];
         if b == [0.0; 4] {
@@ -377,7 +383,7 @@ fn crossings(paths: &[Vec<[f32; 2]>], y: f32, x0: f32, x1: f32) -> Vec<f32> {
         .map(|w| w[0][0] + (w[1][0] - w[0][0]) * (y - w[0][1]) / (w[1][1] - w[0][1]))
         .filter(|x| (x0..=x1).contains(x))
         .collect();
-    xs.sort_unstable_by(f32::total_cmp);
+    crate::sort::small_sort_unstable_by(&mut xs, |a, b| a.total_cmp(b).is_lt());
     xs
 }
 
@@ -491,8 +497,18 @@ fn draw_node(c: &mut Canvas, node: &DrawNode, ctr: [f32; 2], paint: &DiagramStyl
 pub(crate) const PERSON: f32 = 30.0;
 
 fn class_fonts(paint: &DiagramStyle) -> (TextStyle, TextStyle, TextStyle) {
-    let stereo = TextStyle { size: paint.font.size - 2.0, line_height: paint.font.line_height - 4.0, italic: true, ..paint.font };
-    (bold(paint.font), small(paint), stereo)
+    let base = sanitize_font(paint.font);
+    let stereo = TextStyle {
+        size: (base.size - 2.0).max(0.5),
+        line_height: if base.line_height > 0.0 {
+            (base.line_height - 4.0).max(0.5)
+        } else {
+            0.0
+        },
+        italic: true,
+        ..base
+    };
+    (bold(base), small(paint), stereo)
 }
 
 /// A box of a stereotype, a name and two sections of rows (class members, requirement fields).

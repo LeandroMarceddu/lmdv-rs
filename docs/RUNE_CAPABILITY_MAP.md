@@ -1,8 +1,8 @@
 # Rune capability map for lmdv (native Markdown viewer)
 
 **Audited source:** Rune rev `d6d04d3e64180ba34ed4a976bb5fec9ff6769ad0` (2026-11-12),
-`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `f968704c7b090a72d2f222aec126313176602ca1`
-(2026-12-15; no local patches). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a
+`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `efca0b55e6cfc5648b3b2636cff1b684ee6ebbcd`
+(2026-12-19; no local patches). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a
 research snapshot from the audited rev; later Rune waves added multi-caret, `EditableGrid`, the Linux
 frame and other APIs—rows marked below and `docs/FEATURE_PARITY.md` give current status. Re-check rows
 touched by a bump (text metrics, focus, a11y, wheel) before relying on them. `docs/ARCHITECTURE.md` and
@@ -93,6 +93,12 @@ re-parsing.
 - Word-by-word reveal for incoming text: `reveal(seconds)` (`markdown.rs:276-282`), `El::reveal`
   (`crates/rune/src/el/text.rs:372-378`).
 - Bidi: per-block direction with `dir_tentative` (`markdown.rs:346-356`; `markdown/bidi.rs`).
+- Layout reads: `Cx::layout` (`crates/rune-el/src/runtime/layout_read/cx_reads.rs`) returns the unscrolled
+  rect in window points as if every scroll viewport were at its top-left, so scrolling does not re-run a
+  view that reads it; `Cx::window_layout` returns the scrolled window rect and re-runs the view when a
+  scroll moves the element. `Cx::layout_with` / `window_layout_with` project a rect to a cheaper value
+  (for example a bool crossing) and only re-run when that value changes. lmdv's reader measures the
+  unscrolled document layout once per view build and derives scroll-relative state in `WindowState::poll`.
 
 ### 1.3 Which GFM and app-specific constructs need work
 
@@ -388,13 +394,20 @@ cannot even be placed under the pointer there (`el/handlers.rs:170-176`). Cross-
 
 ### 5.3 Window chrome
 
-- `Titlebar::new(height).traffic_lights(x,y)` replaces the native title bar **on macOS and Windows only**;
-  "Elsewhere the native frame stays and ChromeInsets is zero" (`window/titlebar.rs:15-31`), enforced by
-  `custom_frame()` returning false off macOS/Windows (`window/chrome.rs:56-64`) and `place_chrome` returning 0
-  (`chrome.rs:9-24`).
+- `Titlebar::new(height).traffic_lights(x,y)` replaced the native title bar on macOS and Windows **at early
+  pins**; Rune now also provides its own Linux frame (see the `efca0b55` bullets below and ADR-030).
 - `.window_drag()` on any element moves the window on every platform (double-click zooms/minimises)
   (`el/layout.rs:590-600`); `shell::WindowTitlebar` builds the band + tab strip + insets
   (`crates/rune-kit/src/shell/titlebar.rs:1-40`); `shell::Page` gives settings/lock-screen pages the same chrome.
+- **At `efca0b55` (Rune #10071):** `El::modal_exempt(true)` keeps an element (and its children) live above
+  modal scrims while focus stays in the modal; `SplitView::titlebar(bool)` omits the shell's sidebar
+  titlebar band; `SplitView::window_drag(bool)` and `Page`/`Toolbar::window_drag(bool)` enable or disable
+  kit drag regions. lmdv uses the title row's `.modal_exempt(true).window_drag()` and
+  `SplitView::titlebar(false).window_drag(false)` (ADR-030, OI-251/OI-254 fixed).
+- Rune also provides its own Linux frame now (`own_frame(true)` with a GPU Wayland CSD / native fallback,
+  since #7558), so the app-drawn Linux title row and flat captions sit inside Rune's rounded frame
+  (`RUNE_LINUX_FRAME=0` keeps the native Linux frame). `Cx::caption_color` feeds the palette ink to
+  Windows caption glyphs (OI-252 fixed).
 - **Borderless on Linux is possible** (`WindowOptions::borderless` → `with_decorations(!borderless)`,
   `window/spec.rs:74-76, 153`) but Rune exposes **no interactive edge resize**: there is no
   `drag_resize_window` anywhere; only programmatic `Tx::resize_window`/`resize_window_instant`
@@ -460,7 +473,8 @@ custom Linux chrome M plus a Rune patch (high on Wayland); drag-out L, effective
   (`Cargo.toml:66-77`).
 - Deterministic introspection: `Runtime::accessibility_tree()` / `accessibility_json()`
   (`a11y/tree.rs:264-280`), `Runtime::accessibility_action` (`a11y/actions.rs:121`), `--tree` writes it under
-  `"accessibility"` (`tooling/trace.rs:383`).
+  `"accessibility"` (`tooling/trace.rs:383`). At `efca0b55` `accessibility_json()` returns Rune's own
+  `rune_json::Value`; app tests convert it through `test_support::a11y_json`.
 - **Limits:** virtualised rows expose mounted rows only (README `crates/rune/README.md:2410-2412`); a canvas-drawn
   editor (our own layout) must report text/caret/selection manually or keep a `text_input` for AT.
 
@@ -635,18 +649,19 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `f968704c7b090a72d2f222aec126313176602ca1`
-  (2026-12-15), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
-- Rune's workspace `[patch.crates-io]` lists five crates: `wgpu`, `wgpu-hal`, `naga`, `winit`,
-  `parley_engine` (with `vendor/*.patch`). **A dependency's `[patch]` does not apply to the
-  dependent workspace**, so lmdv vendors those dirs and repeats the block, or it will build
-  against stock crates and lose fixes (bidi L1, text shaping cache, Wayland/Win32 window fixes,
-  naga constant folding, the trimmed wgpu graph). The accesskit adapters and
-  `resvg`/`usvg`/`tiny-skia-path` are path dependencies inside Rune's manifests, not root patches;
-  `sctk-adwaita` and `tiny-skia-path` are no longer vendored at all (#7558/#7559).
-- Keep the `Cargo.lock`; Rune depends on pre-release-ish ranges: `wgpu ~30.0.1`, `winit 0.30.13`, `taffy 0.15`,
-  `parley 0.12`, `resvg` (vendored as `rune-resvg`) 0.50, `pulldown-cmark 0.13`
-  (`crates/rune/Cargo.toml`; `crates/rune-kit/Cargo.toml`).
+- Pin `rune`, `rune-kit`, `rune-i18n` and `rune-highlights` to the vendored
+  tree at rev `efca0b55e6cfc5648b3b2636cff1b684ee6ebbcd` (2026-12-19), toolchain
+  `1.99.1` (`rust-toolchain.toml`), edition 2024.
+- At `efca0b55` Rune split its runtime into `rune-el`, `rune-runtime`,
+  `rune-runtime-a11y`, `rune-runtime-paint`, `rune-render-core`,
+  `rune-render-fx`, `rune-host`, `rune-shell`, `rune-layout`, `rune-shape` and
+  related crates, and retired its forked `vendor/` tree (`wgpu`, `wgpu-hal`,
+  `naga`, `winit`, `parley_engine` now resolve through Rune's normal crate
+  dependencies). The root workspace therefore has **no `[patch.crates-io]`**;
+  `scripts/check-vendor.sh` rejects any reference to `vendor/rune/vendor/` and
+  checks the existing retired-crate rules.
+- Keep the `Cargo.lock`; Rune pins its own crate versions, and the pin check
+  verifies `vendor/rune/UPSTREAM.md` matches `docs/RUNE_PIN.md`.
 - Patching Rune itself: no local patches remain. The four core patches were
   retired at `07bf8c5d3` (#2743) and the six rune-kit patches at `6ddd9948`:
   #6729 gives the flexible toolbar centre and `Toolbar::label`; #6781 gives
@@ -654,35 +669,27 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
   intrinsic widths and configurable drag slop. The app opts in with
   `TabStrip::intrinsic_widths(true)` and `.drag_threshold(5.0)`.
   `scripts/apply-rune-patches.sh --check` is a clean no-op; upstream
-  `rune-kit-core` shell tests cover the behavior. At `f968704`, #7579 adds
-  `EditableGrid`, `GridEditState`, the 2D TSV codec, `TextInput::on_key_preview`
-  and always-on 1-based `Table` ARIA coordinates; #7558 draws the Wayland CSD
-  frame in Rune instead of `sctk-adwaita`.
-- **Do not** `[patch]` `rune` to a local copy and also consume it from crates.io; pick one source for all four
-  Rune crates (git rev) and patch with path overrides in the same table.
+  `rune-kit-core` shell tests cover the behavior. #7579 adds `EditableGrid`,
+  `GridEditState`, the 2D TSV codec, `TextInput::on_key_preview` and
+  always-on 1-based `Table` ARIA coordinates; #10044 adds `WheelForward` and
+  `Tx::forward_wheel_with`; #10071 adds `El::modal_exempt(bool)` and
+  `SplitView`/`Page`/`Toolbar` `window_drag(bool)` plus `SplitView::titlebar(bool)`.
+  `Tx::accessibility_json()` returns Rune's `rune_json::Value`.
+- lmdv consumes the vendored Rune crates by path and, at `efca0b55`, has no root `[patch.crates-io]`;
+  do not add a local patch without re-vendoring and recording the divergence in `docs/DECISIONS.md`.
+  The old `vendor/rune/vendor/` directory is gone (Rune retired its forked dependency tree).
 
 ### 9.4 Suggested dependency block
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "f968704c7b090a72d2f222aec126313176602ca1",
+rune = { git = "https://github.com/anomalyco/rune", rev = "efca0b55e6cfc5648b3b2636cff1b684ee6ebbcd",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }
-rune-mermaid = { git = "…", rev = "…" }
 rune-i18n = { git = "…", rev = "…" }          # optional; codegen in build.rs
-rune-theme-opencode = { git = "…", rev = "…" } # only if you want the ported OpenCode theme
-ratex-parser = "0.1.15"
-ratex-layout = "0.1.15"
-ratex-svg = { version = "0.1.15", features = ["standalone", "embed-fonts"] }
 # PDF, later: typst + typst-pdf (separate renderer)
-
-[patch.crates-io]
-wgpu = { path = "vendor/wgpu" }
-wgpu-hal = { path = "vendor/wgpu-hal" }
-naga = { path = "vendor/naga" }
-winit = { path = "vendor/winit" }
-parley_engine = { path = "vendor/parley_engine" }
+# No [patch.crates-io] at efca0b55: Rune retired its forked vendor tree.
 ```
 
 Linux build deps: `libxkbcommon libxkbcommon-x11 wayland mesa-vulkan-drivers` (Arch), per README

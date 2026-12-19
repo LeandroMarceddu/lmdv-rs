@@ -1,7 +1,7 @@
 //! TextInput and Textarea (`@opencode/ui` forms/text-input, forms/textarea), and the older
 //! TextField (`components/text-field`).
 
-use rune::{Color, El, Icon, RichStyle, TextEdit, TextStyle, icon, row};
+use rune::{Color, El, Icon, RichStyle, TextStyle, icon, row};
 
 use crate::{Acts, Kit, State};
 
@@ -64,16 +64,16 @@ pub(crate) fn field_shell(k: &Kit, e: El, plain: bool, state: State, invalid: bo
 }
 
 /// Shared inner `text_input` setup for `TextInput`, `TextArea`, `TextField`, and `CodeEditor`:
-/// moves an already-detached `TextEdit::view_snapshot` into `El` without a second clone or wipe.
-pub(crate) fn editor_input_owned(
+/// wraps a pooled [`rune::el::InputSpec`] snapshot into `El` without discarding or re-cloning it.
+pub(crate) fn editor_input_spec(
     k: &Kit,
-    edit: TextEdit,
+    spec: Box<rune::el::InputSpec>,
     style: TextStyle,
     ink: Color,
     placeholder: String,
     hint: Color,
 ) -> El {
-    El::text_input_owned(edit, style)
+    spec.into_text_input(style)
         .key("input")
         .color(ink)
         .rich_style(kit_rich_style(k))
@@ -99,7 +99,7 @@ pub(crate) struct ActionButton {
 /// Shared inline action button (copy or clear) inside `TextInput` and `TextField`.
 pub(crate) fn action_button(k: &Kit, spec: ActionButton, disabled: bool, acts: Acts) -> El {
     let glyph = k.text_size(16.0);
-    let side = spec.side + glyph - 16.0;
+    let side = k.touch_floor(spec.side + glyph - 16.0);
     let mut b = row()
         .key(spec.key)
         .role("button")
@@ -225,6 +225,9 @@ macro_rules! common_field_setters {
             /// Enable or disable Smart Dashes (`--` -> `–`, `---` -> `—`) on this field
             /// ([`El::smart_dashes`](rune::El::smart_dashes)).
             [vis] smart_dashes(on: bool);
+            /// Enable or disable automatic double-space period substitution (`"  "` -> `". "`) on
+            /// this field ([`El::smart_period`](rune::El::smart_period)).
+            [vis] smart_period(on: bool);
             /// Enable or disable system Text Replacement on this field
             /// ([`El::text_replacement`](rune::El::text_replacement)).
             [vis] text_replacement(on: bool);
@@ -235,6 +238,18 @@ macro_rules! common_field_setters {
             [edit S] on_change(f: impl Fn(&mut S, &mut Tx) + 'static) => change;
             [edit S] on_key(f: impl Fn(&mut S, &rune::KeyEvent, &mut Tx) -> bool + 'static) => key;
             [set] invalid(i: bool) => invalid;
+            /// Marks the inner editable node as required before submitting (ARIA
+            /// `aria-required`, [`El::required`](rune::El::required)). Unset by default.
+            [some] required(required: bool) => required;
+            /// How typing in this field suggests or completes values
+            /// ([`El::auto_complete`](rune::El::auto_complete), ARIA `aria-autocomplete`).
+            /// Leave unset for ARIA's implicit `none` default.
+            [some] auto_complete(mode: rune::AutoComplete) => auto_complete;
+            /// The suggestion this field's arrow keys highlight, by its key
+            /// ([`El::active_descendant`](rune::El::active_descendant), ARIA
+            /// `aria-activedescendant`): focus stays in the field while a screen reader reads
+            /// the highlighted row. Passing `None` or `Some("")` clears the reference.
+            [val] active_descendant(key: Option<impl Into<String>>) => active = key.map(Into::into);
         }
         #[doc = concat!(
             "Scroll enclosing scroll viewports to bring this field's caret into view when it gains\n",
@@ -268,6 +283,14 @@ macro_rules! common_field_setters {
         )]
         pub fn read_only(mut self, read_only: bool) -> Self {
             self.read_only = read_only;
+            self
+        }
+        /// Opt into coalescing consecutive same-frame plain text edits when this field's binding
+        /// and edit policy stay stable without callbacks ([`El::coalesce_edits`](rune::El::coalesce_edits)).
+        /// May borrow `on_edit` once across a contiguous plain-text burst (so `on_edit` must stay a
+        /// side-effect-free accessor). Off by default (`false`).
+        pub fn coalesce_edits(mut self, on: bool) -> Self {
+            self.edits.visual(move |e| e.coalesce_edits(on));
             self
         }
         crate::controls::state_setters!();
@@ -357,6 +380,12 @@ macro_rules! rich_forwarders {
             [vis] input_mode(mode: rune::InputMode);
             /// Browser and OS autofill hint ([`El::autofill`](rune::El::autofill), HTML `autocomplete`).
             [vis] autofill(hint: rune::Autofill);
+            /// Override virtual keyboard auto-capitalization
+            /// ([`El::autocapitalize`](rune::El::autocapitalize), HTML `autocapitalize`).
+            [vis] autocapitalize(mode: rune::Autocapitalize);
+            /// Override virtual keyboard autocorrection, suggestions, and smart punctuation
+            /// ([`El::autocorrect`](rune::El::autocorrect), HTML `autocorrect`).
+            [vis] autocorrect(on: bool);
             /// The most characters this field takes ([`El::max_len`](rune::El::max_len), Unicode
             /// scalar values): typing past it does nothing, and a paste or IME commit is cut to fit
             /// at a grapheme's edge.
@@ -377,9 +406,26 @@ macro_rules! rich_forwarders {
     };
 }
 
-/// Secondary-press and paste hooks every field forwards to its inner editor (skipped when disabled).
+/// Physical-input, secondary-press, and paste hooks every field forwards to its inner editor
+/// (skipped when disabled).
 macro_rules! field_hook_forwarders {
     ($ctor:literal) => {
+        hook_doctest_method!(
+            $ctor;
+            "Receives raw physical keyboard events on the focused inner editor before logical\nediting, app shortcuts, and focus navigation ([`El::on_physical_input`](rune::El::on_physical_input)).\nMatch `PhysicalInput::Key { pressed: true, .. }` for key presses and check\n`tx.key_fallback().is_none()` before returning `true` so pending window and menu\nfallback actions still fall through. Skipped when disabled.";
+            "# use rune::{PhysicalInput, PhysicalKeyCode};\n# struct App { edit: TextEdit, presses: usize }\n# let s = App { edit: TextEdit::default(), presses: 0 };";
+            ".on_edit(|s: &mut App| &mut s.edit).on_physical_input(|s: &mut App, ev, tx| { if tx.key_fallback().is_some() { return false; } if let PhysicalInput::Key { key: PhysicalKeyCode::KeyA, pressed: true, .. } = ev { s.presses += 1; return true; } false }).build(&k)";
+            on_physical_input<S>(f: impl Fn(&mut S, &rune::PhysicalInput, &mut Tx) -> bool + 'static) => physical_input
+        );
+        /// Installs a pre-erased [`PhysicalInputHandler`](rune::PhysicalInputHandler) on the
+        /// focused inner editor ([`El::on_physical_input_handler`](rune::El::on_physical_input_handler)).
+        /// Match `PhysicalInput::Key { pressed: true, .. }` for key presses and check
+        /// `tx.key_fallback().is_none()` before returning `true` so pending window and menu
+        /// fallback actions still fall through. Skipped when disabled.
+        pub fn on_physical_input_handler(mut self, handler: rune::PhysicalInputHandler) -> Self {
+            self.edits.physical_input_handler(handler);
+            self
+        }
         hook_doctest_method!(
             $ctor;
             "Secondary press (right-click, control-click, Menu, Shift+F10) on the inner editor in\nplace of the default field menu (`El::on_secondary_press`). Skipped when disabled.";
@@ -471,11 +517,15 @@ use rune_headless::EditActs;
 pub(crate) use rune_headless::name_field;
 
 #[cfg(test)]
+mod a11y_state_tests;
+#[cfg(test)]
 mod builder_tests;
 #[cfg(test)]
 mod fill_and_wrap_tests;
 #[cfg(test)]
 mod no_wrap_tests;
+#[cfg(test)]
+mod pool_reuse_tests;
 #[cfg(test)]
 mod select_all_tests;
 #[cfg(test)]

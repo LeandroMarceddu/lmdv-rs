@@ -131,6 +131,7 @@ pub struct ViewportAnchor {
 /// heading that is not laid out (a footnote definition, or a block the frame
 /// has not mounted) is skipped; the first heading below the viewport ends the
 /// walk. `top` reports an at-top viewport, which needs no heading.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn anchor_from_layouts<F>(doc: &MdDoc, viewport_top: f32, top: bool, layout: F) -> ViewportAnchor
 where
     F: Fn(&str) -> Option<[f32; 4]>,
@@ -157,44 +158,43 @@ where
     }
 }
 
-/// Compute [`ViewportAnchor`] from the window's last layout (R-12).
+/// Compute [`ViewportAnchor`] from the unscrolled stored heading layout and
+/// the current scroll report (R-12).
 ///
-/// The layout reads are recorded as view reads, so the frame re-runs when a
-/// scroll moves the headings — exactly what the scroll spy needs.
-pub fn viewport_anchor<S>(cx: &Cx<S>, doc: &MdDoc, scroll: ScrollSnapshot) -> ViewportAnchor {
-    let Some(viewport) = cx.window_layout(ARTICLE_SCROLL_KEY) else {
-        return ViewportAnchor { top: scroll.is_top(), ..ViewportAnchor::default() };
-    };
-    anchor_from_layouts(doc, viewport[1], scroll.is_top(), |key| cx.window_layout(key))
-}
-
-/// The last heading whose top is above the outline activation line, or the
-/// first heading while layout is not ready yet (O-03).
-///
-/// The activation line is [`HEADING_ACTIVATION`] below the viewport's top, and
-/// slides down to the viewport's bottom edge through the document's last
-/// viewport of scroll, so the trailing headings — the ones that can never reach
-/// the top — still become the active row at the end (OI-017).
-pub fn active_heading<S>(cx: &Cx<S>, doc: &MdDoc, scroll: ScrollSnapshot) -> Option<String> {
-    /// Keep the per-frame layout reads bounded for generated documents.
-    const SPY_MAX: usize = 500;
-    let first = doc.headings.iter().enumerate().find(|(_, heading)| heading.in_toc).map(|(index, _)| index);
-    let Some(viewport) = cx.window_layout(ARTICLE_SCROLL_KEY) else {
-        return first.map(heading_key);
-    };
-    let activation = viewport[1] + activation_line(viewport[3], scroll);
-    let mut active = None;
-    for (index, heading) in doc.headings.iter().enumerate().take(SPY_MAX) {
-        if !heading.in_toc {
+/// `headings` are document-space tops below the viewport's top at offset zero;
+/// subtracting the scroll offset gives the current positions with no view
+/// layout read. The same nearest-heading-above and at-top rules as
+/// [`anchor_from_layouts`] apply.
+pub fn viewport_anchor_from_headings(
+    doc: &MdDoc,
+    headings: &[crate::section::MeasuredHeading],
+    scroll: ScrollSnapshot,
+) -> ViewportAnchor {
+    if scroll.is_top() {
+        return ViewportAnchor { top: true, ..ViewportAnchor::default() };
+    }
+    let viewport_top = scroll.offset;
+    let mut best: Option<(usize, f32)> = None;
+    let mut measured = headings.iter().peekable();
+    for (index, heading) in doc.headings.iter().enumerate() {
+        // A footnote definition's heading is not a document block; every
+        // drawn heading, including h5/h6, can anchor a position (R-12).
+        if heading.block == usize::MAX {
             continue;
         }
-        let Some(rect) = cx.window_layout(&heading_key(index)) else { continue };
-        if rect[1] > activation {
+        while measured.peek().is_some_and(|heading| heading.index < index) {
+            measured.next();
+        }
+        let Some(rect) = measured.peek().copied().filter(|heading| heading.index == index) else { continue };
+        if rect.top > viewport_top + 0.5 {
             break;
         }
-        active = Some(heading_key(index));
+        best = Some((index, (viewport_top - rect.top).max(0.0)));
     }
-    active.or_else(|| first.map(heading_key))
+    match best {
+        Some((heading, offset)) => ViewportAnchor { heading: Some(heading), offset, top: false },
+        None => ViewportAnchor::default(),
+    }
 }
 
 /// Where the outline's activation line sits below the viewport's top (O-03).
@@ -1323,6 +1323,31 @@ Closing paragraph.
         let top = anchor_from_layouts(&doc, 500.0, true, layout);
         assert!(top.top);
         assert_eq!(top.heading, None);
+    }
+
+    #[test]
+    fn the_anchor_from_unscrolled_headings_follows_the_scroll_offset() {
+        use crate::section::MeasuredHeading;
+
+        let doc = lmdv_md::parse("# Top\n\nText\n\n## Second\n\nMore\n");
+        let layout = [
+            MeasuredHeading { index: 0, top: 40.0, bottom: 70.0 },
+            MeasuredHeading { index: 1, top: 420.0, bottom: 442.0 },
+        ];
+        let scrolled = ScrollSnapshot { offset: 500.0, max: 2000.0, viewport: 700.0 };
+        let anchor = viewport_anchor_from_headings(&doc, &layout, scrolled);
+        assert_eq!(anchor.heading, Some(1));
+        assert!((anchor.offset - 80.0).abs() < 0.01, "the heading sits 80 pt above the top");
+
+        let near_top = ScrollSnapshot { offset: 200.0, max: 2000.0, viewport: 700.0 };
+        let anchor = viewport_anchor_from_headings(&doc, &layout, near_top);
+        assert_eq!(anchor.heading, Some(0));
+        assert!((anchor.offset - 160.0).abs() < 0.01);
+
+        let top = ScrollSnapshot { offset: 0.0, max: 2000.0, viewport: 700.0 };
+        let anchor = viewport_anchor_from_headings(&doc, &layout, top);
+        assert!(anchor.top);
+        assert_eq!(anchor.heading, None);
     }
 
     #[test]

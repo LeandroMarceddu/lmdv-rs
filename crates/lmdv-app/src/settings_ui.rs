@@ -882,7 +882,7 @@ mod tests {
         scene_settings(&mut state);
         let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
         runtime.frame(0.0);
-        let tree = runtime.accessibility_json();
+        let tree = crate::test_support::a11y_json(&runtime);
 
         let size_row = node(&tree, "settings-row-size").expect("the text size row");
         assert!(node(size_row, "settings-detail").is_none(), "only the size row's description was removed");
@@ -915,7 +915,7 @@ mod tests {
         scene(&mut state);
         let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
         runtime.frame(0.0);
-        runtime.accessibility_json()
+        crate::test_support::a11y_json(&runtime)
     }
 
     #[test]
@@ -950,7 +950,7 @@ mod tests {
             let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
 
             runtime.frame(0.0);
-            let before = runtime.accessibility_json();
+            let before = crate::test_support::a11y_json(&runtime);
             assert_eq!(
                 node(&before, &unbind).and_then(|row| row.get("name")).and_then(|value| value.as_str()),
                 Some(lmdv_i18n::t!("set.shortcutUnbind")),
@@ -968,7 +968,7 @@ mod tests {
                 assert!(state.unbind_shortcut("file.save"));
             });
             runtime.frame(1.0 / 60.0);
-            let after = runtime.accessibility_json();
+            let after = crate::test_support::a11y_json(&runtime);
             assert!(node(&after, &unbind).is_none(), "Unbind disappears once the override is gone");
             assert_eq!(
                 node(&after, &chord).and_then(|row| row.get("name")).and_then(|value| value.as_str()),

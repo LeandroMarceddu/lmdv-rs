@@ -173,12 +173,9 @@ plan.
   cross-window tab drag and always-on-top are X11-only (Wayland uses menu
   actions such as Move tab to window…). Dragging a single tab to move the
   window uses a menu substitute.
-- **Client-side frame.** The Linux app-drawn caption buttons rely on Rune's
-  internal `rune-frame`/`rune-caption` keys for modal isolation, and drag-region
-  suppression is an app-side workaround; both are pinned by tests at Rune
-  `f968704` (OI-251, OI-254). Linux rounded corners need a compositing manager
-  on X11; bare X11 falls back to square corners with no rounded clip (the
-  floating hairline border stays).
+- **Client-side frame.** Linux rounded corners need a compositing manager on
+  X11; bare X11 falls back to square corners with no rounded clip (the floating
+  hairline border stays).
 - **Math.** Formulas are rendered as images: they are not selectable or
   searchable as text, and exports embed 2× PNG formulas with TeX alt text (no
   MathML or Word OMML).
@@ -228,8 +225,12 @@ plan.
   edit entry (`Ctrl+E` still edits); the open cap is 32 MiB. Block mode is
   chosen when the edit session starts (Auto enables it above 64 KiB or 1500
   lines).
-- **Scrolling performance.** Wheel-tick frames on large documents rebuild the
-  view (~27–47 ms p95); incremental glide frames meet the 8 ms budget (OI-201).
+- **Scrolling.** Ordinary wheel notches and their glide rebuild no reader view
+  frames: headline, footnote, table and anchor positions are derived on the
+  frame clock from the stored unscrolled layout, and the progress hairline is a
+  live value. With the outline open, its scroll-spy reveal still commits once
+  per active-heading change (O-03); rare discrete section-line and post-idle
+  reading-block refreshes also commit.
 - **Memory.** Rune keeps a closed document's layout memory resident for up to
   about 10 seconds after the last frame (or immediately when the window is
   hidden), then releases it and trims the allocator. The active peak is
