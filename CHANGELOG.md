@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-19
+
 ### Added
 
 - Inline SVG now supports safe `<style>`/inline CSS for presentation paint,
@@ -27,8 +29,10 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   sidebar margin and drag shields are gone (OI-251/OI-254 fixed).
 - Notched mouse-wheel reading now forwards each notch through Rune's native
   `Tx::forward_wheel_with` with a speed-aware spring curve and `keep_handler`,
-  keeping Rune's clamping, velocity-retaining retargeting and scroll chaining
-  while ordinary notches request no view commit (OI-201).
+  keeping Rune's clamping, velocity-retaining retargeting and scroll chaining.
+  The reader derives scroll-dependent state from unscrolled layout on the frame
+  clock and the progress hairline is a live value, so ordinary notches and
+  glide frames rebuild no reader view (OI-201).
 
 ### Changed
 

@@ -226,6 +226,17 @@ fn long_page() -> String {
     source
 }
 
+/// A second page whose remembered heading sits above the inherited offset,
+/// with no asynchronous media to move the layout between frames.
+fn remembered_page() -> String {
+    let mut source = String::from("# Remembered page\n\nIntro paragraph before the remembered heading.\n\n");
+    source.push_str("## Remembered section\n\n");
+    for index in 0..30 {
+        source.push_str(&format!("Closing paragraph {index} after the remembered heading.\n\n"));
+    }
+    source
+}
+
 #[test]
 fn a_fragment_link_scrolls_to_its_heading() {
     let temp = TempDir::new().unwrap();
@@ -565,7 +576,7 @@ fn a_remembered_heading_wins_over_the_inherited_offset() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
     let first = state.open_synthetic("Long", &long_page());
-    let second = state.open_synthetic("README", include_str!("../../../README.md"));
+    let second = state.open_synthetic("Remembered", &remembered_page());
     state.activate_tab(first);
     let mut runtime = runtime(state);
     runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));

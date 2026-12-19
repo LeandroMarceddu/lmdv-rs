@@ -55,7 +55,7 @@ gpg --import lmdv-release-key.asc
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 # Linux AppImage detached signature (replace with the downloaded version):
-gpg --verify lmdv-0.17.0-x86_64.AppImage.asc lmdv-0.17.0-x86_64.AppImage
+gpg --verify lmdv-0.18.0-x86_64.AppImage.asc lmdv-0.18.0-x86_64.AppImage
 ```
 
 The release key fingerprint is

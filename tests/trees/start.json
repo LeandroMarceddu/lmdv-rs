@@ -3704,7 +3704,7 @@
       "loopPhase": null,
       "fill": "#00000000",
       "key": "start-version",
-      "text": "Version 0.17.0",
+      "text": "Version 0.18.0",
       "color": "#606369cc",
       "textStyle": {
         "size": 11.0,
@@ -5170,7 +5170,7 @@
                                                               12.0
                                                             ],
                                                             "key": "start-version",
-                                                            "name": "Version 0.17.0",
+                                                            "name": "Version 0.18.0",
                                                             "role": "label"
                                                           },
                                                           {

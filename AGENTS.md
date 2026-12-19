@@ -4,7 +4,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 
 **Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
-**Status:** v0.17.0 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). Rune is pinned at `efca0b55` (no local patches), with the public titlebar hooks (#10071) and notched-wheel forwarding (#10044) adopted; the scroll-invariant reader derives scroll state without view rebuilds. P7 packaging/hardening items remain (first tag carrying the signed AppImage `.asc` and optional Authenticode secrets). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
+**Status:** v0.18.0 released; P0–P6 implemented and the parity audit current (283 done, 41 substitutes, 0 partial, 18 n/a). Rune is pinned at `efca0b55` (no local patches), with the public titlebar hooks (#10071) and notched-wheel forwarding (#10044) adopted; the scroll-invariant reader derives scroll state without view rebuilds. P7 packaging/hardening items remain (optional Windows Authenticode configuration and manual desktop runtime checks). Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
 ---
 

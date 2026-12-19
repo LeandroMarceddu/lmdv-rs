@@ -5,7 +5,7 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.17.0** ·
+**Latest release: v0.18.0** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
@@ -14,9 +14,10 @@ Linux is the validated daily-use target: Wayland and X11, with lmdv's own
 frame). Windows and macOS draw a 32 pt title row too: Rune's caption buttons and
 Aero Snap on Windows, native traffic lights and a centred document title on
 macOS. Windows ships an installer and its core runtime checklist was manually
-confirmed. The 0.16 titlebar (palette caption ink and Windows 11 corner
-rounding), inline media playback and the subtitle overlay were runtime-verified
-on Windows and macOS; CI compile-checks both platforms.
+confirmed. The titlebar (palette caption ink and Windows 11 corner rounding),
+inline media playback and the subtitle overlay were runtime-verified on Windows
+and macOS (2026-12-18); the 0.18 SVG, subtitle-placement and scroll changes are
+covered by tests and headless captures. CI compile-checks both platforms.
 
 ## What it does
 
@@ -28,18 +29,21 @@ on Windows and macOS; CI compile-checks both platforms.
   Undo), footnotes, GitHub callouts, flat YAML front matter, `[TOC]`,
   syntax-highlighted code with copy, local images and GitHub dark/light
   `<picture>` images, an allowlisted raw HTML subset (including
-  `<figure>`/`<figcaption>`), inline SVG (shapes, dash patterns, gradients and
-  local `defs`/`use`), 17 Mermaid diagram families (unsupported types keep
-  their source with an error), GitHub-rules math, and local video/audio
-  playback with local WebVTT/SRT `<track>` subtitles (inline styling, WebVTT
-  placement and a track selector) on Linux, Windows and macOS.
+  `<figure>`/`<figcaption>` and baseline-shifted `<sub>`/`<sup>`), inline SVG
+  (shapes, transforms, dash patterns, gradients, local `defs`/`use`/`symbol`
+  sizing, sampled gradient strokes and safe SVG CSS), 17 Mermaid diagram
+  families (unsupported types keep their source with an error), GitHub-rules
+  math, and local video/audio playback with local WebVTT/SRT `<track>`
+  subtitles (inline styling, WebVTT placement and a track selector) on Linux,
+  Windows and macOS.
 - Remembers per-file reading positions, recent files, themes and text settings,
   and restores windows, tabs and reading anchors (session restore is on by
   default). Includes outline, back/forward history, keyboard reading keys,
   image/diagram lightbox (PNG/SVG copy and save), reading progress and time,
-  selection stats, bookmarks,
-  annotations with Markdown export, task inbox and backlinks across open
-  documents, hover link peek for open local targets, and a structure minimap.
+  native wheel glides that rebuild no reader view frames, selection stats,
+  bookmarks, annotations with Markdown export, task inbox and backlinks across
+  open documents, hover link peek for open local targets, and a structure
+  minimap.
 - Edits with a split source editor and live preview, switching to a virtualized
   block editor for large files: explicit save/Save As with line-ending and BOM
   preservation, crash-recovery drafts, file watching and conflict guards,
@@ -54,8 +58,8 @@ on Windows and macOS; CI compile-checks both platforms.
   row/column insert, delete, move and column alignment in the grid toolbar,
   plus table tools for sort, transpose, TSV paste and CSV export. Renames or
   moves documents with link rewriting (Markdown, wiki links, raw HTML
-  `<a href>` and multi-line labels) after a confirmation listing affected
-  links;
+  `<a href>` and multi-line labels) across the browser root, source/destination
+  and open-document folders after a confirmation listing affected links;
   includes text transforms (case, sort/dedupe, task toggle, renumber, extract
   selection), `[[wiki]]` autocomplete, named bookmarks, bounded save snapshots
   with restore, Markdown diagnostics, compare two tabs and git diff against
@@ -81,20 +85,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.17.0-x86_64.AppImage` or the raw `lmdv-0.17.0-x86_64` binary |
-| Windows | `lmdv-0.17.0-installer.exe` or the raw `lmdv-0.17.0-windows-x86_64.exe` |
-| macOS | `lmdv-0.17.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.17.0-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.18.0-x86_64.AppImage` or the raw `lmdv-0.18.0-x86_64` binary |
+| Windows | `lmdv-0.18.0-installer.exe` or the raw `lmdv-0.18.0-windows-x86_64.exe` |
+| macOS | `lmdv-0.18.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.18.0-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.17.0-x86_64.AppImage
-./lmdv-0.17.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.18.0-x86_64.AppImage
+./lmdv-0.18.0-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.17.0-macos-aarch64.tar.gz
+tar -xzf lmdv-0.18.0-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 
@@ -164,11 +168,12 @@ plan.
 - **Platform runtime.** Linux is the primary, runtime-validated daily-use
   target. Windows core runtime basics (single instance, associations,
   open/reveal, save conflicts, DACL, Default Apps, install/uninstall) were
-  manually confirmed, and the 0.16 titlebar (palette caption ink and Windows 11
+  manually confirmed, and the titlebar (palette caption ink and Windows 11
   corner rounding), inline media playback and the subtitle overlay were
-  runtime-verified on Windows and macOS (2026-12-18). Both platforms remain
-  compile-checked in CI; macOS has no automated runtime checklist, so platform
-  checks stay manual there.
+  runtime-verified on Windows and macOS (2026-12-18). The 0.18 SVG,
+  subtitle-placement and scroll changes are covered by tests and headless
+  captures. Both platforms remain compile-checked in CI; macOS has no automated
+  runtime checklist, so platform checks stay manual there.
 - **Wayland.** External file drags are not delivered to the app; tab tear-out,
   cross-window tab drag and always-on-top are X11-only (Wayland uses menu
   actions such as Move tab to window…). Dragging a single tab to move the
@@ -226,7 +231,7 @@ plan.
   chosen when the edit session starts (Auto enables it above 64 KiB or 1500
   lines).
 - **Scrolling.** Ordinary wheel notches and their glide rebuild no reader view
-  frames: headline, footnote, table and anchor positions are derived on the
+  frames: heading, footnote, table and anchor positions are derived on the
   frame clock from the stored unscrolled layout, and the progress hairline is a
   live value. With the outline open, its scroll-spy reveal still commits once
   per active-heading change (O-03); rare discrete section-line and post-idle
