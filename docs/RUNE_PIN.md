@@ -23,6 +23,14 @@ was actually vendored. Do not re-point the pin without re-vendoring, adapting
 app call sites to renamed upstream APIs and rerunning the goldens. There are no
 local patches to re-apply.
 
+The root workspace consumes Rune with `default-features = false`, so its
+`layer-effects` feature must stay in the explicit feature list. At `efca0b55`
+Rune drops `Kind::Layer` clips and fades when that feature is off (upstream
+later added a flattening fallback); without it scrolled article content paints
+over the header and layer image instances ghost through menus, sidebars and
+dialogs. The `lmdv` crate's `rune_layer_effects_feature_is_enabled` unit test
+guards the feature entry.
+
 ## Pin policy
 
 - Pin the **rev**, not a branch. Upstream promises `dev` is never rewritten, but a rev makes builds reproducible.

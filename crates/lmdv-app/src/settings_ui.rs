@@ -155,8 +155,9 @@ fn page_selector(state: &WindowState, kit: &Kit) -> El {
         false,
         |state: &mut WindowState, index| state.set_settings_page(SettingsPage::ALL[index]),
     )
-    .px(20.0)
-    .pb(4.0)
+    .w_fit()
+    .mx(20.0)
+    .mb(4.0)
 }
 
 /// OI-225: the command list with each command's current chord. Clicking a
@@ -991,6 +992,43 @@ mod tests {
         assert!(node(&tree, SETTINGS_THEME_RESET).is_some());
         assert!(node(&tree, "settings-theme-derived").is_some(), "the derived badge is shown");
         assert!(node(&tree, &format!("{SETTINGS_THEME_TOKEN}bg_accent")).is_some(), "kit tokens are listed");
+    }
+
+    #[test]
+    fn page_selector_hugs_its_tabs_inside_the_panel_margin() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        scene_settings(&mut state);
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        let rect = |key: &str| {
+            elements
+                .iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .rect
+        };
+        let panel = rect(SETTINGS_PANEL);
+        let page = rect(SETTINGS_PAGE);
+        let first = rect(&format!("{SETTINGS_PAGE}-0"));
+        let last = rect(&format!("{SETTINGS_PAGE}-2"));
+        assert!(
+            (page[0] - (panel[0] + 20.0)).abs() < 0.5,
+            "the 20 pt inset is an outer margin, not padding inside the bordered control: page={page:?} panel={panel:?}"
+        );
+        assert!(
+            page[2] < panel[2] * 0.75,
+            "the page selector must hug its tabs instead of stretching across the panel: page={page:?} panel={panel:?}"
+        );
+        assert!(
+            (first[0] - (page[0] + 2.0)).abs() < 0.5,
+            "the first segment sits inside the 2 pt groove inset: first={first:?} page={page:?}"
+        );
+        assert!(
+            (page[0] + page[2] - (last[0] + last[2])).abs() < 4.0,
+            "the bordered control ends just after the last segment: last={last:?} page={page:?}"
+        );
     }
 
     #[test]

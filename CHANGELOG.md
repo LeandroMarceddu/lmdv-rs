@@ -5,6 +5,17 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- The reader now clips scrolled headings, tables and code to the article
+  viewport again, and context menus, the sidebar and the settings footer no
+  longer show ghost icons or math images. Rune's `layer-effects` feature is
+  now enabled in the workspace dependency so clipped and faded layers are
+  composited in isolation.
+- The Settings page selector hugs its General / Keyboard shortcuts / Theme
+  editor tabs with a 20 pt outer margin instead of stretching its bordered
+  groove across the dialog panel.
+
 ## [0.18.0] — 2026-12-19
 
 ### Added

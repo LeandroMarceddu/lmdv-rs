@@ -20,3 +20,18 @@ fn main() {
     let launch = lmdv_io::parse_args(args, cwd);
     lmdv_app::run(launch);
 }
+
+#[cfg(test)]
+mod tests {
+    /// Rune ignores layer clips/fades unless `layer-effects` is compiled in:
+    /// without it scrolled articles paint over the header and images from
+    /// other layers ghost through menus, dialogs and the sidebar.
+    #[test]
+    fn rune_layer_effects_feature_is_enabled() {
+        let manifest = include_str!("../../../Cargo.toml");
+        assert!(
+            manifest.contains("\"layer-effects\""),
+            "the workspace rune dependency must enable layer-effects for clipped and faded layers"
+        );
+    }
+}

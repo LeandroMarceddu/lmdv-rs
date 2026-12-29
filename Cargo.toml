@@ -31,6 +31,9 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     # Rune f22ab04 gates X11 behind a feature that is off with default-features = false.
     "x11",
     "native-file-dialog",
+    # Rounded card and scroll clipping uses the layer pass; without Rune's
+    # layer-effects feature clips/fades lose their layer isolation.
+    "layer-effects",
     # Release builds keep `--snap`/`--tree`/`--script`; debug builds have it regardless.
     "tooling",
 ] }
