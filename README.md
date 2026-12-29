@@ -5,7 +5,7 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.18.0** ·
+**Latest release: v0.18.1** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
@@ -16,8 +16,9 @@ Aero Snap on Windows, native traffic lights and a centred document title on
 macOS. Windows ships an installer and its core runtime checklist was manually
 confirmed. The titlebar (palette caption ink and Windows 11 corner rounding),
 inline media playback and the subtitle overlay were runtime-verified on Windows
-and macOS (2026-12-18); the 0.18 SVG, subtitle-placement and scroll changes are
-covered by tests and headless captures. CI compile-checks both platforms.
+and macOS (2026-12-18); the 0.18 SVG, subtitle-placement and scroll changes,
+and the 0.18.1 layer-clipping and Settings fixes, are covered by tests and
+headless captures. CI compile-checks both platforms.
 
 ## What it does
 
@@ -85,20 +86,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.18.0-x86_64.AppImage` or the raw `lmdv-0.18.0-x86_64` binary |
-| Windows | `lmdv-0.18.0-installer.exe` or the raw `lmdv-0.18.0-windows-x86_64.exe` |
-| macOS | `lmdv-0.18.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.18.0-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.18.1-x86_64.AppImage` or the raw `lmdv-0.18.1-x86_64` binary |
+| Windows | `lmdv-0.18.1-installer.exe` or the raw `lmdv-0.18.1-windows-x86_64.exe` |
+| macOS | `lmdv-0.18.1-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.18.1-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.18.0-x86_64.AppImage
-./lmdv-0.18.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.18.1-x86_64.AppImage
+./lmdv-0.18.1-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.18.0-macos-aarch64.tar.gz
+tar -xzf lmdv-0.18.1-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 
@@ -171,9 +172,10 @@ plan.
   manually confirmed, and the titlebar (palette caption ink and Windows 11
   corner rounding), inline media playback and the subtitle overlay were
   runtime-verified on Windows and macOS (2026-12-18). The 0.18 SVG,
-  subtitle-placement and scroll changes are covered by tests and headless
-  captures. Both platforms remain compile-checked in CI; macOS has no automated
-  runtime checklist, so platform checks stay manual there.
+  subtitle-placement and scroll changes, and the 0.18.1 layer-clipping and
+  Settings fixes, are covered by tests and headless captures. Both platforms
+  remain compile-checked in CI; macOS has no automated runtime checklist, so
+  platform checks stay manual there.
 - **Wayland.** External file drags are not delivered to the app; tab tear-out,
   cross-window tab drag and always-on-top are X11-only (Wayland uses menu
   actions such as Move tab to window…). Dragging a single tab to move the

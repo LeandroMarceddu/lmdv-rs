@@ -3357,7 +3357,7 @@
       "rect": [
         394.0,
         565.75,
-        261.91,
+        254.91,
         20.0
       ],
       "opacity": 1.0,
@@ -3399,7 +3399,7 @@
       "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/window-body/content-pane/start-page-scroll/start-page/recents/recent-3/#2",
       "role": "text",
       "rect": [
-        665.91,
+        658.91,
         569.75,
         169.31,
         12.0
@@ -3432,7 +3432,7 @@
       ],
       "baseline": 579.25,
       "inkBounds": [
-        665.91,
+        658.91,
         569.75,
         169.31,
         12.0
@@ -3443,9 +3443,9 @@
       "path": "window-frame/window-surface/kit-root/window-content/shell/split/main-column/main-row/main-pane/window-body/content-pane/start-page-scroll/start-page/recents/recent-3/#3",
       "role": "text",
       "rect": [
-        845.23,
+        838.23,
         569.75,
-        66.77,
+        73.77,
         12.0
       ],
       "opacity": 1.0,
@@ -3460,7 +3460,7 @@
       "inert": false,
       "loopPhase": null,
       "fill": "#00000000",
-      "text": "Dec 9, 2026",
+      "text": "Dec 19, 2026",
       "color": "#606369cc",
       "textStyle": {
         "size": 11.0,
@@ -3471,14 +3471,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        66.77,
+        73.77,
         12.0
       ],
       "baseline": 579.25,
       "inkBounds": [
-        845.23,
+        838.23,
         569.75,
-        66.77,
+        73.77,
         12.0
       ]
     },
@@ -3704,7 +3704,7 @@
       "loopPhase": null,
       "fill": "#00000000",
       "key": "start-version",
-      "text": "Version 0.18.0",
+      "text": "Version 0.18.1",
       "color": "#606369cc",
       "textStyle": {
         "size": 11.0,
@@ -5085,12 +5085,12 @@
                                                                       "scroll-into-view"
                                                                     ],
                                                                     "bounds": [
-                                                                      845.2,
+                                                                      838.2,
                                                                       569.8,
-                                                                      66.8,
+                                                                      73.8,
                                                                       12.0
                                                                     ],
-                                                                    "name": "Dec 9, 2026",
+                                                                    "name": "Dec 19, 2026",
                                                                     "role": "label"
                                                                   }
                                                                 ],
@@ -5170,7 +5170,7 @@
                                                               12.0
                                                             ],
                                                             "key": "start-version",
-                                                            "name": "Version 0.18.0",
+                                                            "name": "Version 0.18.1",
                                                             "role": "label"
                                                           },
                                                           {

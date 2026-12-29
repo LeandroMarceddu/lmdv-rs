@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-29
+
 ### Fixed
 
 - The reader now clips scrolled headings, tables and code to the article
