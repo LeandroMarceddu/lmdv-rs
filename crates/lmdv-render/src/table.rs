@@ -55,21 +55,22 @@ impl Renderer<'_> {
         let available = (self.opts.width - 2.0).max(MIN_COLUMN);
         let total: f32 = widths.iter().sum();
         if total > available {
-            // Shrink toward the column, but never below a column's longest
-            // word (the floor loop below): text must not overlap itself. A
-            // table whose minimum widths still do not fit scrolls sideways
-            // inside the column (OI-138).
             let minimum_total: f32 = minimums.iter().sum();
             if minimum_total <= available {
-                let scale = available / total;
-                for width in &mut widths {
-                    *width *= scale;
-                }
+                // Shrink toward the column, but never below a column's longest
+                // word: freeze any column whose floor is above its proportional
+                // share and share the remaining width among the other columns.
+                // A plain proportional scale followed by `.max(floor)` would
+                // leave the table slightly wider than the column (and show a
+                // scrollbar) even though the floors fit.
+                widths = fit_columns(&widths, &minimums, available);
             }
+            // A table whose minimum widths still do not fit scrolls sideways
+            // inside the column (OI-138): its capped natural widths are kept,
+            // with the unbounded floors applied below.
         }
         // `MAX_COLUMN` caps wrapped content, never a word: every column keeps
-        // at least its floor even when the table would otherwise fit. Such a
-        // table grows past the column, and the scroller below shows it.
+        // at least its floor even when the table would otherwise fit.
         for (width, floor) in widths.iter_mut().zip(&minimums) {
             *width = (*width).max(*floor);
         }
@@ -210,6 +211,52 @@ impl Renderer<'_> {
     fn cell_style(&self, header: bool) -> TextStyle {
         if header { TextStyle { weight: 600.0, ..self.theme.body } } else { self.theme.body }
     }
+}
+
+/// Fits natural column widths into `available` while honoring every floor.
+///
+/// Columns whose proportional share falls below their floor are fixed at the
+/// floor; the remaining width is then shared by the other columns in
+/// proportion to their natural widths. Callers check that the floors fit first.
+fn fit_columns(natural: &[f32], floors: &[f32], available: f32) -> Vec<f32> {
+    let mut widths = vec![0.0; natural.len()];
+    let mut fixed = vec![false; natural.len()];
+    let mut free = available.max(0.0);
+    loop {
+        let remaining: f32 =
+            natural.iter().enumerate().filter(|(i, _)| !fixed[*i]).map(|(_, width)| width.max(0.0)).sum();
+        if remaining <= 0.0 {
+            for (i, width) in widths.iter_mut().enumerate() {
+                if !fixed[i] {
+                    *width = floors[i].max(0.0);
+                }
+            }
+            break;
+        }
+        let factor = free.max(0.0) / remaining;
+        let mut newly_fixed = false;
+        for i in 0..natural.len() {
+            if fixed[i] {
+                continue;
+            }
+            let candidate = natural[i].max(0.0) * factor;
+            if candidate < floors[i].max(0.0) {
+                widths[i] = floors[i].max(0.0);
+                fixed[i] = true;
+                free -= widths[i];
+                newly_fixed = true;
+            }
+        }
+        if !newly_fixed {
+            for i in 0..natural.len() {
+                if !fixed[i] {
+                    widths[i] = natural[i].max(0.0) * factor;
+                }
+            }
+            break;
+        }
+    }
+    widths
 }
 
 /// The table's accessible name: its header cells joined by commas.

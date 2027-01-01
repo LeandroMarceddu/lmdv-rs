@@ -1152,6 +1152,39 @@ fn a_long_code_word_widens_its_table_column_in_the_monospace_face() {
 }
 
 #[test]
+fn a_floor_above_a_columns_share_shrinks_the_other_columns_instead_of_scrolling() {
+    // The code token sets a floor above its proportional share, while the two
+    // wrapping text columns have huge natural widths. The table's floors fit
+    // the 760 pt width, so it must shrink the wrappable columns and stay inside
+    // the column instead of spilling over by the floor correction.
+    let token = "settings.waterUsageToDrainFlush";
+    let prose = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+    let tree =
+        Scene::new(&format!("| Key | Notes | More |\n| - | - | - |\n| `{token}` | {prose} | {prose} |\n")).render();
+    assert!(
+        tree.by_key("scroll").is_none(),
+        "the table whose floors fit the column must not grow a horizontal scroller"
+    );
+    let body = body_style();
+    let code = rune::TextStyle { size: body.size * 0.9, ..body.mono() };
+    let token_width = rune::text::measure(token, &[], code, None).0;
+    let table = tree.by_key("table").expect("the article's table");
+    assert!(table.rect[2] <= 758.5, "the table fits the 760 pt reading width: {}", table.rect[2]);
+    let first = tree.by_key("c0").expect("the first column");
+    assert!(
+        first.rect[2] >= token_width + 16.0,
+        "the floor still fits the code token: {} for {token_width}",
+        first.rect[2]
+    );
+    let second = tree.by_key("c1").expect("the second column");
+    let third = tree.by_key("c2").expect("the third column");
+    assert!(
+        (first.rect[2] + second.rect[2] + third.rect[2] - 758.0).abs() < 0.5,
+        "the floors and the remaining columns exactly fill the available width"
+    );
+}
+
+#[test]
 fn every_paragraph_text_reaches_the_tree() {
     for source in [FEATURES, MATH] {
         let scene = Scene::new(source);

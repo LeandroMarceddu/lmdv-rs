@@ -5,6 +5,13 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- Tables whose unbreakable-word floors fit the reading column now shrink their
+  wrapping columns to absorb a floor correction, instead of leaving the table
+  slightly wider than the column and showing a horizontal scrollbar / proxy
+  bar. The full-window table preview uses the same floor-aware distribution.
+
 ## [0.18.1] — 2026-12-29
 
 ### Fixed

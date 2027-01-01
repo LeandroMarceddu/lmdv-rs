@@ -325,6 +325,10 @@ fn widths_fit_the_view_and_cap_the_growth() {
         [900.0, 56.0],
         "a floor above the 360 pt cap still fits its column (OI-194)"
     );
+    let fitted = plan_widths(&[400.0, 400.0, 400.0], &[350.0, 56.0, 56.0], 500.0);
+    assert!((fitted[0] - 350.0).abs() < 0.01, "the floor column keeps its floor: {fitted:?}");
+    assert!(fitted.iter().sum::<f32>() <= 500.01, "the other columns absorb the floor correction: {fitted:?}");
+    assert!(fitted[1] >= 56.0 && fitted[2] >= 56.0, "every column keeps its own floor: {fitted:?}");
 }
 
 #[test]
@@ -798,6 +802,29 @@ fn a_link_in_the_preview_closes_it_and_follows_the_destination() {
     state.preview_table_link("#target", &mut tx);
     assert!(state.table_preview().is_none(), "the preview closes before the link acts");
     assert!(state.reading.landing.is_some(), "the fragment jump ran as an article link would");
+}
+
+#[test]
+fn a_table_with_a_fitting_floor_fits_the_reading_column_without_scrolling() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    let token = "settings.waterUsageToDrainFlush";
+    let prose = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+    let source = format!("| Key | Notes | More |\n| - | - | - |\n| `{token}` | {prose} | {prose} |\n");
+    state.open_synthetic("Mixed widths", &source);
+    let elements = render(state);
+    let table = elements.iter().find(|element| element.key.as_deref() == Some("table")).expect("the table");
+    assert!(table.rect[2] <= 664.5, "the table fits the 664 pt reading content width: {}", table.rect[2]);
+    assert!(
+        !elements
+            .iter()
+            .any(|element| { element.key.as_deref() == Some("scroll") && element.path.contains("table-block") }),
+        "no horizontal table scroller or proxy bar is needed when the floors fit"
+    );
+    assert!(
+        !elements.iter().any(|element| element.key.as_deref() == Some("table-proxy-bar")),
+        "the wide-table proxy bar stays hidden"
+    );
 }
 
 // ---- the reading column (OI-138) -----------------------------------------

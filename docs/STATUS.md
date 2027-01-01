@@ -1,8 +1,12 @@
 # Status
 
-**Updated:** 2026-12-29
+**Updated:** 2027-01-01
 **Phase:** v0.18.1 released (post-release UI fixes: Rune `layer-effects` layer clipping/ghost fix and fitted Settings page selector; scroll-invariant reader and native notched-wheel forwarding; Rune `efca0b55` with public titlebar hooks; safe SVG CSS/symbol/gradient strokes; styled/positioned subtitles with track selection and HTML/EPUB export; `<sub>`/`<sup>` baseline; multi-caret everywhere; wider rename link scan). The 342-row parity audit is current (283 done, 41 substitutes, 0 partial, 0 missing, 18 n/a); all P0 rows are done, and Windows/macOS runtime checks for the 0.16 titlebar behavior (caption ink/close hover, Windows 11 DWM rounding), media playback and subtitle overlay were verified 2026-12-18. Remaining: accepted gaps OI-257/258 and held/blocked items. Rune is pinned at `efca0b55` with no local patches; #10044 adds `WheelForward`/`Tx::forward_wheel_with`, #10071 adds `El::modal_exempt` and `SplitView`/`Page`/`Toolbar` `window_drag` plus `SplitView::titlebar`, and #7579's `EditableGrid`/`GridEditState` stays in the pin. lmdv draws its own 32 pt titlebar on Linux, Windows and macOS (ADR-030).
 **Implementation:** P0–P6 are complete and committed; P7 packaging/hardening items remain (optional Windows Authenticode configuration and manual desktop runtime checks).
+
+## Unreleased — table column width fit (2027-01-01)
+
+- **Tables slightly wider than the reading column:** when natural widths exceeded the available width but the columns' unbreakable-word floors fit, the renderer scaled every column proportionally and then raised any column below its floor. The raised floors were not absorbed by the wrapping columns, so the table could end slightly wider than the content width and show a horizontal scrollbar/proxy bar. Both `lmdv-render::table::table` and the full-window preview planner (`tables::plan_widths`) now freeze floor-bound columns and share the remaining width proportionally among the rest. Regression tests: renderer `a_floor_above_a_columns_share_shrinks_the_other_columns_instead_of_scrolling`, app `a_table_with_a_fitting_floor_fits_the_reading_column_without_scrolling` and `widths_fit_the_view_and_cap_the_growth`; reproduction table now fits at full width (1440/1600 windows: table 842/1002 pt in 844/1004 pt content) with no table scroller or proxy bar. `tests/golden/table-preview.png` and `tests/trees/table-preview.json` were refreshed (the wide preview's grid now fits its 1,257.5 pt view instead of overflowing by 140 pt); full `scripts/run-gates.sh` green (lmdv-app 1,607 passed / 5 ignored, lmdv-render 120 passed).
 
 ## v0.18.1 — post-release UI fixes (2026-12-29)
 

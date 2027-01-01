@@ -1068,14 +1068,58 @@ pub fn plan_widths(natural: &[f32], minimum: &[f32], available: f32) -> Vec<f32>
     let mut widths = if min_total > available {
         natural.to_vec()
     } else if max_total > available {
-        let factor = available / max_total;
-        natural.iter().zip(minimum).map(|(width, floor)| (width * factor).max(*floor)).collect()
+        fit_columns(natural, minimum, available)
     } else {
         let factor = (available / max_total).min(1.5);
         natural.iter().map(|width| width * factor).collect()
     };
     for (width, floor) in widths.iter_mut().zip(minimum) {
         *width = (*width).max(*floor);
+    }
+    widths
+}
+
+/// Fits natural widths into `available` while honoring every floor: columns
+/// whose proportional share falls below their floor are fixed at the floor and
+/// the rest share the remaining width in proportion to their natural widths.
+/// Callers check that the floors fit first.
+fn fit_columns(natural: &[f32], floors: &[f32], available: f32) -> Vec<f32> {
+    let mut widths = vec![0.0; natural.len()];
+    let mut fixed = vec![false; natural.len()];
+    let mut free = available.max(0.0);
+    loop {
+        let remaining: f32 =
+            natural.iter().enumerate().filter(|(i, _)| !fixed[*i]).map(|(_, width)| width.max(0.0)).sum();
+        if remaining <= 0.0 {
+            for (i, width) in widths.iter_mut().enumerate() {
+                if !fixed[i] {
+                    *width = floors[i].max(0.0);
+                }
+            }
+            break;
+        }
+        let factor = free.max(0.0) / remaining;
+        let mut newly_fixed = false;
+        for i in 0..natural.len() {
+            if fixed[i] {
+                continue;
+            }
+            let candidate = natural[i].max(0.0) * factor;
+            if candidate < floors[i].max(0.0) {
+                widths[i] = floors[i].max(0.0);
+                fixed[i] = true;
+                free -= widths[i];
+                newly_fixed = true;
+            }
+        }
+        if !newly_fixed {
+            for i in 0..natural.len() {
+                if !fixed[i] {
+                    widths[i] = natural[i].max(0.0) * factor;
+                }
+            }
+            break;
+        }
     }
     widths
 }

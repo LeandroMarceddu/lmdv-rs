@@ -8779,7 +8779,7 @@
       "rect": [
         46.0,
         143.0,
-        1397.5,
+        1257.5,
         122.5
       ],
       "opacity": 1.0,
@@ -8804,7 +8804,7 @@
       "rect": [
         46.0,
         143.0,
-        1397.5,
+        1257.5,
         42.5
       ],
       "opacity": 1.0,
@@ -8828,7 +8828,7 @@
       "rect": [
         46.0,
         143.0,
-        117.66,
+        101.54,
         42.5
       ],
       "opacity": 1.0,
@@ -8964,7 +8964,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-1",
       "role": "columnheader",
       "rect": [
-        163.66,
+        147.54,
         143.0,
         96.07,
         42.5
@@ -8991,7 +8991,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-1/#0",
       "role": "group",
       "rect": [
-        176.16,
+        160.04,
         152.06,
         53.06,
         24.38
@@ -9014,7 +9014,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-1/#0/#0",
       "role": "text",
       "rect": [
-        176.16,
+        160.04,
         152.06,
         53.06,
         24.38
@@ -9047,7 +9047,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        176.16,
+        160.04,
         152.06,
         53.06,
         24.38
@@ -9058,7 +9058,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-2",
       "role": "columnheader",
       "rect": [
-        259.73,
+        243.61,
         143.0,
         110.09,
         42.5
@@ -9085,7 +9085,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-2/#0",
       "role": "group",
       "rect": [
-        272.23,
+        256.11,
         152.06,
         63.86,
         24.38
@@ -9108,7 +9108,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-2/#0/#0",
       "role": "text",
       "rect": [
-        272.23,
+        256.11,
         152.06,
         63.86,
         24.38
@@ -9141,7 +9141,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        272.23,
+        256.11,
         152.06,
         63.86,
         24.38
@@ -9152,7 +9152,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-3",
       "role": "columnheader",
       "rect": [
-        369.81,
+        353.7,
         143.0,
         117.32,
         42.5
@@ -9179,7 +9179,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-3/#0",
       "role": "group",
       "rect": [
-        382.31,
+        366.2,
         152.06,
         69.17,
         24.38
@@ -9202,7 +9202,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-3/#0/#0",
       "role": "text",
       "rect": [
-        382.31,
+        366.2,
         152.06,
         69.17,
         24.38
@@ -9235,7 +9235,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        382.31,
+        366.2,
         152.06,
         69.17,
         24.38
@@ -9246,9 +9246,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-4",
       "role": "columnheader",
       "rect": [
-        487.14,
+        471.02,
         143.0,
-        286.76,
+        245.46,
         42.5
       ],
       "opacity": 1.0,
@@ -9273,7 +9273,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-4/#0",
       "role": "group",
       "rect": [
-        499.64,
+        483.52,
         152.06,
         46.94,
         24.38
@@ -9296,7 +9296,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-4/#0/#0",
       "role": "text",
       "rect": [
-        499.64,
+        483.52,
         152.06,
         46.94,
         24.38
@@ -9329,7 +9329,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        499.64,
+        483.52,
         152.06,
         46.93,
         24.38
@@ -9340,9 +9340,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-5",
       "role": "columnheader",
       "rect": [
-        773.9,
+        716.48,
         143.0,
-        286.76,
+        245.46,
         42.5
       ],
       "opacity": 1.0,
@@ -9367,7 +9367,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-5/#0",
       "role": "group",
       "rect": [
-        786.4,
+        728.98,
         152.06,
         81.84,
         24.38
@@ -9390,7 +9390,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-5/#0/#0",
       "role": "text",
       "rect": [
-        786.4,
+        728.98,
         152.06,
         81.84,
         24.38
@@ -9423,7 +9423,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        786.4,
+        728.98,
         152.06,
         81.83,
         24.38
@@ -9434,9 +9434,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-6",
       "role": "columnheader",
       "rect": [
-        1060.65,
+        961.95,
         143.0,
-        286.76,
+        245.46,
         42.5
       ],
       "opacity": 1.0,
@@ -9461,7 +9461,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-6/#0",
       "role": "group",
       "rect": [
-        1073.15,
+        974.45,
         152.06,
         78.53,
         24.38
@@ -9484,7 +9484,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-6/#0/#0",
       "role": "text",
       "rect": [
-        1073.15,
+        974.45,
         152.06,
         78.53,
         24.38
@@ -9517,7 +9517,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        1073.15,
+        974.45,
         152.06,
         78.53,
         24.38
@@ -9528,7 +9528,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-7",
       "role": "columnheader",
       "rect": [
-        1347.41,
+        1207.41,
         143.0,
         96.09,
         42.5
@@ -9555,7 +9555,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-7/#0",
       "role": "group",
       "rect": [
-        1359.91,
+        1219.91,
         152.06,
         51.78,
         24.38
@@ -9578,7 +9578,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-head/table-preview-head-7/#0/#0",
       "role": "text",
       "rect": [
-        1359.91,
+        1219.91,
         152.06,
         51.78,
         24.38
@@ -9611,7 +9611,7 @@
       ],
       "baseline": 169.56,
       "inkBounds": [
-        1359.91,
+        1219.91,
         152.06,
         51.78,
         24.38
@@ -9624,7 +9624,7 @@
       "rect": [
         46.0,
         185.5,
-        1397.5,
+        1257.5,
         80.0
       ],
       "opacity": 1.0,
@@ -9648,7 +9648,7 @@
       "rect": [
         46.0,
         185.5,
-        1397.5,
+        1257.5,
         40.0
       ],
       "opacity": 1.0,
@@ -9673,7 +9673,7 @@
       "rect": [
         46.0,
         185.5,
-        117.66,
+        101.54,
         39.5
       ],
       "opacity": 1.0,
@@ -9699,7 +9699,7 @@
       "rect": [
         58.5,
         193.06,
-        92.16,
+        76.04,
         24.38
       ],
       "opacity": 1.0,
@@ -9725,14 +9725,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        87.94,
+        62.45,
         24.38
       ],
       "baseline": 210.56,
       "inkBounds": [
         58.5,
         193.06,
-        87.93,
+        62.45,
         24.38
       ],
       "truncate": true,
@@ -9742,7 +9742,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c1",
       "role": "gridcell",
       "rect": [
-        163.66,
+        147.54,
         185.5,
         96.07,
         39.5
@@ -9768,7 +9768,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c1/#0",
       "role": "text",
       "rect": [
-        176.16,
+        160.04,
         193.06,
         26.18,
         24.38
@@ -9801,7 +9801,7 @@
       ],
       "baseline": 210.56,
       "inkBounds": [
-        176.16,
+        160.04,
         193.06,
         26.18,
         24.38
@@ -9812,7 +9812,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c2",
       "role": "gridcell",
       "rect": [
-        259.73,
+        243.61,
         185.5,
         110.09,
         39.5
@@ -9838,7 +9838,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c2/#0",
       "role": "text",
       "rect": [
-        325.79,
+        309.68,
         193.06,
         31.02,
         24.38
@@ -9871,7 +9871,7 @@
       ],
       "baseline": 210.56,
       "inkBounds": [
-        325.79,
+        309.68,
         193.06,
         31.02,
         24.38
@@ -9882,7 +9882,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c3",
       "role": "gridcell",
       "rect": [
-        369.81,
+        353.7,
         185.5,
         117.32,
         39.5
@@ -9908,7 +9908,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c3/#0",
       "role": "text",
       "rect": [
-        382.31,
+        366.2,
         193.06,
         91.82,
         24.38
@@ -9941,7 +9941,7 @@
       ],
       "baseline": 210.56,
       "inkBounds": [
-        382.31,
+        366.2,
         193.06,
         90.01,
         24.38
@@ -9953,9 +9953,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c4",
       "role": "gridcell",
       "rect": [
-        487.14,
+        471.02,
         185.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -9979,9 +9979,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c4/#0",
       "role": "text",
       "rect": [
-        499.64,
+        483.52,
         193.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10007,14 +10007,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        256.91,
+        214.41,
         24.38
       ],
       "baseline": 210.56,
       "inkBounds": [
-        499.64,
+        483.52,
         193.06,
-        256.91,
+        214.4,
         24.38
       ],
       "truncate": true,
@@ -10024,9 +10024,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c5",
       "role": "gridcell",
       "rect": [
-        773.9,
+        716.48,
         185.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -10050,9 +10050,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c5/#0",
       "role": "text",
       "rect": [
-        786.4,
+        728.98,
         193.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10078,14 +10078,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        259.91,
+        214.2,
         24.38
       ],
       "baseline": 210.56,
       "inkBounds": [
-        786.4,
+        728.98,
         193.06,
-        259.91,
+        214.2,
         24.38
       ],
       "truncate": true,
@@ -10095,9 +10095,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c6",
       "role": "gridcell",
       "rect": [
-        1060.65,
+        961.95,
         185.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -10121,9 +10121,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c6/#0",
       "role": "text",
       "rect": [
-        1073.15,
+        974.45,
         193.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10149,14 +10149,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        252.84,
+        214.19,
         24.38
       ],
       "baseline": 210.56,
       "inkBounds": [
-        1073.15,
+        974.45,
         193.06,
-        252.84,
+        214.19,
         24.38
       ],
       "truncate": true,
@@ -10166,7 +10166,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c7",
       "role": "gridcell",
       "rect": [
-        1347.41,
+        1207.41,
         185.5,
         96.09,
         39.5
@@ -10191,7 +10191,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r2/table-preview-c7/#0",
       "role": "text",
       "rect": [
-        1359.91,
+        1219.91,
         193.06,
         43.41,
         24.38
@@ -10224,7 +10224,7 @@
       ],
       "baseline": 210.56,
       "inkBounds": [
-        1359.91,
+        1219.91,
         193.06,
         43.4,
         24.38
@@ -10237,7 +10237,7 @@
       "rect": [
         46.0,
         225.5,
-        1397.5,
+        1257.5,
         40.0
       ],
       "opacity": 1.0,
@@ -10262,7 +10262,7 @@
       "rect": [
         46.0,
         225.5,
-        117.66,
+        101.54,
         39.5
       ],
       "opacity": 1.0,
@@ -10288,7 +10288,7 @@
       "rect": [
         58.5,
         233.06,
-        81.61,
+        76.04,
         24.38
       ],
       "opacity": 1.0,
@@ -10314,23 +10314,24 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        81.61,
+        62.45,
         24.38
       ],
       "baseline": 250.56,
       "inkBounds": [
         58.5,
         233.06,
-        81.61,
+        62.45,
         24.38
       ],
-      "truncate": true
+      "truncate": true,
+      "textCut": true
     },
     {
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c1",
       "role": "gridcell",
       "rect": [
-        163.66,
+        147.54,
         225.5,
         96.07,
         39.5
@@ -10356,7 +10357,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c1/#0",
       "role": "text",
       "rect": [
-        176.16,
+        160.04,
         233.06,
         31.38,
         24.38
@@ -10389,7 +10390,7 @@
       ],
       "baseline": 250.56,
       "inkBounds": [
-        176.16,
+        160.04,
         233.06,
         31.37,
         24.38
@@ -10400,7 +10401,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c2",
       "role": "gridcell",
       "rect": [
-        259.73,
+        243.61,
         225.5,
         110.09,
         39.5
@@ -10426,7 +10427,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c2/#0",
       "role": "text",
       "rect": [
-        310.29,
+        294.18,
         233.06,
         46.52,
         24.38
@@ -10459,7 +10460,7 @@
       ],
       "baseline": 250.56,
       "inkBounds": [
-        310.29,
+        294.18,
         233.06,
         46.52,
         24.38
@@ -10470,7 +10471,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c3",
       "role": "gridcell",
       "rect": [
-        369.81,
+        353.7,
         225.5,
         117.32,
         39.5
@@ -10496,7 +10497,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c3/#0",
       "role": "text",
       "rect": [
-        382.31,
+        366.2,
         233.06,
         91.82,
         24.38
@@ -10529,7 +10530,7 @@
       ],
       "baseline": 250.56,
       "inkBounds": [
-        382.31,
+        366.2,
         233.06,
         90.01,
         24.38
@@ -10541,9 +10542,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c4",
       "role": "gridcell",
       "rect": [
-        487.14,
+        471.02,
         225.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -10567,9 +10568,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c4/#0",
       "role": "text",
       "rect": [
-        499.64,
+        483.52,
         233.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10595,14 +10596,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        254.66,
+        215.34,
         24.38
       ],
       "baseline": 250.56,
       "inkBounds": [
-        499.64,
+        483.52,
         233.06,
-        254.66,
+        215.34,
         24.38
       ],
       "truncate": true,
@@ -10612,9 +10613,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c5",
       "role": "gridcell",
       "rect": [
-        773.9,
+        716.48,
         225.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -10638,9 +10639,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c5/#0",
       "role": "text",
       "rect": [
-        786.4,
+        728.98,
         233.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10666,14 +10667,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        259.91,
+        214.2,
         24.38
       ],
       "baseline": 250.56,
       "inkBounds": [
-        786.4,
+        728.98,
         233.06,
-        259.91,
+        214.2,
         24.38
       ],
       "truncate": true,
@@ -10683,9 +10684,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c6",
       "role": "gridcell",
       "rect": [
-        1060.65,
+        961.95,
         225.5,
-        286.76,
+        245.46,
         39.5
       ],
       "opacity": 1.0,
@@ -10709,9 +10710,9 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c6/#0",
       "role": "text",
       "rect": [
-        1073.15,
+        974.45,
         233.06,
-        261.26,
+        219.96,
         24.38
       ],
       "opacity": 1.0,
@@ -10737,14 +10738,14 @@
         "family": "DejaVu Sans"
       },
       "textSize": [
-        252.84,
+        214.19,
         24.38
       ],
       "baseline": 250.56,
       "inkBounds": [
-        1073.15,
+        974.45,
         233.06,
-        252.84,
+        214.19,
         24.38
       ],
       "truncate": true,
@@ -10754,7 +10755,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c7",
       "role": "gridcell",
       "rect": [
-        1347.41,
+        1207.41,
         225.5,
         96.09,
         39.5
@@ -10779,7 +10780,7 @@
       "path": "window-frame/window-surface/kit-root/table-preview/#1/table-preview-panel/table-preview-body/table-preview-scroll-scroll-area/table-preview-scroll/table-preview-grid/table-preview-rows/r0/table-preview-c7/#0",
       "role": "text",
       "rect": [
-        1359.91,
+        1219.91,
         233.06,
         43.41,
         24.38
@@ -10812,7 +10813,7 @@
       ],
       "baseline": 250.56,
       "inkBounds": [
-        1359.91,
+        1219.91,
         233.06,
         43.4,
         24.38
@@ -10941,7 +10942,7 @@
       "rect": [
         52.0,
         800.0,
-        999.7,
+        1111.01,
         12.0
       ],
       "opacity": 1.0,
@@ -10970,7 +10971,7 @@
       "rect": [
         52.0,
         804.0,
-        999.7,
+        1111.01,
         8.0
       ],
       "opacity": 1.0,
@@ -11527,7 +11528,7 @@
                                         "bounds": [
                                           46.0,
                                           143.0,
-                                          1397.5,
+                                          1257.5,
                                           122.5
                                         ],
                                         "children": [
@@ -11538,7 +11539,7 @@
                                             "bounds": [
                                               46.0,
                                               143.0,
-                                              1397.5,
+                                              1257.5,
                                               42.5
                                             ],
                                             "children": [
@@ -11551,7 +11552,7 @@
                                                 "bounds": [
                                                   46.0,
                                                   143.0,
-                                                  117.7,
+                                                  101.5,
                                                   42.5
                                                 ],
                                                 "children": [
@@ -11596,7 +11597,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  163.7,
+                                                  147.5,
                                                   143.0,
                                                   96.1,
                                                   42.5
@@ -11607,7 +11608,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      176.2,
+                                                      160.0,
                                                       152.1,
                                                       53.1,
                                                       24.4
@@ -11628,7 +11629,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  259.7,
+                                                  243.6,
                                                   143.0,
                                                   110.1,
                                                   42.5
@@ -11639,7 +11640,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      272.2,
+                                                      256.1,
                                                       152.1,
                                                       63.9,
                                                       24.4
@@ -11660,7 +11661,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  369.8,
+                                                  353.7,
                                                   143.0,
                                                   117.3,
                                                   42.5
@@ -11671,7 +11672,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      382.3,
+                                                      366.2,
                                                       152.1,
                                                       69.2,
                                                       24.4
@@ -11692,9 +11693,9 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  487.2,
+                                                  471.0,
                                                   143.0,
-                                                  286.8,
+                                                  245.5,
                                                   42.5
                                                 ],
                                                 "children": [
@@ -11703,7 +11704,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      499.7,
+                                                      483.5,
                                                       152.1,
                                                       46.9,
                                                       24.4
@@ -11724,9 +11725,9 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  773.9,
+                                                  716.5,
                                                   143.0,
-                                                  286.8,
+                                                  245.5,
                                                   42.5
                                                 ],
                                                 "children": [
@@ -11735,7 +11736,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      786.4,
+                                                      729.0,
                                                       152.1,
                                                       81.8,
                                                       24.4
@@ -11756,9 +11757,9 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  1060.7,
+                                                  961.9,
                                                   143.0,
-                                                  286.8,
+                                                  245.5,
                                                   42.5
                                                 ],
                                                 "children": [
@@ -11767,7 +11768,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1073.2,
+                                                      974.4,
                                                       152.1,
                                                       78.5,
                                                       24.4
@@ -11788,7 +11789,7 @@
                                                   "scroll-into-view"
                                                 ],
                                                 "bounds": [
-                                                  1347.4,
+                                                  1207.4,
                                                   143.0,
                                                   96.1,
                                                   42.5
@@ -11799,7 +11800,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1359.9,
+                                                      1219.9,
                                                       152.1,
                                                       51.8,
                                                       24.4
@@ -11825,7 +11826,7 @@
                                             "bounds": [
                                               46.0,
                                               185.5,
-                                              1397.5,
+                                              1257.5,
                                               80.0
                                             ],
                                             "children": [
@@ -11836,7 +11837,7 @@
                                                 "bounds": [
                                                   46.0,
                                                   185.5,
-                                                  1397.5,
+                                                  1257.5,
                                                   40.0
                                                 ],
                                                 "children": [
@@ -11847,7 +11848,7 @@
                                                     "bounds": [
                                                       46.0,
                                                       185.5,
-                                                      117.7,
+                                                      101.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -11858,7 +11859,7 @@
                                                         "bounds": [
                                                           58.5,
                                                           193.1,
-                                                          92.2,
+                                                          76.0,
                                                           24.4
                                                         ],
                                                         "name": "Alpha beta three",
@@ -11874,7 +11875,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      163.7,
+                                                      147.5,
                                                       185.5,
                                                       96.1,
                                                       39.5
@@ -11885,7 +11886,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          176.2,
+                                                          160.0,
                                                           193.1,
                                                           26.2,
                                                           24.4
@@ -11903,7 +11904,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      259.7,
+                                                      243.6,
                                                       185.5,
                                                       110.1,
                                                       39.5
@@ -11914,7 +11915,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          325.8,
+                                                          309.7,
                                                           193.1,
                                                           31.0,
                                                           24.4
@@ -11932,7 +11933,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      369.8,
+                                                      353.7,
                                                       185.5,
                                                       117.3,
                                                       39.5
@@ -11943,7 +11944,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          382.3,
+                                                          366.2,
                                                           193.1,
                                                           91.8,
                                                           24.4
@@ -11961,9 +11962,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      487.1,
+                                                      471.0,
                                                       185.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -11972,9 +11973,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          499.6,
+                                                          483.5,
                                                           193.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "Alpha beta again, with a second matching row and a considerably longer note text.",
@@ -11990,9 +11991,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      773.9,
+                                                      716.5,
                                                       185.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12001,9 +12002,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          786.4,
+                                                          729.0,
                                                           193.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "REF-2026-0003-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
@@ -12019,9 +12020,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1060.6,
+                                                      961.9,
                                                       185.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12030,9 +12031,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          1073.1,
+                                                          974.4,
                                                           193.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
@@ -12048,7 +12049,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1347.4,
+                                                      1207.4,
                                                       185.5,
                                                       96.1,
                                                       39.5
@@ -12059,7 +12060,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          1359.9,
+                                                          1219.9,
                                                           193.1,
                                                           43.4,
                                                           24.4
@@ -12085,7 +12086,7 @@
                                                 "bounds": [
                                                   46.0,
                                                   225.5,
-                                                  1397.5,
+                                                  1257.5,
                                                   40.0
                                                 ],
                                                 "children": [
@@ -12096,7 +12097,7 @@
                                                     "bounds": [
                                                       46.0,
                                                       225.5,
-                                                      117.7,
+                                                      101.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12107,7 +12108,7 @@
                                                         "bounds": [
                                                           58.5,
                                                           233.1,
-                                                          81.6,
+                                                          76.0,
                                                           24.4
                                                         ],
                                                         "name": "Alpha one",
@@ -12123,7 +12124,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      163.7,
+                                                      147.5,
                                                       225.5,
                                                       96.1,
                                                       39.5
@@ -12134,7 +12135,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          176.2,
+                                                          160.0,
                                                           233.1,
                                                           31.4,
                                                           24.4
@@ -12152,7 +12153,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      259.7,
+                                                      243.6,
                                                       225.5,
                                                       110.1,
                                                       39.5
@@ -12163,7 +12164,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          310.3,
+                                                          294.2,
                                                           233.1,
                                                           46.5,
                                                           24.4
@@ -12181,7 +12182,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      369.8,
+                                                      353.7,
                                                       225.5,
                                                       117.3,
                                                       39.5
@@ -12192,7 +12193,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          382.3,
+                                                          366.2,
                                                           233.1,
                                                           91.8,
                                                           24.4
@@ -12210,9 +12211,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      487.1,
+                                                      471.0,
                                                       225.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12221,9 +12222,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          499.6,
+                                                          483.5,
                                                           233.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "Alpha beta notes: a long explanation that makes this table wider than the preview on a laptop screen.",
@@ -12239,9 +12240,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      773.9,
+                                                      716.5,
                                                       225.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12250,9 +12251,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          786.4,
+                                                          729.0,
                                                           233.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "REF-2026-0001-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU",
@@ -12268,9 +12269,9 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1060.6,
+                                                      961.9,
                                                       225.5,
-                                                      286.8,
+                                                      245.5,
                                                       39.5
                                                     ],
                                                     "children": [
@@ -12279,9 +12280,9 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          1073.1,
+                                                          974.4,
                                                           233.1,
-                                                          261.3,
+                                                          220.0,
                                                           24.4
                                                         ],
                                                         "name": "SUMMARY-OMEGA-LAMBDA-PSI-CHI-PHI-UPSILON-TAU-SIGMA-RHO",
@@ -12297,7 +12298,7 @@
                                                       "scroll-into-view"
                                                     ],
                                                     "bounds": [
-                                                      1347.4,
+                                                      1207.4,
                                                       225.5,
                                                       96.1,
                                                       39.5
@@ -12308,7 +12309,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          1359.9,
+                                                          1219.9,
                                                           233.1,
                                                           43.4,
                                                           24.4
