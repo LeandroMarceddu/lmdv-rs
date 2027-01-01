@@ -7,7 +7,8 @@ lands, not when a machine happens to be free. Last regenerated 2026-12-19 at
 Rune `efca0b55`; the Rune bump and the public `modal_exempt`/`window_drag`
 titlebar hooks removed the old drag shields and `sidebar-titlebar` band and
 introduced Rune's new tab-title nodes (`rest`/`hovered`/`label-rest`);
-`start`/`start-sepia` were refreshed 2026-12-29 for the 0.18.1 version string;
+`start`/`start-sepia` were refreshed 2027-01-01 for the 0.18.2 version string
+(and refreshed 2026-12-29 for 0.18.1);
 `table-preview` was refreshed 2027-01-01 for the floor-aware column fit (the
 wide preview now shrinks its wrapping columns instead of overflowing).
 

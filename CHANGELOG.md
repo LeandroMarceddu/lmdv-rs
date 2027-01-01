@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.18.2] — 2027-01-01
+
 ### Fixed
 
 - Tables whose unbreakable-word floors fit the reading column now shrink their
